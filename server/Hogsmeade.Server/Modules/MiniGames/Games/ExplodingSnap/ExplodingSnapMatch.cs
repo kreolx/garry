@@ -277,6 +277,23 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
         }
     }
 
+    private void CompleteWithWinner(DateTimeOffset now, string reason, MatchPlayer winner)
+    {
+        ArgumentNullException.ThrowIfNull(winner);
+
+        if (winner.Kind != MiniGameParticipantKind.Human || !Players.Contains(winner))
+        {
+            throw new ArgumentException("Winner must be a human participant of this match.", nameof(winner));
+        }
+
+        Complete(now, reason, winner.PlayerId, false);
+    }
+
+    private void CompleteDraw(DateTimeOffset now, string reason)
+    {
+        Complete(now, reason, null, true);
+    }
+
     private void SwitchTurn(DateTimeOffset turnStart)
     {
         _currentPlayerIndex = (_currentPlayerIndex + 1) % Players.Count;
@@ -301,36 +318,17 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
 
     protected override void AdvanceActive(double elapsedSeconds, DateTimeOffset now)
     {
+        if (EvaluateDisconnectForfeit(now))
+        {
+            return;
+        }
+
         var rules = Options.ExplodingSnapRules;
 
         if (_endsAtUtc.HasValue && now >= _endsAtUtc.Value)
         {
             CompleteByScore(_endsAtUtc.Value, "time_limit");
             return;
-        }
-
-        if (!_vsNpc)
-        {
-            var disconnected = Players
-                .Where(p => p.Kind == MiniGameParticipantKind.Human && !p.IsConnected && p.DisconnectedAtUtc.HasValue)
-                .ToList();
-            var expired = disconnected
-                .Where(p => (now - p.DisconnectedAtUtc!.Value).TotalSeconds >= rules.DisconnectGraceSeconds)
-                .ToList();
-            if (expired.Count > 0)
-            {
-                if (expired.Count == Players.Count)
-                {
-                    Complete(now, "both_disconnected", null, true);
-                }
-                else
-                {
-                    var winner = Players.First(p => p.PlayerId != expired[0].PlayerId);
-                    Complete(now, "disconnect_forfeit", winner.PlayerId, false);
-                }
-
-                return;
-            }
         }
 
         if (_resolveAtUtc.HasValue && now >= _resolveAtUtc.Value)
@@ -444,6 +442,61 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
 
     public override void OnPlayerReconnected(MatchPlayer player, DateTimeOffset now)
     {
+        if (Phase == MiniGamePhase.Active)
+        {
+            EvaluateDisconnectForfeit(now);
+        }
+    }
+
+    private bool EvaluateDisconnectForfeit(DateTimeOffset now)
+    {
+        if (_vsNpc || Phase != MiniGamePhase.Active)
+        {
+            return false;
+        }
+
+        var rules = Options.ExplodingSnapRules;
+        var humans = Players
+            .Where(p => p.Kind == MiniGameParticipantKind.Human)
+            .ToList();
+        if (humans.Count == 0)
+        {
+            return false;
+        }
+
+        var disconnected = humans
+            .Where(p => !p.IsConnected && p.DisconnectedAtUtc.HasValue)
+            .ToList();
+        if (disconnected.Count == 0)
+        {
+            return false;
+        }
+
+        var expired = disconnected
+            .Where(p => (now - p.DisconnectedAtUtc!.Value).TotalSeconds >= rules.DisconnectGraceSeconds)
+            .ToList();
+
+        if (disconnected.Count == humans.Count)
+        {
+            // While both players are disconnected, the match is paused (overall timer and turn timer are not evaluated)
+            // until either one reconnects or both grace periods expire — even before the first grace expires.
+            if (expired.Count == humans.Count)
+            {
+                CompleteDraw(now, "both_disconnected");
+            }
+
+            return true;
+        }
+
+        if (expired.Count == 0)
+        {
+            return false;
+        }
+
+        var forfeited = expired[0];
+        var winner = humans.First(p => p.PlayerId != forfeited.PlayerId && p.IsConnected);
+        CompleteWithWinner(now, "disconnect_forfeit", winner);
+        return true;
     }
 
     protected override MiniGameTurnDto BuildTurnDto(DateTimeOffset now)

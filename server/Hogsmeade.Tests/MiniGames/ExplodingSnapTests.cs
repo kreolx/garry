@@ -431,6 +431,128 @@ public sealed class ExplodingSnapTests
     }
 
     [Fact]
+    public void BothDisconnected_WaitsForSecondGrace_ThenDraws()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinSnapPvp(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+        h.Clock.AdvanceSeconds(10);
+        h.Manager.Disconnect("bob");
+
+        // Alice has been disconnected for 35s (grace expired), bob for 25s (still within grace).
+        h.Clock.AdvanceSeconds(25);
+        h.Manager.Tick();
+
+        Assert.Equal("active", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        Assert.Null(h.Manager.GetMatchResult(matchId));
+
+        // Bob's grace expires as well (31s disconnected) -> both disconnected -> draw.
+        h.Clock.AdvanceSeconds(6);
+        h.Manager.Tick();
+
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("both_disconnected", completion!.Reason);
+        Assert.True(completion.IsDraw);
+        Assert.Null(completion.WinnerPlayerId);
+
+        Assert.Equal(2, completion.Rewards.Count);
+        Assert.All(completion.Rewards, r =>
+        {
+            Assert.Contains(r.PlayerId, new[] { "alice", "bob" });
+            Assert.Equal(1, r.Tickets);
+            Assert.Equal("draw", r.RewardKind);
+        });
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        // MiniGameJson omits null properties (WhenWritingNull), so a draw has no winnerId in JSON.
+        Assert.False(resultDoc.RootElement.TryGetProperty("winnerId", out _));
+        Assert.True(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
+    }
+
+    [Fact]
+    public void BothDisconnected_OneExpired_ReconnectOther_ImmediatelyWinsByForfeit()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinSnapPvp(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+        h.Clock.AdvanceSeconds(10);
+        h.Manager.Disconnect("bob");
+
+        // Alice's grace has expired (35s), bob is still within grace (25s).
+        h.Clock.AdvanceSeconds(25);
+        var snapshot = h.Manager.Reconnect("bob");
+
+        Assert.NotNull(snapshot);
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(snapshot!));
+
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("disconnect_forfeit", completion!.Reason);
+        Assert.Equal("bob", completion.WinnerPlayerId);
+        Assert.False(completion.IsDraw);
+
+        var winner = Assert.Single(completion.Rewards, r => r.PlayerId == "bob");
+        Assert.Equal(3, winner.Tickets);
+        Assert.Equal("winner", winner.RewardKind);
+        var loser = Assert.Single(completion.Rewards, r => r.PlayerId == "alice");
+        Assert.Equal(1, loser.Tickets);
+        Assert.Equal("participant", loser.RewardKind);
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        Assert.Equal("bob", resultDoc.RootElement.GetProperty("winnerId").GetString());
+        Assert.False(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
+    }
+
+    [Fact]
+    public void BothDisconnected_PausesOverallTimer_AndEndsByDisconnectNotTimeLimit()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinSnapPvp(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+        h.Manager.Disconnect("bob");
+
+        // Both grace periods expire at 30s, well before the 90s overall time limit.
+        h.Clock.AdvanceSeconds(95);
+        h.Manager.Tick();
+
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("both_disconnected", completion!.Reason);
+        Assert.True(completion.IsDraw);
+        Assert.Null(completion.WinnerPlayerId);
+    }
+
+    [Fact]
+    public void SingleDisconnectExpired_ForfeitsEvenWhenOverallTimeLimitReached()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinSnapPvp(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+
+        // Alice's 30s grace expires long before the 90s overall time limit; disconnect forfeit takes precedence.
+        h.Clock.AdvanceSeconds(95);
+        h.Manager.Tick();
+
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("bob", matchId)!));
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("disconnect_forfeit", completion!.Reason);
+        Assert.Equal("bob", completion.WinnerPlayerId);
+        Assert.False(completion.IsDraw);
+    }
+
+    [Fact]
     public void Rematch_CreatesFreshDeckWithoutEntryFee()
     {
         var h = new MiniGameTestHarness();
