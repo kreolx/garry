@@ -8,9 +8,16 @@ describe('reasonText', () => {
     expect(reasonText('rematch_expired')).toBe('Время ожидания реванша истекло');
   });
 
+  it('translates the Gobstones game end reasons', () => {
+    expect(reasonText('opponent_cleared')).toBe('Выбиты все шары соперника');
+    expect(reasonText('mutual_clear')).toBe('Одновременно выбиты все шары');
+    expect(reasonText('turn_limit')).toBe('Закончились ходы — результат по очкам');
+    expect(reasonText('turn_timeout_forfeit')).toBe('Превышен лимит таймаутов хода');
+    expect(reasonText('disconnect_forfeit')).toBe('Игрок не вернулся вовремя');
+    expect(reasonText('both_disconnected')).toBe('Оба игрока отключились');
+  });
+
   it('keeps translating known game reasons', () => {
-    expect(reasonText('opponent_cleared')).toBe('Все шары соперника в лунках');
-    expect(reasonText('turn_timeout_forfeit')).toBe('Поражение по таймауту хода');
     expect(reasonText('puzzle_solved')).toBe('Задача решена — мат!');
     expect(reasonText('cancelled')).toBe('Ожидание матча отменено');
     expect(reasonText('lobby_closed')).toBe('Ожидание матча отменено');

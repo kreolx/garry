@@ -182,11 +182,11 @@ export const MINI_GAME_META: Record<number, { title: string; icon: string; fee: 
 
 export function reasonText(reason: string): string {
   switch (reason) {
-    case 'opponent_cleared': return 'Все шары соперника в лунках';
-    case 'mutual_clear': return 'Одновременная очистка стола';
-    case 'turn_limit': return 'Достигнут лимит ходов';
-    case 'turn_timeout_forfeit': return 'Поражение по таймауту хода';
-    case 'disconnect_forfeit': return 'Соперник не вернулся вовремя';
+    case 'opponent_cleared': return 'Выбиты все шары соперника';
+    case 'mutual_clear': return 'Одновременно выбиты все шары';
+    case 'turn_limit': return 'Закончились ходы — результат по очкам';
+    case 'turn_timeout_forfeit': return 'Превышен лимит таймаутов хода';
+    case 'disconnect_forfeit': return 'Игрок не вернулся вовремя';
     case 'both_disconnected': return 'Оба игрока отключились';
     case 'all_pairs_matched': return 'Все пары найдены';
     case 'time_limit': return 'Время вышло';

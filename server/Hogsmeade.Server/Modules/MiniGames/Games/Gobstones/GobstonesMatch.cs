@@ -87,33 +87,33 @@ public sealed class GobstonesMatch : MiniGameMatch
 
         if (!MiniGameJson.TryGetString(root, "type", out var type) || !string.Equals(type, "shoot", StringComparison.OrdinalIgnoreCase))
         {
-            return Reject(MiniGameErrorCode.UnknownCommand, "Гобстоуны ожидают команду {\"type\":\"shoot\",...}.", player);
+            return Reject(MiniGameErrorCode.UnknownCommand, "Неизвестная команда. Используйте {\"type\":\"shoot\",...}.", player);
         }
 
         if (!IsPlayersTurn(player.PlayerId))
         {
-            return Reject(MiniGameErrorCode.OutOfTurn, "Сейчас не ваш ход.", player);
+            return Reject(MiniGameErrorCode.OutOfTurn, "Сейчас ход соперника.", player);
         }
 
         if (_ballsMoving)
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Шары ещё движутся; дождитесь их остановки.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Шары ещё движутся — дождитесь их остановки.", player);
         }
 
         if (!MiniGameJson.TryGetString(root, "ballId", out var ballId))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Требуется ballId.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Не указан ballId.", player);
         }
 
         var ball = _balls.FirstOrDefault(b => b.Id == ballId && !b.Removed);
         if (ball is null)
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Такого шара нет или он уже выбит из игры.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Шар не найден или уже выбит из игры.", player);
         }
 
         if (!string.Equals(ball.OwnerId, player.PlayerId, StringComparison.Ordinal))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Бить можно только по своим шарам.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Бить можно только своим шаром.", player);
         }
 
         var rules = Options.GobstonesRules;
@@ -131,7 +131,7 @@ public sealed class GobstonesMatch : MiniGameMatch
             var speed = Math.Sqrt((vx * vx) + (vy * vy));
             if (speed < rules.MinShotSpeed)
             {
-                return Reject(MiniGameErrorCode.InvalidAction, $"Скорость удара должна быть не менее {rules.MinShotSpeed}.", player);
+                return Reject(MiniGameErrorCode.InvalidAction, $"Скорость удара должна быть не меньше {rules.MinShotSpeed}.", player);
             }
 
             if (speed > rules.MaxShotSpeed)
@@ -146,12 +146,12 @@ public sealed class GobstonesMatch : MiniGameMatch
             if (!MiniGameJson.TryGetFiniteDouble(root, "angleDeg", out var angleDeg)
                 || !MiniGameJson.TryGetFiniteDouble(root, "power", out var power))
             {
-                return Reject(MiniGameErrorCode.InvalidAction, "Укажите angleDeg + power или vx + vy.", player);
+                return Reject(MiniGameErrorCode.InvalidAction, "Укажите angleDeg и power или vx и vy.", player);
             }
 
             if (power <= 0 || power > 1.0)
             {
-                return Reject(MiniGameErrorCode.InvalidAction, "power должен быть в пределах (0, 1].", player);
+                return Reject(MiniGameErrorCode.InvalidAction, "power должен быть в диапазоне (0, 1].", player);
             }
 
             var radians = (angleDeg % 360.0) * (Math.PI / 180.0);
@@ -171,29 +171,15 @@ public sealed class GobstonesMatch : MiniGameMatch
 
     protected override void AdvanceActive(double elapsedSeconds, DateTimeOffset now)
     {
-        var rules = Options.GobstonesRules;
-        var disconnected = Players
-            .Where(p => p.Kind == MiniGameParticipantKind.Human && !p.IsConnected && p.DisconnectedAtUtc.HasValue)
-            .ToList();
-        var expired = disconnected
-            .Where(p => (now - p.DisconnectedAtUtc!.Value).TotalSeconds >= rules.DisconnectGraceSeconds)
-            .ToList();
-
-        if (expired.Count > 0)
+        if (EvaluateDisconnectForfeit(now))
         {
-            if (expired.Count == Players.Count(p => p.Kind == MiniGameParticipantKind.Human))
-            {
-                Complete(now, "both_disconnected", null, true);
-            }
-            else
-            {
-                var forfeited = expired[0];
-                var winner = Players.First(p => p.Kind == MiniGameParticipantKind.Human && p.PlayerId != forfeited.PlayerId);
-                Complete(now, "disconnect_forfeit", winner.PlayerId, false);
-            }
-
             return;
         }
+
+        var rules = Options.GobstonesRules;
+        var humans = Players
+            .Where(p => p.Kind == MiniGameParticipantKind.Human)
+            .ToList();
 
         if (_ballsMoving)
         {
@@ -227,8 +213,8 @@ public sealed class GobstonesMatch : MiniGameMatch
             active.TurnTimeouts++;
             if (active.TurnTimeouts >= rules.MaxTurnTimeoutsBeforeForfeit)
             {
-                var winner = Players[1 - _currentPlayerIndex];
-                Complete(now, "turn_timeout_forfeit", winner.PlayerId, false);
+                var winner = humans.First(p => p.PlayerId != active.PlayerId);
+                CompleteWithWinner(now, "turn_timeout_forfeit", winner);
                 return;
             }
 
@@ -238,7 +224,12 @@ public sealed class GobstonesMatch : MiniGameMatch
 
     private void OnBallPocketed(GobstonesBall ball)
     {
-        var scorer = Players.First(p => p.PlayerId != ball.OwnerId);
+        var scorer = Players.FirstOrDefault(p => p.Kind == MiniGameParticipantKind.Human && p.PlayerId != ball.OwnerId);
+        if (scorer is null)
+        {
+            throw new InvalidOperationException("Gobstones requires two human players.");
+        }
+
         scorer.Score += Options.GobstonesRules.PointsPerRemovedBall;
         _removedBalls.Add(new GobstonesRemovedBallDto(ball.Id, ball.OwnerId, scorer.PlayerId, _turnNumber));
     }
@@ -255,15 +246,15 @@ public sealed class GobstonesMatch : MiniGameMatch
         {
             if (p1Remaining == 0 && p2Remaining == 0)
             {
-                Complete(now, "mutual_clear", null, true);
+                CompleteDraw(now, "mutual_clear");
             }
             else if (p2Remaining == 0)
             {
-                Complete(now, "opponent_cleared", p1.PlayerId, false);
+                CompleteWithWinner(now, "opponent_cleared", p1);
             }
             else
             {
-                Complete(now, "opponent_cleared", p2.PlayerId, false);
+                CompleteWithWinner(now, "opponent_cleared", p2);
             }
 
             return;
@@ -273,17 +264,34 @@ public sealed class GobstonesMatch : MiniGameMatch
         {
             if (p1.Score == p2.Score)
             {
-                Complete(now, "turn_limit", null, true);
+                CompleteDraw(now, "turn_limit");
             }
             else
             {
-                Complete(now, "turn_limit", p1.Score > p2.Score ? p1.PlayerId : p2.PlayerId, false);
+                CompleteWithWinner(now, "turn_limit", p1.Score > p2.Score ? p1 : p2);
             }
 
             return;
         }
 
         AdvanceToNextPlayer(now);
+    }
+
+    private void CompleteWithWinner(DateTimeOffset now, string reason, MatchPlayer winner)
+    {
+        ArgumentNullException.ThrowIfNull(winner);
+
+        if (winner.Kind != MiniGameParticipantKind.Human || !Players.Contains(winner))
+        {
+            throw new ArgumentException("Winner must be a human participant of this match.", nameof(winner));
+        }
+
+        Complete(now, reason, winner.PlayerId, false);
+    }
+
+    private void CompleteDraw(DateTimeOffset now, string reason)
+    {
+        Complete(now, reason, null, true);
     }
 
     private void AdvanceToNextPlayer(DateTimeOffset now)
@@ -300,6 +308,51 @@ public sealed class GobstonesMatch : MiniGameMatch
 
     public override void OnPlayerReconnected(MatchPlayer player, DateTimeOffset now)
     {
+        if (Phase == MiniGamePhase.Active)
+        {
+            EvaluateDisconnectForfeit(now);
+        }
+    }
+
+    private bool EvaluateDisconnectForfeit(DateTimeOffset now)
+    {
+        if (Phase != MiniGamePhase.Active)
+        {
+            return false;
+        }
+
+        var rules = Options.GobstonesRules;
+        var humans = Players
+            .Where(p => p.Kind == MiniGameParticipantKind.Human)
+            .ToList();
+        var disconnected = humans
+            .Where(p => !p.IsConnected && p.DisconnectedAtUtc.HasValue)
+            .ToList();
+        var expired = disconnected
+            .Where(p => (now - p.DisconnectedAtUtc!.Value).TotalSeconds >= rules.DisconnectGraceSeconds)
+            .ToList();
+
+        if (expired.Count == 0)
+        {
+            return false;
+        }
+
+        if (disconnected.Count == humans.Count)
+        {
+            // While both players are disconnected, the match is paused (turn timer and ball physics are frozen)
+            // until either one reconnects or both grace periods expire — no turn timeout accrues against an offline player.
+            if (expired.Count == humans.Count)
+            {
+                CompleteDraw(now, "both_disconnected");
+            }
+
+            return true;
+        }
+
+        var forfeited = expired[0];
+        var winner = humans.First(p => p.PlayerId != forfeited.PlayerId && p.IsConnected);
+        CompleteWithWinner(now, "disconnect_forfeit", winner);
+        return true;
     }
 
     protected override MiniGameTurnDto BuildTurnDto(DateTimeOffset now)

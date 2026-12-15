@@ -1,4 +1,4 @@
-import { GobstonesBoardDto, MiniGameStateDto, MinigameViewDeps, MinigameViewHandle, reasonText } from './types';
+import { GobstonesBoardDto, MiniGameResultDto, MiniGameStateDto, MinigameViewDeps, MinigameViewHandle, reasonText } from './types';
 import { GobstonesInterpolator, InterpolatedGobstonesBall } from './gobstonesInterpolator';
 import { formatRewardLabel } from './rematchState';
 import { button, el, formatDuration } from '../dom';
@@ -45,7 +45,7 @@ export class GobstonesView implements MinigameViewHandle {
     this.ctx = ctx;
     wrap.append(this.canvas);
 
-    this.infoBar = el('div', 'hint', 'Выберите свой шар и потяните в сторону удара. Длина линии — сила броска (60..600 px/s).');
+    this.infoBar = el('div', 'hint', 'Выберите свой шар и потяните от него в сторону удара — длина линии задаёт силу броска (60..600 px/s).');
 
     this.root.append(top, wrap, this.infoBar);
     container.append(this.root);
@@ -125,8 +125,7 @@ export class GobstonesView implements MinigameViewHandle {
     }
     if (state.phase === 'finished' && state.result) {
       const r = state.result;
-      const youWon = r.winnerId === this.deps.you;
-      this.statusBar.textContent = r.isDraw ? 'Ничья' : youWon ? 'Победа!' : 'Поражение';
+      this.statusBar.textContent = `${this.formatResultTitle(r)} · ${this.formatScores(state, r)}`;
       this.timerPill.textContent = reasonText(r.reason);
       return;
     }
@@ -134,8 +133,9 @@ export class GobstonesView implements MinigameViewHandle {
     const activePlayer = state.players.find((p) => p.id === state.turn?.playerId);
     const myTurn = state.turn?.playerId === this.deps.you;
     const movingText = board.ballsMoving ? 'Шары в движении…' : myTurn ? 'Ваш ход' : `Ход: ${activePlayer?.name ?? '…'}`;
+    const turnNumber = state.turn?.number ?? board.turnsPlayed + 1;
     const myTimeouts = board.timeouts[this.deps.you] ?? 0;
-    this.statusBar.textContent = `${movingText} · Ход ${board.turnsPlayed}/${board.maxTurns} · Таймауты: ${myTimeouts}/2`;
+    this.statusBar.textContent = `${movingText} · Ход ${turnNumber}/${board.maxTurns} · Таймауты: ${myTimeouts}/2`;
 
     if (myTurn && !board.ballsMoving && state.turn?.deadlineMs) {
       const remaining = state.turn.deadlineMs - (state.serverTimeMs + (nowMs - this.receivedAtMs));
@@ -273,15 +273,26 @@ export class GobstonesView implements MinigameViewHandle {
     }
 
     if (state.phase === 'waiting') {
-      this.drawOverlay('Ожидание соперника…', 'Передайте ID стола другу или нажмите «✕ Отмена ожидания» внизу.');
+      this.drawOverlay('Ожидание второго игрока…', 'Передайте ID стола другу или нажмите «Отмена ожидания» внизу.');
     } else if (state.phase === 'finished' && state.result) {
       const r = state.result;
-      const won = r.winnerId === this.deps.you;
       this.drawOverlay(
-        r.isDraw ? 'Ничья' : won ? 'Вы победили!' : 'Вы проиграли',
-        `${reasonText(r.reason)} · ${formatRewardLabel(r, this.deps.you)}`,
+        this.formatResultTitle(r),
+        `${reasonText(r.reason)} · ${this.formatScores(state, r)} · ${formatRewardLabel(r, this.deps.you)}`,
       );
     }
+  }
+
+  private formatResultTitle(result: MiniGameResultDto): string {
+    if (result.isDraw) return 'Ничья';
+    return result.winnerId === this.deps.you ? 'Вы победили!' : 'Вы проиграли';
+  }
+
+  private formatScores(state: MiniGameStateDto<GobstonesBoardDto>, result: MiniGameResultDto): string {
+    const opponent = state.players.find((p) => p.kind === 'human' && p.id !== this.deps.you);
+    const yourScore = result.scores[this.deps.you] ?? 0;
+    const opponentScore = opponent ? result.scores[opponent.id] ?? 0 : 0;
+    return `Счёт: ${yourScore} : ${opponentScore}`;
   }
 
   private drawGuide(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, dy: number, length: number): void {
