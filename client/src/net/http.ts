@@ -443,10 +443,13 @@ export const api = {
     };
   },
 
-  async loginVkMiniApp(launchParams: string): Promise<{ accountId: string; displayName: string }> {
+  async loginVkMiniApp(launchParams: string, displayName?: string): Promise<{ accountId: string; displayName: string }> {
     return requestJson('/api/auth/vk-mini-app/session', {
       method: 'POST',
-      body: JSON.stringify({ launchParams }),
+      body: JSON.stringify({
+        launchParams,
+        displayName: displayName?.trim() || undefined,
+      }),
     });
   },
 

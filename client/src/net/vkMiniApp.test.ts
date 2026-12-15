@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getVkLaunchParams, initVkMiniApp } from './vkMiniApp';
+import { getVkLaunchParams, getVkMiniAppDisplayName, initVkMiniApp } from './vkMiniApp';
 
 describe('getVkLaunchParams', () => {
   it('returns query params without leading ? when required params are present', () => {
@@ -29,5 +29,11 @@ describe('getVkLaunchParams', () => {
 describe('initVkMiniApp', () => {
   it('resolves without loading bridge when launch params are absent', async () => {
     await expect(initVkMiniApp()).resolves.toBeUndefined();
+  });
+});
+
+describe('getVkMiniAppDisplayName', () => {
+  it('resolves to empty string when launch params are absent', async () => {
+    await expect(getVkMiniAppDisplayName()).resolves.toBe('');
   });
 });

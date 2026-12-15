@@ -1,5 +1,5 @@
 import { api, ApiError, AuthConfigDto, SessionInfo } from '../net/http';
-import { getVkLaunchParams } from '../net/vkMiniApp';
+import { getVkLaunchParams, getVkMiniAppDisplayName } from '../net/vkMiniApp';
 import { AudioManager } from '../audio/audio';
 import { button, clear, el } from './dom';
 
@@ -114,26 +114,26 @@ export class AuthScreen {
     }
 
     if (launchParams && config.vkMiniAppEnabled === true) {
-      if (this.session?.vkMiniApp === true) {
-        const preferredInstanceId = instanceInput.value.trim();
-        localStorage.setItem(NAME_KEY, this.session.displayName);
-        localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
-        this.onLogin({ displayName: this.session.displayName, preferredInstanceId });
-        return;
-      }
-
       statusDot.className = 'status-dot status-dot--warn';
       statusText.textContent = 'Вход через VK Mini App…';
       instanceField.hidden = true;
       disclaimer.hidden = true;
       try {
-        const miniAppSession = await api.loginVkMiniApp(launchParams);
+        const vkDisplayName = await getVkMiniAppDisplayName();
+        const miniAppSession = await api.loginVkMiniApp(launchParams, vkDisplayName);
         const preferredInstanceId = instanceInput.value.trim();
         localStorage.setItem(NAME_KEY, miniAppSession.displayName);
         localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
         this.onLogin({ displayName: miniAppSession.displayName, preferredInstanceId });
         return;
       } catch (error) {
+        if (this.session?.vkMiniApp === true) {
+          const preferredInstanceId = instanceInput.value.trim();
+          localStorage.setItem(NAME_KEY, this.session.displayName);
+          localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
+          this.onLogin({ displayName: this.session.displayName, preferredInstanceId });
+          return;
+        }
         statusDot.className = 'status-dot status-dot--err';
         statusText.textContent = 'Ошибка входа VK Mini App';
         errorBox.hidden = false;

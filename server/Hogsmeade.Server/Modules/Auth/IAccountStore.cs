@@ -72,7 +72,7 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
         var trimmed = displayName?.Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
-            return "Wizard";
+            return "Волшебник";
         }
 
         return trimmed.Length <= 64 ? trimmed : trimmed[..64];

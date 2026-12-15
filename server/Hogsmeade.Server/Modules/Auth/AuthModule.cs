@@ -214,7 +214,8 @@ public static class AuthModule
             }
 
             var externalId = verification.UserId.Value.ToString(CultureInfo.InvariantCulture);
-            var account = await accountStore.ResolveExternalAccountAsync("vk_mini_app", externalId, null, cancellationToken);
+            var displayName = SanitizeVkMiniAppDisplayName(request.DisplayName);
+            var account = await accountStore.ResolveExternalAccountAsync("vk_mini_app", externalId, displayName, cancellationToken);
             await SignInAsync(context, account.Id, account.DisplayName, "vk_mini_app", externalId, verification.AppId?.ToString(CultureInfo.InvariantCulture));
 
             return Results.Ok(new { accountId = account.Id, displayName = account.DisplayName });
@@ -286,6 +287,66 @@ public static class AuthModule
 
         var collapsed = string.Join(' ', trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         return collapsed.Length <= 64 ? collapsed : collapsed[..64];
+    }
+
+    internal static string? SanitizeVkMiniAppDisplayName(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+        {
+            return null;
+        }
+
+        var builder = new StringBuilder(Math.Min(displayName.Length, 64));
+        var pendingSpace = false;
+        for (var i = 0; i < displayName.Length; i++)
+        {
+            var c = displayName[i];
+            if (char.IsWhiteSpace(c))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (char.IsControl(c))
+            {
+                continue;
+            }
+
+            var charCount = 1;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= displayName.Length || !char.IsLowSurrogate(displayName[i + 1]))
+                {
+                    continue;
+                }
+
+                charCount = 2;
+            }
+            else if (char.IsLowSurrogate(c))
+            {
+                continue;
+            }
+
+            var spaceCount = pendingSpace ? 1 : 0;
+            if (builder.Length + spaceCount + charCount > 64)
+            {
+                break;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(c);
+            if (charCount == 2)
+            {
+                builder.Append(displayName[++i]);
+            }
+        }
+
+        return builder.Length == 0 ? null : builder.ToString();
     }
 
     internal static string SanitizeReturnTo(string? returnTo)
@@ -429,6 +490,6 @@ public static class AuthModule
         OriginPolicy.IsAllowedStateChangingOrigin(context, configuration, environment, miniAppEnabled);
 
     private sealed record DevLoginRequest(string? DisplayName);
-    private sealed record VkMiniAppSessionRequest(string? LaunchParams);
+    private sealed record VkMiniAppSessionRequest(string? LaunchParams, string? DisplayName = null);
     private sealed class AuthModuleMarker : IAuthModule;
 }

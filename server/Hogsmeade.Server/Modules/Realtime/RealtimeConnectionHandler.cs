@@ -60,7 +60,7 @@ public sealed class RealtimeConnectionHandler(
         var displayName = context.User.Identity.Name?.Trim();
         if (string.IsNullOrEmpty(displayName))
         {
-            displayName = "Wizard";
+            displayName = "Волшебник";
         }
         else if (displayName.Length > 64)
         {

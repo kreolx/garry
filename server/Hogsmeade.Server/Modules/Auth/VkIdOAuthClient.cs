@@ -111,7 +111,7 @@ public sealed class VkIdOAuthClient(HttpClient httpClient, IOptions<VkIdOptions>
 
         return new VkIdUserProfile(
             userId.Value,
-            string.IsNullOrWhiteSpace(displayName) ? $"VK User {userId.Value}" : displayName);
+            string.IsNullOrWhiteSpace(displayName) ? $"Пользователь VK {userId.Value}" : displayName);
     }
 
     public async Task LogoutAsync(string accessToken, CancellationToken cancellationToken)

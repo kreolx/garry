@@ -168,6 +168,166 @@ public sealed class VkMiniAppAuthTests
         Assert.True(session.VkMiniApp);
     }
 
+    [Fact]
+    public async Task MiniAppSessionEndpoint_WithDisplayName_SanitizesAndIssuesSession_AndUpdatesOnRepeatLogin()
+    {
+        using var server = CreateTestServer("Production");
+        using var client = server.CreateClient();
+
+        var firstLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery(),
+            displayName = "  Иван   Иванов  ",
+        });
+        Assert.Equal(HttpStatusCode.OK, firstLogin.StatusCode);
+        var firstSession = await firstLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(firstSession);
+        Assert.NotEqual(Guid.Empty, firstSession.AccountId);
+        Assert.Equal("Иван Иванов", firstSession.DisplayName);
+
+        var firstCookie = ExtractCookie(firstLogin, "hogsmeade_session");
+        var firstPrincipal = await GetSessionAsync(client, firstCookie);
+        Assert.Equal(firstSession.AccountId, firstPrincipal.AccountId);
+        Assert.Equal("Иван Иванов", firstPrincipal.DisplayName);
+        Assert.Equal("vk_mini_app", firstPrincipal.Provider);
+        Assert.True(firstPrincipal.VkMiniApp);
+
+        var secondLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery(),
+            displayName = "  Пётр   Петров ",
+        });
+        Assert.Equal(HttpStatusCode.OK, secondLogin.StatusCode);
+        var secondSession = await secondLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(secondSession);
+        Assert.Equal(firstSession.AccountId, secondSession.AccountId);
+        Assert.Equal("Пётр Петров", secondSession.DisplayName);
+
+        var secondCookie = ExtractCookie(secondLogin, "hogsmeade_session");
+        var secondPrincipal = await GetSessionAsync(client, secondCookie);
+        Assert.Equal(firstSession.AccountId, secondPrincipal.AccountId);
+        Assert.Equal("Пётр Петров", secondPrincipal.DisplayName);
+
+        var emptyNameLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery(),
+            displayName = "   ",
+        });
+        Assert.Equal(HttpStatusCode.OK, emptyNameLogin.StatusCode);
+        var emptyNameSession = await emptyNameLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(emptyNameSession);
+        Assert.Equal(firstSession.AccountId, emptyNameSession.AccountId);
+        Assert.Equal("Пётр Петров", emptyNameSession.DisplayName);
+    }
+
+    [Fact]
+    public async Task MiniAppSessionEndpoint_SanitizesControlChars_AndLimitsDisplayNameTo64Chars()
+    {
+        using var server = CreateTestServer("Production");
+        using var client = server.CreateClient();
+
+        var controlCharsLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery("494075"),
+            displayName = "Иван\u0000\u0007\t\u001FИванов\n",
+        });
+        Assert.Equal(HttpStatusCode.OK, controlCharsLogin.StatusCode);
+        var controlCharsSession = await controlCharsLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(controlCharsSession);
+        Assert.Equal("Иван Иванов", controlCharsSession.DisplayName);
+
+        var onlyControlCharsLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery("494076"),
+            displayName = "\u0000\u0001 \t\n\u001F",
+        });
+        Assert.Equal(HttpStatusCode.OK, onlyControlCharsLogin.StatusCode);
+        var onlyControlCharsSession = await onlyControlCharsLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(onlyControlCharsSession);
+        Assert.Equal("Волшебник", onlyControlCharsSession.DisplayName);
+
+        var longCyrillicLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery("494077"),
+            displayName = new string('А', 80),
+        });
+        Assert.Equal(HttpStatusCode.OK, longCyrillicLogin.StatusCode);
+        var longCyrillicSession = await longCyrillicLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(longCyrillicSession);
+        Assert.Equal(64, longCyrillicSession.DisplayName.Length);
+        Assert.Equal(new string('А', 64), longCyrillicSession.DisplayName);
+        Assert.DoesNotContain(longCyrillicSession.DisplayName, char.IsControl);
+
+        var longCyrillicCookie = ExtractCookie(longCyrillicLogin, "hogsmeade_session");
+        var longCyrillicPrincipal = await GetSessionAsync(client, longCyrillicCookie);
+        Assert.Equal(longCyrillicSession.AccountId, longCyrillicPrincipal.AccountId);
+        Assert.Equal(new string('А', 64), longCyrillicPrincipal.DisplayName);
+
+        var longEmojiLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery("494078"),
+            displayName = string.Concat(Enumerable.Repeat("🧙", 40)),
+        });
+        Assert.Equal(HttpStatusCode.OK, longEmojiLogin.StatusCode);
+        var longEmojiSession = await longEmojiLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(longEmojiSession);
+        Assert.Equal(64, longEmojiSession.DisplayName.Length);
+        Assert.Equal(string.Concat(Enumerable.Repeat("🧙", 32)), longEmojiSession.DisplayName);
+        Assert.DoesNotContain(longEmojiSession.DisplayName, char.IsControl);
+
+        var splitEmojiBoundaryLogin = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery("494079"),
+            displayName = new string('Б', 63) + " 🧙",
+        });
+        Assert.Equal(HttpStatusCode.OK, splitEmojiBoundaryLogin.StatusCode);
+        var splitEmojiBoundarySession = await splitEmojiBoundaryLogin.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(splitEmojiBoundarySession);
+        Assert.Equal(new string('Б', 63), splitEmojiBoundarySession.DisplayName);
+    }
+
+    [Fact]
+    public async Task MiniAppSessionEndpoint_WithoutDisplayName_UsesRussianFallback()
+    {
+        using var server = CreateTestServer("Production");
+        using var client = server.CreateClient();
+
+        var login = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new { launchParams = CreateFreshLaunchQuery() });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var session = await login.Content.ReadFromJsonAsync<MiniAppSessionDto>();
+        Assert.NotNull(session);
+        Assert.Equal("Волшебник", session.DisplayName);
+        Assert.True(ContainsCyrillic(session.DisplayName), $"Expected Russian fallback name, got: {session.DisplayName}");
+
+        var cookie = ExtractCookie(login, "hogsmeade_session");
+        var principal = await GetSessionAsync(client, cookie);
+        Assert.Equal(session.AccountId, principal.AccountId);
+        Assert.Equal("Волшебник", principal.DisplayName);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("  \t\n ", null)]
+    [InlineData("\u0000\u0007\u001F", null)]
+    [InlineData("  Иван   Иванов  ", "Иван Иванов")]
+    [InlineData("Иван\u0000\u0007Иванов", "ИванИванов")]
+    [InlineData("Гарри\u0000 Поттер\u200D🧙🏻‍♂️", "Гарри Поттер\u200D🧙🏻‍♂️")]
+    public void SanitizeVkMiniAppDisplayName_NormalizesInput(string? input, string? expected)
+    {
+        Assert.Equal(expected, AuthModule.SanitizeVkMiniAppDisplayName(input));
+    }
+
+    [Fact]
+    public void SanitizeVkMiniAppDisplayName_DoesNotSplitSurrogatePairsAt64Chars()
+    {
+        Assert.Equal("abc", AuthModule.SanitizeVkMiniAppDisplayName("\uD800abc\uDC00"));
+        Assert.Equal(new string('А', 64), AuthModule.SanitizeVkMiniAppDisplayName(new string('А', 65)));
+        Assert.Equal(new string('А', 62) + "🧙", AuthModule.SanitizeVkMiniAppDisplayName(new string('А', 62) + "🧙"));
+        Assert.Equal(new string('А', 63), AuthModule.SanitizeVkMiniAppDisplayName(new string('А', 63) + "🧙"));
+        Assert.Equal(new string('А', 62), AuthModule.SanitizeVkMiniAppDisplayName(new string('А', 62) + " 🧙"));
+    }
+
     internal static string CreateFreshLaunchQuery(string userId = "494075") =>
         OfficialLaunchQueryWithoutSign(userId, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
@@ -231,9 +391,24 @@ public sealed class VkMiniAppAuthTests
         return host.GetTestServer();
     }
 
+    private static async Task<SessionDto> GetSessionAsync(HttpClient client, string cookie)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/session");
+        request.Headers.Add("Cookie", cookie);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var session = await response.Content.ReadFromJsonAsync<SessionDto>();
+        Assert.NotNull(session);
+        return session;
+    }
+
+    private static string ExtractCookie(HttpResponseMessage response, string name) =>
+        response.Headers.GetValues("Set-Cookie").First(x => x.StartsWith(name + "=", StringComparison.Ordinal)).Split(';')[0];
+
     private static bool ContainsCyrillic(string text) => text.Any(c => c is >= 'А' and <= 'я' or 'Ё' or 'ё');
 
     private sealed record InvalidLaunchParamsDto(string Error, string Message);
+    private sealed record MiniAppSessionDto(Guid AccountId, string DisplayName);
     private sealed record SessionDto(Guid AccountId, string DisplayName, string Provider, bool VkMiniApp);
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
