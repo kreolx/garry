@@ -38,7 +38,7 @@ DB_USER="${POSTGRES_USER:-hogsmeade}"
 CONNECTION_STRING="Host=postgres;Port=5432;Database=${DB_NAME};Username=${DB_USER};Password=${POSTGRES_PASSWORD}"
 PROJECT="server/Hogsmeade.Server/Hogsmeade.Server.csproj"
 
-echo "==> Restoring pinned dotnet tools and applying EF Core migrations..."
+echo "==> Restoring pinned dotnet tools, NuGet packages and applying EF Core migrations..."
 echo "    Database: ${DB_USER}@postgres:5432/${DB_NAME}"
 echo "    Project:  ${PROJECT}"
 
@@ -47,6 +47,6 @@ docker run --rm --network hogsmeade_default \
   -e ASPNETCORE_ENVIRONMENT=Production \
   -v "$ROOT:/src" -w /src \
   mcr.microsoft.com/dotnet/sdk:10.0 \
-  bash -lc "dotnet tool restore && dotnet ef database update --project server/Hogsmeade.Server/Hogsmeade.Server.csproj --startup-project server/Hogsmeade.Server/Hogsmeade.Server.csproj"
+  bash -lc "dotnet tool restore && dotnet restore server/Hogsmeade.Server/Hogsmeade.Server.csproj && dotnet ef database update --project server/Hogsmeade.Server/Hogsmeade.Server.csproj --startup-project server/Hogsmeade.Server/Hogsmeade.Server.csproj"
 
 echo "==> Migrations applied successfully."
