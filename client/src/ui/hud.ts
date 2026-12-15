@@ -55,7 +55,7 @@ export class Hud {
     this.statusText = el('span', '', 'Подключение…');
     statusChip.append(this.statusDot, this.statusText);
 
-    this.latencyChip = el('div', 'chip', '— ms');
+    this.latencyChip = el('div', 'chip hud-latency', '— ms');
     this.instanceChip = button('Экземпляр: …', 'chip chip--button', () => this.showInstanceInfo());
     this.instanceChip.title = 'Нажмите, чтобы скопировать ID экземпляра';
     this.instanceChip.dataset.testid = 'hud-instance';
@@ -98,7 +98,14 @@ export class Hud {
     }
     navDefs.push(['⚙️ Меню', 'hud-menu', () => { this.audio.play('ui'); this.actions.onOpenMenu(); }]);
     for (const [label, testId, onClick] of navDefs) {
-      const btn = button(label, 'btn btn--sm', onClick);
+      const [icon, text] = splitNavLabel(label);
+      const btn = button('', 'btn btn--sm', onClick);
+      const iconSpan = el('span', 'hud-nav__icon', icon);
+      iconSpan.setAttribute('aria-hidden', 'true');
+      const textSpan = el('span', 'hud-nav__text', text);
+      btn.append(iconSpan, textSpan);
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
       btn.dataset.testid = testId;
       nav.append(btn);
     }
@@ -257,4 +264,13 @@ export class Hud {
     setHidden(this.root, true);
     clear(this.root);
   }
+}
+
+function splitNavLabel(label: string): [string, string] {
+  const trimmed = label.trim();
+  const spaceIndex = trimmed.indexOf(' ');
+  if (spaceIndex > 0) {
+    return [trimmed.slice(0, spaceIndex), trimmed.slice(spaceIndex + 1).trim()];
+  }
+  return ['', trimmed];
 }

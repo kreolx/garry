@@ -54,6 +54,10 @@ class HogsmeadeApp {
   private readonly isTouch = detectTouchDevice();
 
   constructor() {
+    if (this.isTouch) {
+      document.documentElement.classList.add('touch-device');
+    }
+
     const gameContainer = document.getElementById('game');
     const uiRoot = document.getElementById('ui');
     const splash = document.getElementById('boot-splash');
