@@ -48,7 +48,7 @@ export class GameInputController {
   private clearTargetWorldPos: { x: number; y: number } | null = null;
   private lastClearSentAt = 0;
   private lastClearTile = '';
-  private accumulatorMs = 0;
+  private moveAccumulatorMs = 0;
   private lastSentMoveX = 0;
   private lastSentMoveY = 0;
   private lastSentFacing: Direction = Direction.DOWN;
@@ -132,6 +132,7 @@ export class GameInputController {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
+      this.moveAccumulatorMs = 0;
       this.resetClearHeld();
       this.joystickX = 0;
       this.joystickY = 0;
@@ -172,11 +173,12 @@ export class GameInputController {
 
   update(_time: number, deltaMs: number): void {
     if (!this.enabled || !realtimeClient.isConnected || !realtimeClient.isWorldReady) {
-      this.accumulatorMs = 0;
+      this.moveAccumulatorMs = 0;
       this.clearTargetWorldPos = null;
       return;
     }
     if (isTypingTarget(document.activeElement)) {
+      this.moveAccumulatorMs = 0;
       this.resetClearHeld();
       return;
     }
@@ -262,12 +264,23 @@ export class GameInputController {
       this.clearTargetWorldPos = null;
     }
 
-    this.accumulatorMs = Math.min(250, this.accumulatorMs + Math.min(100, Math.max(0, deltaMs)));
     const sinceLastSent = nowMs - this.lastSentAtMs;
     const moveChanged = Math.abs(moveX - this.lastSentMoveX) > 0.001
       || Math.abs(moveY - this.lastSentMoveY) > 0.001;
     const facingChanged = this.facing !== this.lastSentFacing;
     const moving = Math.hypot(moveX, moveY) > 0.01;
+    if (!seated && moving) {
+      const frameDt = Math.min(0.05, Math.max(0, deltaMs) / 1000);
+      realtimeClient.predictor.predictStep(
+        moveX,
+        moveY,
+        frameDt,
+        (x, y, r, out) => realtimeClient.getActiveColliders(x, y, r, out),
+      );
+      this.moveAccumulatorMs = Math.min(50, this.moveAccumulatorMs + frameDt * 1000);
+    } else {
+      this.moveAccumulatorMs = 0;
+    }
     const shouldSend = sinceLastSent >= MIN_INPUT_INTERVAL_MS
       && (moveChanged
         || facingChanged
@@ -275,20 +288,14 @@ export class GameInputController {
         || sinceLastSent >= IDLE_INPUT_REFRESH_MS);
 
     if (shouldSend) {
-      const dtSeconds = this.accumulatorMs / 1000;
-      this.accumulatorMs = 0;
+      const dtSeconds = moving ? this.moveAccumulatorMs / 1000 : 0;
+      this.moveAccumulatorMs = 0;
       this.lastSentMoveX = moveX;
       this.lastSentMoveY = moveY;
       this.lastSentFacing = this.facing;
       this.lastSentAtMs = nowMs;
       this.clientTick += 1n;
       const input = realtimeClient.predictor.recordInput(seated ? 0 : moveX, seated ? 0 : moveY, this.facing, dtSeconds, this.clientTick);
-      if (!seated && (input.moveX !== 0 || input.moveY !== 0)) {
-        realtimeClient.predictor.advanceLocal(
-          input,
-          (x, y, r, out) => realtimeClient.getActiveColliders(x, y, r, out),
-        );
-      }
       realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick);
     }
   }

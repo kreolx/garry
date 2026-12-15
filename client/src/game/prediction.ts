@@ -95,11 +95,17 @@ export class LocalPredictor {
     return moveCircle({ x: predictedX, y: predictedY }, { x: deltaX, y: deltaY }, this.radius, nearby);
   }
 
-  advanceLocal(input: PendingInput, colliders: ColliderProvider): void {
+  predictStep(moveX: number, moveY: number, dtSeconds: number, colliders: ColliderProvider): void {
     if (!this.initialized) return;
-    const next = this.simulate(this.predictedX, this.predictedY, input.moveX, input.moveY, input.dtSeconds, colliders);
+    const dt = Math.min(0.25, Math.max(0, dtSeconds));
+    if (!(dt > 0)) return;
+    const next = this.simulate(this.predictedX, this.predictedY, moveX, moveY, dt, colliders);
     this.predictedX = next.x;
     this.predictedY = next.y;
+  }
+
+  advanceLocal(input: PendingInput, colliders: ColliderProvider): void {
+    this.predictStep(input.moveX, input.moveY, input.dtSeconds, colliders);
   }
 
   reconcile(

@@ -28,6 +28,62 @@ describe('LocalPredictor', () => {
     expect(pos.y).toBeCloseTo(7.071, 2);
   });
 
+  it('predictStep advances continuously frame-by-frame without adding pending inputs', () => {
+    const predictor = new LocalPredictor();
+    const noColliders = fixedProvider([]);
+    predictor.speed = 100;
+    predictor.reset(0, 0);
+
+    const dt = 1 / 60;
+    for (let step = 1; step <= 4; step += 1) {
+      predictor.predictStep(1, 0, dt, noColliders);
+      expect(predictor.predictedPosition.x).toBeCloseTo(step * (100 * dt), 4);
+      expect(predictor.predictedPosition.y).toBe(0);
+      expect(predictor.pendingCount).toBe(0);
+    }
+
+    expect(predictor.predictedPosition.x).toBeCloseTo(6.67, 2);
+    const visual = predictor.updateVisual(dt);
+    expect(visual.x).toBeCloseTo(6.67, 2);
+    expect(visual.y).toBe(0);
+    expect(predictor.pendingCount).toBe(0);
+  });
+
+  it('moves only by speed*dt on the first predictStep after idle reset (no lurch)', () => {
+    const predictor = new LocalPredictor();
+    const noColliders = fixedProvider([]);
+    predictor.speed = 100;
+    predictor.reset(100, 50);
+
+    // Idle frames pass without movement before the first movement input arrives.
+    predictor.updateVisual(2.5);
+    const dt = 1 / 60;
+    predictor.predictStep(1, 0, dt, noColliders);
+
+    const pos = predictor.predictedPosition;
+    expect(pos.x - 100).toBeCloseTo(100 * dt, 4);
+    expect(pos.x - 100).toBeCloseTo(1.67, 2);
+    expect(pos.y).toBe(50);
+    expect(predictor.pendingCount).toBe(0);
+  });
+
+  it('predictStep clamps dt to [0, 0.25] and ignores uninitialized state', () => {
+    const predictor = new LocalPredictor();
+    const noColliders = fixedProvider([]);
+    predictor.speed = 100;
+
+    predictor.predictStep(1, 0, 1 / 60, noColliders);
+    expect(predictor.predictedPosition).toEqual({ x: 0, y: 0 });
+
+    predictor.reset(0, 0);
+    predictor.predictStep(1, 0, 0, noColliders);
+    predictor.predictStep(1, 0, -1, noColliders);
+    expect(predictor.predictedPosition).toEqual({ x: 0, y: 0 });
+
+    predictor.predictStep(1, 0, 2, noColliders);
+    expect(predictor.predictedPosition.x).toBeCloseTo(25, 4);
+  });
+
   it('slides along walls during prediction using server-compatible circle collision', () => {
     const predictor = new LocalPredictor();
     predictor.speed = 100;
