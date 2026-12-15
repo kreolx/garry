@@ -217,7 +217,7 @@ public sealed class RealtimeWorldSimulationTests
         }, requestId: "clear-start");
         Assert.True((await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "clear-start")).Success);
 
-        await Task.Delay(300);
+        await Task.Delay(150);
         await alice.SendAsync(MessageType.ClearSnow, new ClearSnow
         {
             InputSeq = 2,

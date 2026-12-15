@@ -165,11 +165,23 @@ test.describe('Живой мир: два браузерных контекста
       }, { cx: tile.chunkX, cy: tile.chunkY, lx: tile.localX, ly: tile.localY });
       expect(snowBefore).toBe(1);
 
-      await a.page.keyboard.down('Space');
+      const clearCam = (await getDiag(a.page)).scene!.camera;
+      const clearX = (tile.centerX - clearCam.scrollX - clearCam.width / 2) * clearCam.zoom + clearCam.width / 2;
+      const clearY = (tile.centerY - clearCam.scrollY - clearCam.height / 2) * clearCam.zoom + clearCam.height / 2;
+      const hitsCanvas = await a.page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', { x: clearX, y: clearY });
+      expect(hitsCanvas).toBe(true);
+
+      await a.page.mouse.move(clearX, clearY);
+      await a.page.waitForTimeout(120);
+      const clearAim = (await getDiag(a.page)).scene!.aim!;
+      expect(Math.hypot(clearAim.worldX - tile.centerX, clearAim.worldY - tile.centerY)).toBeLessThan(12);
+
+      const thrownBeforeClear = BigInt((await getDiag(a.page)).self.snowballsThrown);
+      await a.page.mouse.down({ button: 'right' });
       await a.page.waitForTimeout(250);
       await saveScreenshot(a.page, '05-desktop-clear-snow-hold');
       await a.page.waitForTimeout(1_250);
-      await a.page.keyboard.up('Space');
+      await a.page.mouse.up({ button: 'right' });
 
       await expect.poll(async () => {
         return b.page.evaluate(({ cx, cy, lx, ly }) => {
@@ -182,6 +194,7 @@ test.describe('Живой мир: два браузерных контекста
       }).toEqual({ state: 3, chunkX: tile.chunkX, chunkY: tile.chunkY });
 
       await expect.poll(async () => (await getDiag(a.page)).wallet?.tickets).toBe('1');
+      expect(BigInt((await getDiag(a.page)).self.snowballsThrown)).toBe(thrownBeforeClear);
       await saveScreenshot(b.page, '06-desktop-snow-cleared-visible-to-peer');
     } finally {
       await a.context.close();

@@ -355,7 +355,7 @@ export function renderMarkdown(data: LoadReportData): string {
     lines.push(`| \`${cmd.command}\` | ${fmtInt(cmd.count)} | ${fmt(cmd.p50Ms)} | ${fmt(cmd.p95Ms)} | ${fmt(cmd.p99Ms)} | ${fmt(cmd.maxMs)} | ${fmt(cmd.meanMs)} | ${cmd.errors} | ${cmd.timeouts} |`);
   }
   lines.push('');
-  lines.push('> Note: `ws.input_ack` measures `InputCommand` → `Snapshot.lastProcessedInputSeq` and includes the 20 Hz simulation tick (up to 50 ms) + 10 Hz snapshot cadence (up to 100 ms). `ws.clear_snow_complete` includes the intentional 1.2 s hold-to-clear duration.');
+  lines.push('> Note: `ws.input_ack` measures `InputCommand` → `Snapshot.lastProcessedInputSeq` and includes the 20 Hz simulation tick (up to 50 ms) + 10 Hz snapshot cadence (up to 100 ms). `ws.clear_snow_complete` includes the intentional 0.5 s hold-to-clear duration.');
   lines.push('');
 
   lines.push('## 5. Server Tick & Prometheus Metrics');

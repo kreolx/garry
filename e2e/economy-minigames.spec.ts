@@ -166,6 +166,46 @@ test.describe('Экономика, идемпотентность и мини-и
       }).toBe('back-rank-mate');
       await waitForWallet(a.page, '138');
       await expect(a.page.locator('[data-square="d1"]')).toBeVisible();
+      const boardGeometry = await a.page.evaluate(() => {
+        const boardEl = document.querySelector('.chess-board');
+        if (!boardEl) throw new Error('.chess-board not found');
+        const boardRect = boardEl.getBoundingClientRect();
+        const squares = Array.from(document.querySelectorAll('.chess-square')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            square: el.getAttribute('data-square') ?? '',
+            width: r.width,
+            height: r.height,
+          };
+        });
+        return {
+          board: { width: boardRect.width, height: boardRect.height },
+          squares,
+        };
+      });
+      expect(boardGeometry.squares, 'Wizard Chess board must contain exactly 64 squares').toHaveLength(64);
+      const [firstSquare] = boardGeometry.squares;
+      if (!firstSquare) throw new Error('Wizard Chess board has no squares');
+      expect(
+        Math.abs(boardGeometry.board.width - boardGeometry.board.height),
+        `Chess board must be square: ${boardGeometry.board.width}x${boardGeometry.board.height}`,
+      ).toBeLessThanOrEqual(1);
+      for (const cell of boardGeometry.squares) {
+        expect(cell.width, `Square ${cell.square} width must be positive`).toBeGreaterThan(10);
+        expect(cell.height, `Square ${cell.square} height must be positive`).toBeGreaterThan(10);
+        expect(
+          Math.abs(cell.width - firstSquare.width),
+          `Square ${cell.square} width ${cell.width} differs from first square width ${firstSquare.width}`,
+        ).toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(cell.height - firstSquare.height),
+          `Square ${cell.square} height ${cell.height} differs from first square height ${firstSquare.height}`,
+        ).toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(cell.width - cell.height),
+          `Square ${cell.square} must be square: ${cell.width}x${cell.height}`,
+        ).toBeLessThanOrEqual(0.5);
+      }
       await saveScreenshot(a.page, '09-desktop-minigame-chess-board');
 
       await a.page.locator('[data-square="d1"]').click();
