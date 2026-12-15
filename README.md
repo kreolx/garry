@@ -160,7 +160,7 @@ docker compose --env-file .env -f deploy/compose.yaml --profile app up -d --buil
 
 ### HTTPS/WSS-профиль Caddy (`compose.tls.yaml`)
 
-`deploy/compose.tls.yaml` принудительно включает `Production`, отключает `DevAuth`, `MockPayments` и `DevEconomy:GrantEnabled`, убирает публикацию портов `postgres`, `redis`, `server` и `client` на хост (`!reset []`) и требует непустой `POSTGRES_PASSWORD` через переменную окружения (`${POSTGRES_PASSWORD:?...}`); сервер дополнительно отказывается стартовать в Production с паролем `hogsmeade_dev_password`.
+`deploy/compose.tls.yaml` по умолчанию включает `Production` и отключает `DevAuth`, `MockPayments` и `DevEconomy:GrantEnabled` (эти значения можно переопределить через `.env` для тестового/staging-сервера переменными `ASPNETCORE_ENVIRONMENT`, `DEV_AUTH_ENABLED`, `MOCK_PAYMENTS_ENABLED`, `DEV_ECONOMY_GRANT_ENABLED`), убирает публикацию портов `postgres`, `redis`, `server` и `client` на хост (`!reset []`) и требует непустой `POSTGRES_PASSWORD` через переменную окружения (`${POSTGRES_PASSWORD:?...}`); сервер дополнительно отказывается стартовать в Production с паролем `hogsmeade_dev_password`. Внимание: не публикуйте `Development`/`DevAuth` в открытый доступ без дополнительной защиты.
 
 Укажите публичный DNS в `PUBLIC_DOMAIN`, стойкий `POSTGRES_PASSWORD` и production-секреты в локальном `.env` (не копируйте `.env.example`), затем:
 

@@ -10,10 +10,13 @@ services:
   server:
     ports: !reset []
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      DevAuth__Enabled: "false"
-      MockPayments__Enabled: "false"
-      DevEconomy__GrantEnabled: "false"
+      # Production-safe defaults; override via .env for a test server
+      # (e.g. ASPNETCORE_ENVIRONMENT=Development + DEV_AUTH_ENABLED=true).
+      # Never expose Development/DevAuth publicly without protection.
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      DevAuth__Enabled: ${DEV_AUTH_ENABLED:-false}
+      MockPayments__Enabled: ${MOCK_PAYMENTS_ENABLED:-false}
+      DevEconomy__GrantEnabled: ${DEV_ECONOMY_GRANT_ENABLED:-false}
       World__PublicEndpointUrl: wss://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the public HTTPS hostname}/ws
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hogsmeade};Username=${POSTGRES_USER:-hogsmeade};Password=${POSTGRES_PASSWORD:?Set a strong non-default POSTGRES_PASSWORD in .env for TLS production}
       ForwardedHeaders__ForwardLimit: ${FORWARDED_HEADERS_LIMIT:-2}
