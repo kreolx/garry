@@ -130,19 +130,22 @@ test.describe('Мобильная эмуляция: гейт поворота, �
   test('06: гейт портретной ориентации, сенсорное управление в альбомном режиме, вход в таверну и покупка в магазине', async ({ browser, consoleGuard }) => {
     const a = await openPlayer(browser, consoleGuard, {
       name: 'МобильныйИгрок',
-      viewport: { width: 390, height: 844 },
+      viewport: { width: 844, height: 390 },
       contextOptions: {
         ...devices['iPhone 13'],
-        viewport: { width: 390, height: 844 },
+        viewport: { width: 844, height: 390 },
         locale: 'ru-RU',
       },
     });
     try {
+      await expect.poll(async () => (await getDiag(a.page)).chunks.cached).toBeGreaterThanOrEqual(4);
+
       const gate = a.page.getByTestId('orientation-gate');
+      await a.page.setViewportSize({ width: 390, height: 844 });
+      await a.page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844);
       await expect(gate).toBeVisible();
       await expect(gate).toContainText('Поверните устройство');
       await expect(gate).toContainText('Игра создана для альбомной ориентации');
-      await expect.poll(async () => (await getDiag(a.page)).chunks.cached).toBeGreaterThanOrEqual(4);
       await a.page.waitForTimeout(300);
       await saveScreenshot(a.page, '15-mobile-portrait-rotate-gate');
 
