@@ -1,0 +1,36 @@
+# Auto-deploy to production on every push to master (or manually via workflow_dispatch).
+#
+# Required GitHub repository secrets:
+#   DEPLOY_HOST    - production server hostname or IP
+#   DEPLOY_USER    - SSH user (optional, defaults to `deploy`)
+#   DEPLOY_SSH_KEY - private SSH key for the deploy user
+#   DEPLOY_PORT    - SSH port (optional, defaults to 22)
+#
+# The server must have the deploy script at /opt/hogsmeade/deploy/deploy.sh.
+# It runs git fetch+reset to master, docker compose up -d --build, EF migrations and a health check.
+
+name: deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER || 'deploy' }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || '22' }}
+          script_stop: true
+          script: |
+            cd /opt/hogsmeade && bash deploy/deploy.sh
