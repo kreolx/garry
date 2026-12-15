@@ -57,33 +57,33 @@ public sealed class WizardChessMatch : MiniGameMatch
     {
         if (Phase == MiniGamePhase.Finished)
         {
-            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Match has already finished.", player);
+            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Матч уже завершён.", player);
         }
 
         if (Phase != MiniGamePhase.Active)
         {
-            return Reject(MiniGameErrorCode.MatchNotActive, "Match is not active.", player);
+            return Reject(MiniGameErrorCode.MatchNotActive, "Матч не активен.", player);
         }
 
         if (!IsPlayersTurn(player.PlayerId))
         {
-            return Reject(MiniGameErrorCode.OutOfTurn, "It is not your turn.", player);
+            return Reject(MiniGameErrorCode.OutOfTurn, "Сейчас не ваш ход.", player);
         }
 
         MarkStateChanged();
         if (!MiniGameJson.TryGetString(root, "type", out var type) || !string.Equals(type, "move", StringComparison.OrdinalIgnoreCase))
         {
-            return Reject(MiniGameErrorCode.UnknownCommand, "Wizard Chess expects {\"type\":\"move\",\"from\":\"d1\",\"to\":\"h5\"}.", player);
+            return Reject(MiniGameErrorCode.UnknownCommand, "Шахматы волшебников ожидают команду {\"type\":\"move\",\"from\":\"d1\",\"to\":\"h5\"}.", player);
         }
 
         if (!TryParseMove(root, out var move))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Provide from/to squares (a1..h8) or a uci string.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Укажите клетки from/to (a1..h8) или строку uci.", player);
         }
 
         if (!_board.ValidateMove(move, _puzzle.PlayerColor, out var validationError))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, validationError ?? "Illegal move.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, validationError ?? "Недопустимый ход.", player);
         }
 
         var expectedPly = 2 * _movesUsed;
@@ -98,10 +98,10 @@ public sealed class WizardChessMatch : MiniGameMatch
             if (_wrongAttempts >= Options.WizardChessRules.MaxWrongAttempts)
             {
                 Complete(now, "wrong_move_limit", null, false);
-                return new MiniGameCommandResult(false, MiniGameErrorCode.InvalidAction, "Puzzle failed: too many incorrect moves.", MatchId, player.LastCommandSeq, Revision, null, Completion);
+                return new MiniGameCommandResult(false, MiniGameErrorCode.InvalidAction, "Задача провалена: слишком много неверных ходов.", MatchId, player.LastCommandSeq, Revision, null, Completion);
             }
 
-            return Reject(MiniGameErrorCode.InvalidAction, "Legal move, but it does not advance the puzzle solution.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Ход легален, но не приближает к решению задачи.", player);
         }
 
         ApplyPly(move, _puzzle.PlayerColor);

@@ -9,6 +9,7 @@ const WAITING_CANCEL_REASONS = new Set([
   'waiting_cancelled',
   'lobby_closed',
   'opponent_left',
+  'rematch_expired',
 ]);
 
 export function isWaitingCancelReason(reason: string | undefined | null): boolean {

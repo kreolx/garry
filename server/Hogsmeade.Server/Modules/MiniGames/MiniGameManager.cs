@@ -65,23 +65,23 @@ public sealed class MiniGameManager : IMiniGameManager
     {
         if (string.IsNullOrWhiteSpace(playerId))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "playerId is required.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "Идентификатор игрока обязателен.");
         }
 
         if (gameKind is not (MiniGameKind.Gobstones or MiniGameKind.ExplodingSnap or MiniGameKind.WizardChess))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidGameKind, "Unsupported mini-game kind.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidGameKind, "Неподдерживаемый вид мини-игры.");
         }
 
         if (!_options.IsEnabled(gameKind))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.FeatureDisabled, $"{gameKind} is disabled.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.FeatureDisabled, $"{gameKind} сейчас отключена.");
         }
 
         request ??= new MiniGameJoinRequest();
         if (gameKind == MiniGameKind.ExplodingSnap && request.DeckSize.HasValue && request.DeckSize.Value is not (12 or 16))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "Exploding Snap deckSize must be 12 or 16.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "В Exploding Snap размер колоды deckSize должен быть 12 или 16.");
         }
 
         WizardChessPuzzle? requestedPuzzle = null;
@@ -90,7 +90,7 @@ public sealed class MiniGameManager : IMiniGameManager
             requestedPuzzle = WizardChessPuzzles.FindById(request.PuzzleId);
             if (requestedPuzzle is null)
             {
-                return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, $"Unknown puzzle '{request.PuzzleId}'.");
+                return MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, $"Неизвестная шахматная задача '{request.PuzzleId}'.");
             }
         }
 
@@ -170,7 +170,7 @@ public sealed class MiniGameManager : IMiniGameManager
                     {
                         return MiniGameJoinResult.Fail(
                             MiniGameErrorCode.AlreadyInMatch,
-                            $"Player is already in active match {activeMatch.MatchId} ({activeMatch.GameKind}).");
+                            $"Игрок уже участвует в активном матче {activeMatch.MatchId} ({activeMatch.GameKind}).");
                     }
 
                     if (joinKey.HasValue)
@@ -184,7 +184,7 @@ public sealed class MiniGameManager : IMiniGameManager
                     return new MiniGameJoinResult(
                         true,
                         MiniGameErrorCode.None,
-                        "Already in a match; returning existing match without a new entry charge.",
+                        "Вы уже в матче; возвращён текущий матч без повторного списания взноса.",
                         new MiniGameEntryTerms(gameKind, 0, activeMatch.IsRematch, true, request.IdempotencyKey),
                         activeMatch.BuildSnapshot(playerId, serverTick, now));
                 }
@@ -215,7 +215,7 @@ public sealed class MiniGameManager : IMiniGameManager
                     _matches.TryRemove(match.MatchId, out _);
                 }
 
-                return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchFull, "Match is no longer accepting players.");
+                return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchFull, "Матч больше не принимает игроков.");
             }
 
             match.AddPlayer(new MatchPlayer
@@ -254,7 +254,7 @@ public sealed class MiniGameManager : IMiniGameManager
     {
         if (!_matches.TryGetValue(matchId, out var match))
         {
-            return MiniGameCommandResult.Reject(MiniGameErrorCode.MatchNotFound, "Match not found.", matchId, commandSeq, 0);
+            return MiniGameCommandResult.Reject(MiniGameErrorCode.MatchNotFound, "Матч не найден.", matchId, commandSeq, 0);
         }
 
         var now = _clock.UtcNow;
@@ -268,8 +268,8 @@ public sealed class MiniGameManager : IMiniGameManager
             {
                 PublishCompletionIfNeeded(match);
                 var message = seqError == MiniGameErrorCode.NotParticipant
-                    ? "Player is not a human participant of this match."
-                    : "Duplicate or out-of-order command_seq.";
+                    ? "Игрок не является участником-человеком этого матча."
+                    : "Команда с повторным или не по порядку command_seq.";
                 return MiniGameCommandResult.Reject(seqError, message, matchId, commandSeq, match.Revision);
             }
 
@@ -278,7 +278,7 @@ public sealed class MiniGameManager : IMiniGameManager
                 PublishCompletionIfNeeded(match);
                 return MiniGameCommandResult.Reject(
                     MiniGameErrorCode.MatchAlreadyFinished,
-                    "Match has already finished.",
+                    "Матч уже завершён.",
                     matchId,
                     commandSeq,
                     match.Revision);
@@ -288,7 +288,7 @@ public sealed class MiniGameManager : IMiniGameManager
             {
                 return MiniGameCommandResult.Reject(
                     MiniGameErrorCode.InvalidJson,
-                    "command_json must be a valid JSON object (max 16 KiB).",
+                    "command_json должен быть корректным JSON-объектом (не более 16 КиБ).",
                     matchId,
                     commandSeq,
                     match.Revision);
@@ -300,18 +300,18 @@ public sealed class MiniGameManager : IMiniGameManager
                 if (MiniGameJson.TryGetString(document!.RootElement, "type", out var actionType)
                     && string.Equals(actionType, "leave", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (match.Phase != MiniGamePhase.WaitingForPlayers)
+                    if (match.Phase == MiniGamePhase.WaitingForPlayers)
                     {
-                        return MiniGameCommandResult.Reject(
-                            MiniGameErrorCode.InvalidAction,
-                            "Active matches cannot be left with leave; disconnect grace and forfeit rules apply.",
-                            matchId,
-                            commandSeq,
-                            match.Revision);
+                        match.Cancel(now, "cancelled");
+                        result = new MiniGameCommandResult(true, MiniGameErrorCode.None, null, matchId, commandSeq, match.Revision, null, match.Completion);
                     }
-
-                    match.Cancel(now, "cancelled");
-                    result = new MiniGameCommandResult(true, MiniGameErrorCode.None, null, matchId, commandSeq, match.Revision, null, match.Completion);
+                    else
+                    {
+                        var opponent = match.PlayerSlots.FirstOrDefault(
+                            p => p.Kind == MiniGameParticipantKind.Human && p.PlayerId != playerId);
+                        var completion = match.CompleteForfeit(now, "forfeit", opponent?.PlayerId, isDraw: false);
+                        result = new MiniGameCommandResult(true, MiniGameErrorCode.None, null, matchId, commandSeq, match.Revision, null, completion);
+                    }
                 }
                 else
                 {
@@ -446,12 +446,12 @@ public sealed class MiniGameManager : IMiniGameManager
     {
         if (!_matches.TryGetValue(matchId, out var previous))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchNotFound, "Match not found.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchNotFound, "Матч не найден.");
         }
 
         if (!_options.IsEnabled(previous.GameKind))
         {
-            return MiniGameJoinResult.Fail(MiniGameErrorCode.FeatureDisabled, $"{previous.GameKind} is disabled.");
+            return MiniGameJoinResult.Fail(MiniGameErrorCode.FeatureDisabled, $"{previous.GameKind} сейчас отключена.");
         }
 
         var now = _clock.UtcNow;
@@ -463,12 +463,12 @@ public sealed class MiniGameManager : IMiniGameManager
             PublishCompletionIfNeeded(previous);
             if (!previous.HasHumanPlayer(playerId))
             {
-                return MiniGameJoinResult.Fail(MiniGameErrorCode.NotParticipant, "Only match participants can start a rematch.");
+                return MiniGameJoinResult.Fail(MiniGameErrorCode.NotParticipant, "Реванш может начать только участник матча.");
             }
 
             if (previous.Phase != MiniGamePhase.Finished)
             {
-                return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchNotActive, "Rematch requires a finished match.");
+                return MiniGameJoinResult.Fail(MiniGameErrorCode.MatchNotActive, "Реванш доступен только после завершения матча.");
             }
 
             var requesterName = previous.FindPlayer(playerId)!.DisplayName;
@@ -488,13 +488,13 @@ public sealed class MiniGameManager : IMiniGameManager
 
                         if (HasOtherActiveMatch(playerId, existingOffer.MatchId, now))
                         {
-                            return MiniGameJoinResult.Fail(MiniGameErrorCode.AlreadyInMatch, "Player is already in another active match.");
+                            return MiniGameJoinResult.Fail(MiniGameErrorCode.AlreadyInMatch, "Игрок уже участвует в другом активном матче.");
                         }
 
                         var accepterName = previous.FindPlayer(playerId)?.DisplayName ?? playerId;
                         if (!existingOffer.CanAcceptPlayer(new MatchPlayer { PlayerId = playerId, DisplayName = accepterName }))
                         {
-                            return MiniGameJoinResult.Fail(MiniGameErrorCode.RematchNotAvailable, "Rematch offer cannot be accepted.");
+                            return MiniGameJoinResult.Fail(MiniGameErrorCode.RematchNotAvailable, "Это предложение реванша уже нельзя принять.");
                         }
 
                         existingOffer.AddPlayer(new MatchPlayer
@@ -512,7 +512,7 @@ public sealed class MiniGameManager : IMiniGameManager
                     {
                         if (!existingOffer.HasHumanPlayer(playerId))
                         {
-                            return MiniGameJoinResult.Fail(MiniGameErrorCode.NotParticipant, "Only match participants can join the rematch.");
+                            return MiniGameJoinResult.Fail(MiniGameErrorCode.NotParticipant, "К реваншу может присоединиться только участник матча.");
                         }
 
                         RegisterPlayerMatch(playerId, existingOffer.MatchId, active: true);
@@ -525,7 +525,7 @@ public sealed class MiniGameManager : IMiniGameManager
 
             if (HasOtherActiveMatch(playerId, previous.MatchId, now))
             {
-                return MiniGameJoinResult.Fail(MiniGameErrorCode.AlreadyInMatch, "Player is already in another active match.");
+                return MiniGameJoinResult.Fail(MiniGameErrorCode.AlreadyInMatch, "Игрок уже участвует в другом активном матче.");
             }
 
             var seed = _seedFactory();

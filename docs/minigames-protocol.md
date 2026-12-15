@@ -76,7 +76,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
   - `Join` **другого** вида игры автоматически отменяет ожидающее лобби и пропускает игрока к оплате/входу в новую игру;
   - `Disconnect` (или `CancelWaiting`) отменяет ожидающее лобби, удаляет его из активных/последних матчей игрока, поэтому `Reconnect` **не воскрешает** его (возвращает `null`);
   - отмена лобби до начала матча формирует `MiniGameCompletion.EntryRefunds` для идемпотентного возврата взноса.
-- В **активном** матче `{"type":"leave"}` отклоняется (`InvalidAction`) — действуют обычные правила таймаутов и disconnect grace/forfeit.
+- В **активном** матче `{"type":"leave"}` — это явная сдача: матч завершается (`phase = "finished"`, причина `forfeit`). В PvP победа присуждается сопернику (`winnerId` = id соперника), в соло-режиме — поражение игрока (`winnerId = null`, `isDraw = false`). Взнос активного матча **не** возвращается (`EntryRefunds = null`), награды начисляются обычным путём (победителю PvP — `WinnerTickets`, проигравшему/участнику — `ParticipantTickets`, за нерешённую задачу Wizard Chess — `ChessParticipationTickets`). Правила disconnect grace/forfeit по таймаутам не меняются.
 - У одного игрока всегда уникальный `matchId` (`mg-<guid>`), поэтому `tableId` можно переиспользовать для последующих партий за тем же столом.
 - После завершения матча `GetActiveMatch(playerId)` возвращает `null`, но `GetPersonalizedState(playerId, matchId)` и `Reconnect(playerId)` возвращают финальное состояние с `result` (для `Finished`, но не для `Cancelled`).
 
@@ -105,7 +105,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
    - Если `SpendAsync` был закоммичен, но возврата нет (падение процесса между списанием и созданием матча/возвратом) — повторный `Join` разрешается **без второго списания** (`SpendAsync` возвращает replay).
    - Если `miniGameManager.Join` завершился ошибкой — выполняется идемпотентная компенсация `GrantAsync(..., refundKey)`. Повторная компенсация безопасна: уникальность `(playerId, refundKey)` гарантирует не более одного возврата.
    - Внутри процесса входы одного аккаунта дополнительно сериализуются per-account `SemaphoreSlim`.
-3. **Возврат при отмене ожидающего лобби:** если лобби отменено до перехода в `Active` (`leave`, вход в другую игру, `Disconnect`), `MiniGameCompletion.EntryRefunds` содержит `(PlayerId, SpendKey, AmountGalleons)`. Возврат выполняется идемпотентно через `GrantAsync(..., $"refund:{SpendKey}")` и в обработчике команды, и в `SimulationBackgroundService.SettleMiniGameCompletionAsync` (страховка на случай disconnect/тика). Активные матчи взнос не возвращают.
+3. **Возврат при отмене ожидающего лобби:** если лобби отменено до перехода в `Active` (`leave`, вход в другую игру, `Disconnect`), `MiniGameCompletion.EntryRefunds` содержит `(PlayerId, SpendKey, AmountGalleons)`. Возврат выполняется идемпотентно через `GrantAsync(..., $"refund:{SpendKey}")` и в обработчике команды, и в `SimulationBackgroundService.SettleMiniGameCompletionAsync` (страховка на случай disconnect/тика). Активные матчи взнос не возвращают, в том числе при явной сдаче через `{"type":"leave"}` (завершение `forfeit`).
 4. **Завершение:** при переходе матча в терминальное состояние (`Finished` или `Cancelled`) один раз создаётся `MiniGameCompletion`:
    - `MatchId`, `GameKind`, `Reason`, `WinnerPlayerId`, `IsDraw`, `Scores`, `IsRematch`, `CompletedAtUtc`, `DurationMs`;
    - `RewardIdempotencyKey` = `$"minigame:{MatchId}:reward"` — уникален для каждого матча;
@@ -113,7 +113,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
    - `EntryRefunds`: возвраты взносов за нестартовавшее лобби (иначе `null`);
    - `ResultJson`: готовый JSON для `MiniGameEnd.result_json`.
 5. **Доставка наград:** Realtime-цикл забирает события через `DrainCompletions()` (каждое событие выдаётся ровно один раз) и начисляет билеты по `RewardIdempotencyKey`. При reconnect уже исправленная логика `DeliveredMiniGameEnds` + `IsMiniGameSettled` не даёт дублировать `MiniGameEnd` и награду.
-6. **Фиксированные награды (только первичные платные матчи):** в PvP победитель получает `WinnerTickets` (3), второй игрок — `ParticipantTickets` (1), при ничьей оба получают по `ParticipantTickets`. В Wizard Chess за победу — `ChessWinTickets` (2), при поражении/таймауте — `ChessParticipationTickets` (0). **Реванши (`IsRematch == true`) и отменённые лобби (`Cancelled`) всегда имеют `Rewards = []`.**
+6. **Фиксированные награды (только первичные платные матчи):** в PvP победитель получает `WinnerTickets` (3), второй игрок — `ParticipantTickets` (1), при ничьей оба получают по `ParticipantTickets`. В Wizard Chess за победу — `ChessWinTickets` (2), при поражении/таймауте — `ChessParticipationTickets` (0). **Реванши (`IsRematch == true`) и отменённые лобби (`Cancelled`) всегда имеют `Rewards = []`.** При сдаче в активном матче (`forfeit`) награды идут тем же путём: в PvP победителю — `WinnerTickets`, сдавшему — `ParticipantTickets`; в соло — `ParticipantTickets` (Snap) или `ChessParticipationTickets` (Wizard Chess).
 
 ## 5. Общий формат JSON
 
@@ -216,7 +216,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
 }
 ```
 
-Причины завершения: `opponent_cleared`, `mutual_clear`, `turn_limit`, `turn_timeout_forfeit`, `disconnect_forfeit`, `both_disconnected`, `cancelled` (отмена ожидающего лобби/оффера), `rematch_expired`.
+Причины завершения: `opponent_cleared`, `mutual_clear`, `turn_limit`, `turn_timeout_forfeit`, `disconnect_forfeit`, `both_disconnected`, `cancelled` (отмена ожидающего лобби/оффера), `rematch_expired`, `forfeit` (явная сдача в активном матче).
 
 ## 7. Exploding Snap (`game = "explodingSnap"`)
 
@@ -262,7 +262,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
 }
 ```
 
-Причины завершения: `all_pairs_matched`, `time_limit`, `disconnect_forfeit`, `both_disconnected`, `cancelled` (отмена ожидающего лобби/оффера), `rematch_expired`.
+Причины завершения: `all_pairs_matched`, `time_limit`, `disconnect_forfeit`, `both_disconnected`, `cancelled` (отмена ожидающего лобби/оффера), `rematch_expired`, `forfeit` (явная сдача в активном матче).
 
 ## 8. Wizard Chess (`game = "wizardChess"`)
 
@@ -333,7 +333,7 @@ MiniGameCompletion? GetMatchResult(string matchId);
 - `status`: `"waiting"` | `"awaiting_move"` | `"paused"` | причина завершения (`puzzle_solved`, `puzzle_timeout`, `wrong_move_limit`, `disconnect_abandoned`).
 - `inCheck`: находится ли под шахом король стороны, которой сейчас отвечать/ходить (после правильного хода игрока — `true`, если задача решена матом).
 
-Причины завершения: `puzzle_solved`, `puzzle_timeout`, `wrong_move_limit`, `disconnect_abandoned`.
+Причины завершения: `puzzle_solved`, `puzzle_timeout`, `wrong_move_limit`, `disconnect_abandoned`, `forfeit` (явная сдача игрока).
 
 ## 9. Отмена ожидающего лобби и Rematch
 
@@ -343,6 +343,14 @@ MiniGameCompletion? GetMatchResult(string matchId);
 - Вход в другую мини-игру через `MiniGameJoin` также отменяет текущее ожидающее лобби.
 - `Disconnect` во время ожидания сразу отменяет лобби; `Reconnect` после этого не восстанавливает его.
 - Клиент получает `MiniGameState` с `phase: "cancelled"` и `MiniGameEnd` с `reason: "cancelled"`, `rewards: []`. Взнос за нестартовавшее лобби возвращается на кошелёк (`minigame_entry_refund`).
+
+### Сдача в активном матче (forfeit, без изменений proto)
+
+- `MiniGameCommand` с `{"type":"leave","command_seq":N}` в активном матче завершает его с `phase: "finished"`, `reason: "forfeit"`.
+- **PvP:** победа присуждается оставшемуся человеку-участнику (`winnerId` = id соперника сдавшегося, `isDraw: false`); награды — существующим путём (`winner` / `participant`), взнос не возвращается.
+- **Solo (Snap vs NPC, Wizard Chess):** поражение игрока (`winnerId: null`, `isDraw: false`); NPC наград не получает, взнос не возвращается.
+- Повторный `leave` или любая другая команда после завершения отклоняются `MatchAlreadyFinished`.
+- Клиент отправляет `leave`, дожидается подтверждённого терминального состояния (`finished`/`cancelled`) и только затем переключается в лобби; при неподтверждённой команде показывает предупреждение и остаётся в матче.
 
 ### Rematch (без повторной оплаты и без фарма билетов)
 

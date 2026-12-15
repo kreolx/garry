@@ -91,7 +91,7 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
                 Players.Add(new MatchPlayer
                 {
                     PlayerId = NpcPlayerId,
-                    DisplayName = "Exploding Snap NPC",
+                    DisplayName = "Салли Взрывница",
                     Kind = MiniGameParticipantKind.Npc,
                 });
             }
@@ -121,32 +121,32 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
     {
         if (Phase == MiniGamePhase.Finished)
         {
-            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Match has already finished.", player);
+            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Матч уже завершён.", player);
         }
 
         if (Phase != MiniGamePhase.Active)
         {
-            return Reject(MiniGameErrorCode.MatchNotActive, "Match is not active.", player);
+            return Reject(MiniGameErrorCode.MatchNotActive, "Матч не активен.", player);
         }
 
         if (!MiniGameJson.TryGetString(root, "type", out var type) || !string.Equals(type, "flip", StringComparison.OrdinalIgnoreCase))
         {
-            return Reject(MiniGameErrorCode.UnknownCommand, "Exploding Snap expects {\"type\":\"flip\",\"cardId\":\"c0\"}.", player);
+            return Reject(MiniGameErrorCode.UnknownCommand, "Взрывающаяся шашка ожидает команду {\"type\":\"flip\",\"cardId\":\"c0\"}.", player);
         }
 
         if (!IsPlayersTurn(player.PlayerId) || player.Kind == MiniGameParticipantKind.Npc)
         {
-            return Reject(MiniGameErrorCode.OutOfTurn, "It is not your turn.", player);
+            return Reject(MiniGameErrorCode.OutOfTurn, "Сейчас не ваш ход.", player);
         }
 
         if (_resolveAtUtc.HasValue)
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Wait for mismatched cards to flip back.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Дождитесь, пока несовпавшие карты закроются обратно.", player);
         }
 
         if (!TryResolveCardIndex(root, out var index))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Provide a valid cardId (c0..cN) or index.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Укажите корректный cardId (c0..cN) или index.", player);
         }
 
         var error = TryFlipCard(index, now);
@@ -184,12 +184,12 @@ public sealed class ExplodingSnapMatch : MiniGameMatch
     {
         if (_matchedBy[index] is not null)
         {
-            return "Card is already matched.";
+            return "Эта карта уже собрана в пару.";
         }
 
         if (_flipped.Contains(index))
         {
-            return "Card is already flipped.";
+            return "Эта карта уже открыта.";
         }
 
         _flipped.Add(index);

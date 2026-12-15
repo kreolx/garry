@@ -72,43 +72,48 @@ public sealed class GobstonesMatch : MiniGameMatch
     {
         if (Phase == MiniGamePhase.Finished)
         {
-            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Match has already finished.", player);
+            return Reject(MiniGameErrorCode.MatchAlreadyFinished, "Матч уже завершён.", player);
+        }
+
+        if (Phase == MiniGamePhase.WaitingForPlayers)
+        {
+            return Reject(MiniGameErrorCode.MatchNotActive, "Ожидание второго игрока.", player);
         }
 
         if (Phase != MiniGamePhase.Active)
         {
-            return Reject(MiniGameErrorCode.MatchNotActive, "Waiting for a second player.", player);
+            return Reject(MiniGameErrorCode.MatchNotActive, "Матч не активен.", player);
         }
 
         if (!MiniGameJson.TryGetString(root, "type", out var type) || !string.Equals(type, "shoot", StringComparison.OrdinalIgnoreCase))
         {
-            return Reject(MiniGameErrorCode.UnknownCommand, "Gobstones expects {\"type\":\"shoot\",...}.", player);
+            return Reject(MiniGameErrorCode.UnknownCommand, "Гобстоуны ожидают команду {\"type\":\"shoot\",...}.", player);
         }
 
         if (!IsPlayersTurn(player.PlayerId))
         {
-            return Reject(MiniGameErrorCode.OutOfTurn, "It is not your turn.", player);
+            return Reject(MiniGameErrorCode.OutOfTurn, "Сейчас не ваш ход.", player);
         }
 
         if (_ballsMoving)
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Balls are still moving; wait for rest.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Шары ещё движутся; дождитесь их остановки.", player);
         }
 
         if (!MiniGameJson.TryGetString(root, "ballId", out var ballId))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "ballId is required.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Требуется ballId.", player);
         }
 
         var ball = _balls.FirstOrDefault(b => b.Id == ballId && !b.Removed);
         if (ball is null)
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "Ball does not exist or was already removed.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Такого шара нет или он уже выбит из игры.", player);
         }
 
         if (!string.Equals(ball.OwnerId, player.PlayerId, StringComparison.Ordinal))
         {
-            return Reject(MiniGameErrorCode.InvalidAction, "You can only shoot your own balls.", player);
+            return Reject(MiniGameErrorCode.InvalidAction, "Бить можно только по своим шарам.", player);
         }
 
         var rules = Options.GobstonesRules;
@@ -120,13 +125,13 @@ public sealed class GobstonesMatch : MiniGameMatch
             if (!MiniGameJson.TryGetFiniteDouble(root, "vx", out vx)
                 || !MiniGameJson.TryGetFiniteDouble(root, "vy", out vy))
             {
-                return Reject(MiniGameErrorCode.InvalidAction, "vx and vy must be finite numbers.", player);
+                return Reject(MiniGameErrorCode.InvalidAction, "vx и vy должны быть конечными числами.", player);
             }
 
             var speed = Math.Sqrt((vx * vx) + (vy * vy));
             if (speed < rules.MinShotSpeed)
             {
-                return Reject(MiniGameErrorCode.InvalidAction, $"Shot speed must be at least {rules.MinShotSpeed}.", player);
+                return Reject(MiniGameErrorCode.InvalidAction, $"Скорость удара должна быть не менее {rules.MinShotSpeed}.", player);
             }
 
             if (speed > rules.MaxShotSpeed)
@@ -141,12 +146,12 @@ public sealed class GobstonesMatch : MiniGameMatch
             if (!MiniGameJson.TryGetFiniteDouble(root, "angleDeg", out var angleDeg)
                 || !MiniGameJson.TryGetFiniteDouble(root, "power", out var power))
             {
-                return Reject(MiniGameErrorCode.InvalidAction, "Provide angleDeg + power or vx + vy.", player);
+                return Reject(MiniGameErrorCode.InvalidAction, "Укажите angleDeg + power или vx + vy.", player);
             }
 
             if (power <= 0 || power > 1.0)
             {
-                return Reject(MiniGameErrorCode.InvalidAction, "power must be in (0, 1].", player);
+                return Reject(MiniGameErrorCode.InvalidAction, "power должен быть в пределах (0, 1].", player);
             }
 
             var radians = (angleDeg % 360.0) * (Math.PI / 180.0);

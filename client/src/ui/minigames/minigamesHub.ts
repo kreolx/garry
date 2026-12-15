@@ -25,6 +25,10 @@ export class MinigamesHub {
   private activeJoin: { scope: string; kind: MiniGameKind } | null = null;
   private leavePending = false;
   private leaveMatchId = '';
+  private leaveForfeit = false;
+  private leaveRequestedSeq: bigint | null = null;
+  private leftMatchId = '';
+  private forfeitConfirmPending = false;
   private rematchPending = false;
   private rematchOfferedFor = '';
   private readonly joinButtons = new Map<HTMLButtonElement, string>();
@@ -36,17 +40,29 @@ export class MinigamesHub {
 
     this.unsubscribers.push(
       worldStore.on('minigame-state', (session) => {
-        if (this.leavePending && session.matchId === this.leaveMatchId) {
-          const parsedLeave = parseState(session.state?.stateJson);
-          if (parsedLeave && parsedLeave.phase !== 'waiting') {
-            if (parsedLeave.phase === 'finished' || isWaitingCancelReason(parsedLeave.result?.reason)) {
-              this.completeLeave();
-              return;
-            }
+        if (session.matchId === this.leftMatchId) {
+          // Опоздавший пуш по только что покинутому матчу (in-flight duplicate) не должен
+          // возвращать клиента в завершённый матч — сессия уже очищена в completeLeave.
+          // connection.onMiniGameState мог уже пересоздать сессию за этот матч — убираем её,
+          // но только если она именно за покинутый матч, чтобы не стереть новый матч.
+          if (worldStore.minigame && worldStore.minigame.matchId === this.leftMatchId) {
+            worldStore.clearMinigame();
           }
+          return;
         }
         if (this.leavePending && session.matchId === this.leaveMatchId) {
-          this.leavePending = false;
+          const parsedLeave = parseState(session.state?.stateJson);
+          const terminal = parsedLeave && parsedLeave.phase !== 'waiting'
+            && (parsedLeave.phase === 'finished' || parsedLeave.phase === 'cancelled' || isWaitingCancelReason(parsedLeave.result?.reason));
+          const confirmedBySeq = this.leaveRequestedSeq === null
+            || BigInt(parsedLeave?.lastSeq ?? 0) >= this.leaveRequestedSeq
+            || parsedLeave?.result != null;
+          if (terminal && confirmedBySeq) {
+            this.completeLeave();
+            return;
+          }
+          // Промежуточное (устаревшее active/waiting) состояние не отменяет ожидание leave:
+          // leavePending сохраняется до терминального состояния, ошибки или таймаута.
         }
         if (session.matchId !== this.rematchOfferedFor && session.state?.stateJson.includes('"phase":"active"')) {
           this.rematchOfferedFor = '';
@@ -68,6 +84,14 @@ export class MinigamesHub {
         if (this.backdrop) this.renderMatchFooter();
       }),
       worldStore.on('minigame-end', (session) => {
+        if (session.matchId === this.leftMatchId) {
+          // Опоздавший MiniGameEnd за покинутый матч: убираем мусорную сессию только если
+          // она именно за этот матч, чтобы не стереть уже начатый новый матч.
+          if (worldStore.minigame && worldStore.minigame.matchId === this.leftMatchId) {
+            worldStore.clearMinigame();
+          }
+          return;
+        }
         if (this.leavePending && session.matchId === this.leaveMatchId) {
           this.completeLeave();
           return;
@@ -80,9 +104,12 @@ export class MinigamesHub {
       }),
       worldStore.on('error', (err) => {
         if (this.leavePending) {
+          const forfeit = this.leaveForfeit;
           this.leavePending = false;
+          this.leaveForfeit = false;
+          this.leaveRequestedSeq = null;
           this.renderMatchFooter();
-          worldStore.emit('notice', { message: err.message || 'Не удалось отменить ожидание.', tone: 'warning' });
+          worldStore.emit('notice', { message: err.message || (forfeit ? 'Не удалось завершить матч.' : 'Не удалось отменить ожидание.'), tone: 'warning' });
           return;
         }
         if (this.rematchPending) {
@@ -218,7 +245,7 @@ export class MinigamesHub {
     const tableInput = el('input', 'input') as HTMLInputElement;
     tableInput.type = 'text';
     tableInput.placeholder = 'ID стола (пусто = matchmaking)';
-    tableInput.setAttribute('aria-label', 'ID стола Gobstones');
+    tableInput.setAttribute('aria-label', 'ID стола «Гобстоуны»');
     tableInput.dataset.testid = 'gobstones-table';
     card.append(tableInput);
 
@@ -279,11 +306,11 @@ export class MinigamesHub {
 
     const puzzleSelect = el('select', 'select') as HTMLSelectElement;
     puzzleSelect.innerHTML = [
-      '<option value="">Случайная задача (по seed сервера)</option>',
-      '<option value="puzzle:back-rank-mate">Back Rank Mate (1 ход, 45с)</option>',
-      '<option value="puzzle:scholars-mate-finish">Scholar\'s Mate Finish (2 хода, 60с)</option>',
-      '<option value="puzzle:fools-mate-trap">Fool\'s Mate Trap (3 хода, 90с)</option>',
-      '<option value="puzzle:knight-deflection">Knight Deflection (2 хода, 60с)</option>',
+      '<option value="">Случайная задача (выбор сервера)</option>',
+      '<option value="puzzle:back-rank-mate">Мат на последней горизонтали (1 ход, 45с)</option>',
+      '<option value="puzzle:scholars-mate-finish">Финал школьного мата (2 хода, 60с)</option>',
+      '<option value="puzzle:fools-mate-trap">Ловушка дурацкого мата (3 хода, 90с)</option>',
+      '<option value="puzzle:knight-deflection">Королевское отвлечение (2 хода, 60с)</option>',
     ].join('');
     puzzleSelect.dataset.testid = 'chess-puzzle';
     card.append(puzzleSelect);
@@ -353,6 +380,7 @@ export class MinigamesHub {
     this.lastMatchId = matchId;
     this.lastGameKind = kind;
     this.lastSeq = 0n;
+    this.forfeitConfirmPending = false;
 
     const deps = {
       matchId,
@@ -400,6 +428,16 @@ export class MinigamesHub {
 
     const finished = Boolean(session?.end || parsed?.phase === 'finished');
     this.footer.append(button('← В лобби', 'btn btn--ghost', () => this.renderHub()));
+    if (parsed?.phase === 'active') {
+      const surrenderBtn = button(
+        this.leavePending ? 'Сдаёмся…' : this.forfeitConfirmPending ? 'Точно сдаться? Взнос не вернётся' : '🏳 Сдаться и выйти',
+        'btn btn--danger',
+        () => { void this.surrenderActive(); },
+      );
+      surrenderBtn.disabled = this.leavePending;
+      surrenderBtn.dataset.testid = 'minigame-forfeit';
+      this.footer.append(surrenderBtn);
+    }
     if (finished && session) {
       const vm = getRematchViewModel(parsed, worldStore.playerId, session.gameKind, this.rematchOfferedFor);
       if (vm.statusText) {
@@ -424,38 +462,97 @@ export class MinigamesHub {
     const session = worldStore.minigame;
     if (!session || this.leavePending) return;
     this.leavePending = true;
+    this.leaveForfeit = false;
     this.leaveMatchId = session.matchId;
     this.renderMatchFooter();
 
     this.lastSeq += 1n;
+    this.leaveRequestedSeq = this.lastSeq;
     const sent = realtimeClient.sendMiniGameCommand(session.matchId, this.lastSeq, JSON.stringify({ type: 'leave' }));
     if (!sent) {
       this.leavePending = false;
+      this.leaveRequestedSeq = null;
       this.renderMatchFooter();
       worldStore.emit('notice', { message: 'Нет соединения для отмены ожидания.', tone: 'error' });
       return;
     }
 
-    const requestedSeq = this.lastSeq;
     const matchId = session.matchId;
     setTimeout(() => {
-      if (!this.leavePending || this.leaveMatchId !== matchId) return;
+      if (!this.leavePending || this.leaveMatchId !== matchId || this.leaveRequestedSeq === null) return;
       const current = parseState(worldStore.minigame?.state?.stateJson);
-      if (current && BigInt(current.lastSeq) >= requestedSeq && current.phase === 'finished') {
+      if (current && BigInt(current.lastSeq) >= this.leaveRequestedSeq && (current.phase === 'finished' || current.phase === 'cancelled')) {
         this.completeLeave();
       } else {
         this.leavePending = false;
+        this.leaveRequestedSeq = null;
         this.renderMatchFooter();
         worldStore.emit('notice', { message: 'Сервер ещё не подтвердил отмену ожидания.', tone: 'warning' });
       }
     }, 5_000);
   }
 
+  private async surrenderActive(): Promise<void> {
+    const session = worldStore.minigame;
+    if (!session || this.leavePending) return;
+    if (!this.forfeitConfirmPending) {
+      this.forfeitConfirmPending = true;
+      this.renderMatchFooter();
+      return;
+    }
+
+    this.forfeitConfirmPending = false;
+    this.leavePending = true;
+    this.leaveForfeit = true;
+    this.leaveMatchId = session.matchId;
+    this.renderMatchFooter();
+
+    this.lastSeq += 1n;
+    this.leaveRequestedSeq = this.lastSeq;
+    const sent = realtimeClient.sendMiniGameCommand(session.matchId, this.lastSeq, JSON.stringify({ type: 'leave' }));
+    if (!sent) {
+      this.leavePending = false;
+      this.leaveForfeit = false;
+      this.leaveRequestedSeq = null;
+      this.renderMatchFooter();
+      worldStore.emit('notice', { message: 'Нет соединения для отправки команды.', tone: 'error' });
+      return;
+    }
+
+    const matchId = session.matchId;
+    setTimeout(() => {
+      if (!this.leavePending || this.leaveMatchId !== matchId || this.leaveRequestedSeq === null) return;
+      const current = parseState(worldStore.minigame?.state?.stateJson);
+      if (current && BigInt(current.lastSeq) >= this.leaveRequestedSeq && (current.phase === 'finished' || current.phase === 'cancelled')) {
+        this.completeLeave();
+      } else {
+        this.leavePending = false;
+        this.leaveForfeit = false;
+        this.leaveRequestedSeq = null;
+        this.renderMatchFooter();
+        worldStore.emit('notice', { message: 'Сервер ещё не подтвердил завершение матча.', tone: 'warning' });
+      }
+    }, 5_000);
+  }
+
   private completeLeave(): void {
+    let message = 'Ожидание матча отменено.';
+    if (this.leaveForfeit) {
+      const session = worldStore.minigame;
+      const parsed = parseState(session?.state?.stateJson);
+      const humanCount = parsed?.players.filter((p) => p.kind === 'human').length ?? 0;
+      const isPvp = session !== null && session.gameKind !== MiniGameKind.WIZARD_CHESS && humanCount >= 2;
+      message = isPvp
+        ? 'Вы сдались: матч завершён в пользу соперника, взнос не возвращается.'
+        : 'Вы сдались: матч завершился вашим поражением, взнос не возвращается.';
+    }
     this.leavePending = false;
+    this.leaveForfeit = false;
+    this.leaveRequestedSeq = null;
+    this.leftMatchId = this.leaveMatchId;
     this.leaveMatchId = '';
     worldStore.clearMinigame();
-    worldStore.emit('notice', { message: 'Ожидание матча отменено.', tone: 'info' });
+    worldStore.emit('notice', { message, tone: 'info' });
     this.renderHub();
   }
 

@@ -362,7 +362,7 @@ public sealed class MiniGameManagerTests
     }
 
     [Fact]
-    public void WaitingLobby_LeaveCommand_CancelsLobby_AndAllowsNewJoin_ActiveLeaveRejected()
+    public void WaitingLobby_LeaveCommand_CancelsLobby_AndAllowsNewJoin_ActiveLeaveForfeits()
     {
         var h = new MiniGameTestHarness();
         var waiting = h.Manager.Join("p1", MiniGameKind.Gobstones, new MiniGameJoinRequest(Seed: 2, EntrySpendKey: "mg-entry:Gobstones:k1", EntryFeeGalleons: 5));
@@ -384,9 +384,11 @@ public sealed class MiniGameManagerTests
         var chess = h.JoinChess("p1");
         Assert.Equal("active", MiniGameTestHarness.ReadPhase(chess.State!));
         var activeLeave = h.Manager.Command("p1", chess.State!.MatchId, 1, "{\"type\":\"leave\"}");
-        Assert.False(activeLeave.Accepted);
-        Assert.Equal(MiniGameErrorCode.InvalidAction, activeLeave.ErrorCode);
-        Assert.Equal("active", MiniGameTestHarness.ReadPhase(h.Manager.GetActiveMatch("p1")!));
+        Assert.True(activeLeave.Accepted, activeLeave.Message);
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(activeLeave.State!));
+        Assert.Equal("forfeit", activeLeave.Completion!.Reason);
+        Assert.Null(activeLeave.Completion.WinnerPlayerId);
+        Assert.Null(h.Manager.GetActiveMatch("p1"));
     }
 
     [Fact]

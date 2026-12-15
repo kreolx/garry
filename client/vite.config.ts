@@ -4,12 +4,12 @@ const serverTarget = process.env.HOGSMEADE_SERVER_URL ?? 'http://localhost:8080'
 const proxy = {
   '/api': {
     target: serverTarget,
-    changeOrigin: true,
+    changeOrigin: false,
   },
   '/ws': {
     target: serverTarget,
     ws: true,
-    changeOrigin: true,
+    changeOrigin: false,
   },
 };
 

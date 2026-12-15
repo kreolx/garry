@@ -425,6 +425,7 @@ function reasonLabel(reason: string, itemId?: string | null): string {
     case 'consume': return 'Использование';
     case 'payment': return 'Mock-платёж';
     case 'minigame_entry': return 'Взнос в мини-игру';
+    case 'minigame_entry_refund': return 'Возврат взноса мини-игры';
     case 'minigame_reward': return 'Награда за мини-игру';
     default: return reason;
   }
