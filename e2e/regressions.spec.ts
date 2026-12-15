@@ -146,4 +146,123 @@ test.describe('Регрессии аудита клиента (запуск по
       await a.context.close();
     }
   });
+
+  test('R5: активный матч (Snap vs NPC) — двухшаговая сдача, forfeit, гонка устаревшего active и возврат в лобби', async ({ browser, consoleGuard }) => {
+    const a = await openPlayer(browser, consoleGuard, { name: 'СдачаSnap' });
+    try {
+      await grantViaUi(a.page, 10, 0);
+      const sentCommands: Array<{ seq: string; json: string }> = [];
+      await a.page.exposeFunction('__recordMiniCommand', (seq: string, json: string) => sentCommands.push({ seq, json }));
+      await a.page.evaluate(() => {
+        const client = (window as unknown as { __hogsmeade: { realtimeClient: { sendMiniGameCommand(id: string, seq: bigint, json: string): boolean } } }).__hogsmeade.realtimeClient;
+        const original = client.sendMiniGameCommand.bind(client);
+        client.sendMiniGameCommand = (id: string, seq: bigint, json: string) => {
+          (window as unknown as { __recordMiniCommand(s: string, j: string): void }).__recordMiniCommand(String(seq), json);
+          return original(id, seq, json);
+        };
+      });
+
+      await a.page.getByTestId('hud-games').click();
+      await a.page.getByTestId('snap-deck').selectOption('12');
+      await a.page.getByTestId('snap-npc').click();
+      await expect.poll(async () => {
+        const s = (await getDiag(a.page)).minigame?.state;
+        return s?.game === 'explodingSnap' && s.phase === 'active' ? s.board.vsNpc : null;
+      }).toBe(true);
+      await expect.poll(async () => (await getDiag(a.page)).wallet?.galleons).toBe('7');
+
+      const forfeitBtn = a.page.getByTestId('minigame-forfeit');
+      await expect(forfeitBtn).toBeVisible();
+      await expect(forfeitBtn).toBeEnabled();
+
+      // Первый клик — только подтверждение, команда leave ещё не отправлена.
+      await forfeitBtn.click();
+      await expect(a.page.getByTestId('minigame-forfeit')).toContainText('Точно сдаться?');
+      expect(sentCommands.some((c) => JSON.parse(c.json).type === 'leave')).toBe(false);
+
+      // Детерминированно сохраняем ACTIVE-снимок ДО отправки leave: сервер ещё не знает о сдаче,
+      // поэтому фаза гарантированно active, а lastSeq — до command_seq leave.
+      const staleSnapshot = await a.page.evaluate(() => {
+        const m = (window as unknown as { __hogsmeade: { worldStore: { minigame: { matchId: string; gameKind: number; state: { stateJson: string } } | null } } }).__hogsmeade.worldStore.minigame;
+        if (!m) throw new Error('minigame session missing before surrender');
+        return { matchId: m.matchId, gameKind: m.gameKind, stateJson: m.state.stateJson };
+      });
+      const staleParsed = JSON.parse(staleSnapshot.stateJson) as { phase?: string; lastSeq?: number };
+      expect(staleParsed.phase).toBe('active');
+
+      // Захватываем итоговый результат заранее: после выхода в лобби сессия очищается.
+      await a.page.evaluate(() => {
+        const h = (window as unknown as { __hogsmeade: { worldStore: { on(event: string, listener: (session: unknown) => void): void } } }).__hogsmeade;
+        (window as unknown as { __forfeitResult: unknown }).__forfeitResult = null;
+        const capture = (session: unknown) => {
+          try {
+            const state = (session as { state?: { stateJson?: string } } | null)?.state?.stateJson;
+            const parsed = state ? JSON.parse(state) as { phase?: string; result?: unknown } : null;
+            if (parsed?.phase === 'finished' && parsed.result) {
+              (window as unknown as { __forfeitResult: unknown }).__forfeitResult = parsed.result;
+            }
+          } catch {
+            // ignore parse errors
+          }
+        };
+        h.worldStore.on('minigame-state', capture);
+        h.worldStore.on('minigame-end', capture);
+      });
+
+      // Второй клик отправляет leave; затем реэмитим сохранённый устаревший active-снимок —
+      // pending-ожидание не должно сбрасываться на промежуточном состоянии.
+      await a.page.getByTestId('minigame-forfeit').click();
+      await expect.poll(() => sentCommands.some((c) => JSON.parse(c.json).type === 'leave')).toBe(true);
+      const leaveSeq = BigInt(sentCommands.find((c) => JSON.parse(c.json).type === 'leave')!.seq);
+      expect(staleParsed.lastSeq ?? 0).toBeLessThan(Number(leaveSeq));
+      await a.page.evaluate(({ matchId, gameKind, stateJson }) => {
+        const { worldStore } = (window as unknown as { __hogsmeade: { worldStore: { emit(event: string, session: unknown): void } } }).__hogsmeade;
+        worldStore.emit('minigame-state', { matchId, gameKind, state: { stateJson }, end: null, updatedAt: performance.now() });
+      }, staleSnapshot);
+
+      // Сервер завершает матч с forfeit; хаб автоматически возвращается в лобби.
+      await expect.poll(() => a.page.evaluate(() => {
+        const r = (window as unknown as { __forfeitResult?: { reason?: string } | null }).__forfeitResult;
+        return r?.reason ?? null;
+      })).toBe('forfeit');
+      await expect.poll(() => a.page.evaluate(() => {
+        const r = (window as unknown as { __forfeitResult?: { winnerId?: string | null } | null }).__forfeitResult;
+        return r?.winnerId ?? null;
+      })).toBeNull();
+      await expect(a.page.getByTestId('gobstones-join')).toBeVisible();
+      await expect(a.page.getByTestId('toast').filter({ hasText: 'Вы сдались: матч завершился вашим поражением, взнос не возвращается.' })).toBeVisible();
+      await expect(a.page.getByTestId('minigame-forfeit')).toBeHidden();
+      await expect.poll(async () => (await getDiag(a.page)).minigame).toBeNull();
+
+      // Взнос активного матча не возвращается; участнику начисляется билет существующим путём.
+      await expect.poll(async () => (await getDiag(a.page)).wallet?.galleons).toBe('7');
+      await expect.poll(async () => (await getDiag(a.page)).wallet?.tickets).toBe('1');
+
+      // После выхода в лобби можно начать другую игру.
+      await a.page.getByTestId('chess-puzzle').selectOption('puzzle:back-rank-mate');
+      await a.page.getByTestId('chess-join').click();
+      await expect.poll(async () => {
+        const s = (await getDiag(a.page)).minigame?.state;
+        return s?.game === 'wizardChess' && s.phase === 'active' ? s.board.puzzleId : null;
+      }).toBe('back-rank-mate');
+      const chessMatchId = (await getDiag(a.page)).minigame!.matchId;
+      expect(chessMatchId).not.toBe(staleSnapshot.matchId);
+
+      // Поздние пуши за старый matchId не должны ломать или вытеснять новый матч.
+      await a.page.evaluate(({ matchId, gameKind, stateJson }) => {
+        const { worldStore } = (window as unknown as { __hogsmeade: { worldStore: { emit(event: string, session: unknown): void } } }).__hogsmeade;
+        worldStore.emit('minigame-state', { matchId, gameKind, state: { stateJson }, end: null, updatedAt: performance.now() });
+        worldStore.emit('minigame-end', { matchId, gameKind, state: null, end: { reason: 'forfeit' }, updatedAt: performance.now() });
+      }, staleSnapshot);
+      await expect.poll(async () => (await getDiag(a.page)).minigame?.matchId ?? null).toBe(chessMatchId);
+      await expect(a.page.locator('[data-square="d1"]')).toBeVisible();
+
+      // Новый матч остаётся играбельным: решаем задачу ходом ладьи d1-d8.
+      await a.page.locator('[data-square="d1"]').click();
+      await a.page.locator('[data-square="d8"]').click();
+      await expect.poll(async () => (await getDiag(a.page)).minigame?.state?.result?.reason ?? null).toBe('puzzle_solved');
+    } finally {
+      await a.context.close();
+    }
+  });
 });

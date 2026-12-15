@@ -44,7 +44,7 @@ export interface MiniGameStateDto<TBoard = unknown> {
   v: number;
   game: 'gobstones' | 'explodingSnap' | 'wizardChess';
   matchId: string;
-  phase: 'waiting' | 'active' | 'finished';
+  phase: 'waiting' | 'active' | 'finished' | 'cancelled';
   you?: string;
   lastSeq: number;
   serverTimeMs: number;
@@ -158,7 +158,7 @@ export interface MinigameViewDeps {
 
 export const MINI_GAME_META: Record<number, { title: string; icon: string; fee: number; reward: string; description: string }> = {
   [MiniGameKind.GOBSTONES]: {
-    title: 'Гобstones',
+    title: 'Гобстоуны',
     icon: '🪄',
     fee: 5,
     reward: 'Победа: 3 билета · Участие: 1 билет',
@@ -176,7 +176,7 @@ export const MINI_GAME_META: Record<number, { title: string; icon: string; fee: 
     icon: '♞',
     fee: 2,
     reward: 'Решённая задача: 2 билета',
-    description: 'Тактические задачи с нотaцией UCI: поставьте мат за ограниченное число ходов. Легальный, но не решающий ход считается ошибкой (максимум 3).',
+    description: 'Тактические задачи с нотацией UCI: поставьте мат за ограниченное число ходов. Легальный, но не решающий ход считается ошибкой (максимум 3).',
   },
 };
 
@@ -194,12 +194,14 @@ export function reasonText(reason: string): string {
     case 'puzzle_timeout': return 'Время на задачу истекло';
     case 'wrong_move_limit': return 'Исчерпаны попытки (3 ошибки)';
     case 'disconnect_abandoned': return 'Задача прервана из-за долгого отключения';
+    case 'forfeit': return 'Игрок сдался';
+    case 'rematch_expired': return 'Время ожидания реванша истекло';
     case 'cancelled':
     case 'canceled':
     case 'waiting_cancelled':
     case 'lobby_closed': return 'Ожидание матча отменено';
     case 'left':
     case 'player_left': return 'Игрок покинул лобби';
-    default: return reason;
+    default: return 'Матч завершён';
   }
 }

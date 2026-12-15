@@ -1,15 +1,9 @@
-import { GobstonesBallDto, GobstonesBoardDto, MiniGameStateDto, MinigameViewDeps, MinigameViewHandle, reasonText } from './types';
+import { GobstonesBoardDto, MiniGameStateDto, MinigameViewDeps, MinigameViewHandle, reasonText } from './types';
+import { GobstonesInterpolator, InterpolatedGobstonesBall } from './gobstonesInterpolator';
 import { formatRewardLabel } from './rematchState';
 import { button, el, formatDuration } from '../dom';
 
 const TABLE_OFFSET_Y = 30;
-const FRICTION = 140;
-const WALL_RESTITUTION = 0.78;
-
-interface LocalBall extends GobstonesBallDto {
-  renderX: number;
-  renderY: number;
-}
 
 export class GobstonesView implements MinigameViewHandle {
   private readonly deps: MinigameViewDeps;
@@ -26,7 +20,8 @@ export class GobstonesView implements MinigameViewHandle {
   private aiming = false;
   private aimX = 0;
   private aimY = 0;
-  private localBalls = new Map<string, LocalBall>();
+  private readonly ballInterpolator = new GobstonesInterpolator();
+  private readonly interpolatedBalls = new Map<string, InterpolatedGobstonesBall>();
   private removedIds = new Set<string>();
   private lastResultReason = '';
 
@@ -65,25 +60,18 @@ export class GobstonesView implements MinigameViewHandle {
     if (raw.game !== 'gobstones' || !raw.board || !Array.isArray((raw.board as GobstonesBoardDto).balls)) return;
     const state = raw as MiniGameStateDto<GobstonesBoardDto>;
     const prevMoving = this.state?.board.ballsMoving ?? false;
+    if (this.state && this.state.matchId !== state.matchId) {
+      this.ballInterpolator.reset();
+      this.removedIds.clear();
+    }
     this.state = state;
     this.receivedAtMs = receivedAtMs;
-
-    for (const ball of state.board.balls) {
-      const existing = this.localBalls.get(ball.id);
-      if (!existing) {
-        this.localBalls.set(ball.id, { ...ball, renderX: ball.x, renderY: ball.y });
-      } else {
-        const jumped = Math.hypot(existing.renderX - ball.x, existing.renderY - ball.y) > 80;
-        Object.assign(existing, ball);
-        if (jumped || !state.board.ballsMoving) {
-          existing.renderX = ball.x;
-          existing.renderY = ball.y;
-        }
-      }
-    }
-    for (const id of Array.from(this.localBalls.keys())) {
-      if (!state.board.balls.find((b) => b.id === id)) this.localBalls.delete(id);
-    }
+    this.ballInterpolator.pushFrame({
+      serverTimeMs: state.serverTimeMs,
+      receivedAtMs,
+      ballsMoving: state.board.ballsMoving,
+      balls: state.board.balls,
+    });
 
     for (const removed of state.board.removedBalls) {
       if (!this.removedIds.has(removed.id)) {
@@ -113,29 +101,7 @@ export class GobstonesView implements MinigameViewHandle {
   }
 
   tick(nowMs: number): void {
-    const dt = 1 / 60;
-    if (this.state?.board.ballsMoving) {
-      for (const ball of this.localBalls.values()) {
-        if (!ball.moving) continue;
-        ball.renderX += ball.vx * dt;
-        ball.renderY += ball.vy * dt;
-        const speed = Math.hypot(ball.vx, ball.vy);
-        const nextSpeed = Math.max(0, speed - FRICTION * dt);
-        if (nextSpeed < 6) {
-          ball.vx = 0;
-          ball.vy = 0;
-          ball.moving = false;
-        } else {
-          ball.vx = (ball.vx / speed) * nextSpeed;
-          ball.vy = (ball.vy / speed) * nextSpeed;
-        }
-        const r = this.state.board.ballRadius;
-        if (ball.renderX < r) { ball.renderX = r; ball.vx = Math.abs(ball.vx) * WALL_RESTITUTION; }
-        if (ball.renderX > this.state.board.width - r) { ball.renderX = this.state.board.width - r; ball.vx = -Math.abs(ball.vx) * WALL_RESTITUTION; }
-        if (ball.renderY < r) { ball.renderY = r; ball.vy = Math.abs(ball.vy) * WALL_RESTITUTION; }
-        if (ball.renderY > this.state.board.height - r) { ball.renderY = this.state.board.height - r; ball.vy = -Math.abs(ball.vy) * WALL_RESTITUTION; }
-      }
-    }
+    this.ballInterpolator.sampleBalls(nowMs, this.interpolatedBalls);
     this.renderHud(nowMs);
     this.draw();
   }
@@ -232,15 +198,15 @@ export class GobstonesView implements MinigameViewHandle {
     if (!state || !board) return;
 
     // Aim guide
-    const selected = this.localBalls.get(this.selectedBallId);
+    const selected = this.interpolatedBalls.get(this.selectedBallId);
     const canShoot = state.phase === 'active'
       && state.turn?.playerId === this.deps.you
       && !board.ballsMoving
       && selected?.ownerId === this.deps.you;
 
     if (selected && canShoot) {
-      const sx = selected.renderX;
-      const sy = TABLE_OFFSET_Y + selected.renderY;
+      const sx = selected.x;
+      const sy = TABLE_OFFSET_Y + selected.y;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 5]);
@@ -250,8 +216,8 @@ export class GobstonesView implements MinigameViewHandle {
       ctx.setLineDash([]);
 
       if (this.aiming) {
-        const dx = this.aimX - selected.renderX;
-        const dy = this.aimY - selected.renderY;
+        const dx = this.aimX - selected.x;
+        const dy = this.aimY - selected.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 4) {
           const power = Math.min(1, Math.max(0.08, dist / 220));
@@ -272,9 +238,9 @@ export class GobstonesView implements MinigameViewHandle {
       }
     }
 
-    for (const ball of this.localBalls.values()) {
-      const bx = ball.renderX;
-      const by = TABLE_OFFSET_Y + ball.renderY;
+    for (const ball of this.interpolatedBalls.values()) {
+      const bx = ball.x;
+      const by = TABLE_OFFSET_Y + ball.y;
       const r = board.ballRadius;
       const isMine = ball.ownerId === this.deps.you;
 
@@ -407,10 +373,10 @@ export class GobstonesView implements MinigameViewHandle {
     if (!this.aiming) return;
     e.preventDefault();
     this.aiming = false;
-    const ball = this.localBalls.get(this.selectedBallId);
+    const ball = this.interpolatedBalls.get(this.selectedBallId);
     if (!ball) return;
-    const dx = this.aimX - ball.renderX;
-    const dy = this.aimY - ball.renderY;
+    const dx = this.aimX - ball.x;
+    const dy = this.aimY - ball.y;
     const dist = Math.hypot(dx, dy);
     if (dist < 16) return;
     const power = Math.min(1, Math.max(0.1, dist / 220));

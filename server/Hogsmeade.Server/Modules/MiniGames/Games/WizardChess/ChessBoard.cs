@@ -107,26 +107,26 @@ public sealed class ChessBoard
         error = null;
         if (!IsInside(move.FromFile, move.FromRank) || !IsInside(move.ToFile, move.ToRank))
         {
-            error = "Squares must be within a1..h8.";
+            error = "Клетки должны быть в пределах a1..h8.";
             return false;
         }
 
         if (move.FromFile == move.ToFile && move.FromRank == move.ToRank)
         {
-            error = "Source and destination squares must differ.";
+            error = "Начальная и конечная клетки должны различаться.";
             return false;
         }
 
         var piece = GetPieceAt(move.FromFile, move.FromRank);
         if (piece is null)
         {
-            error = "No piece on the source square.";
+            error = "На начальной клетке нет фигуры.";
             return false;
         }
 
         if (piece.Color != mover)
         {
-            error = "You can only move your own pieces.";
+            error = "Вы можете ходить только своими фигурами.";
             return false;
         }
 
@@ -135,20 +135,20 @@ public sealed class ChessBoard
         {
             if (destination.Color == mover)
             {
-                error = "Destination is occupied by your own piece.";
+                error = "Клетка назначения занята вашей фигурой.";
                 return false;
             }
 
             if (destination.Type == ChessPieceType.King)
             {
-                error = "A king cannot be captured directly.";
+                error = "Короля нельзя взять напрямую.";
                 return false;
             }
         }
 
         if (!IsGeometryLegal(piece, move, destination is not null, mover))
         {
-            error = $"Illegal {piece.Type} move or blocked path.";
+            error = $"Так не ходит фигура «{PieceName(piece.Type)}» или путь закрыт.";
             return false;
         }
 
@@ -157,7 +157,7 @@ public sealed class ChessBoard
         var king = simulation.FindKing(mover);
         if (king is null || simulation.IsSquareAttacked(king.File, king.Rank, Opponent(mover)))
         {
-            error = "Move leaves your king in check.";
+            error = "После этого хода ваш король остаётся под шахом.";
             return false;
         }
 
@@ -321,6 +321,17 @@ public sealed class ChessBoard
     }
 
     private static bool IsInside(int file, int rank) => file is >= 0 and < 8 && rank is >= 0 and < 8;
+
+    private static string PieceName(ChessPieceType type) => type switch
+    {
+        ChessPieceType.King => "король",
+        ChessPieceType.Queen => "ферзь",
+        ChessPieceType.Rook => "ладья",
+        ChessPieceType.Bishop => "слон",
+        ChessPieceType.Knight => "конь",
+        ChessPieceType.Pawn => "пешка",
+        _ => type.ToString(),
+    };
 
     private static int PawnDirection(ChessColor color) => color == ChessColor.White ? 1 : -1;
 }

@@ -13,6 +13,10 @@ const FACE_META: Record<string, { icon: string; label: string }> = {
   exploding: { icon: '💥', label: 'Взрыв!' },
 };
 
+export function snapFaceMeta(face: string): { icon: string; label: string } {
+  return FACE_META[face] ?? { icon: '❔', label: 'Волшебная карта' };
+}
+
 export class SnapView implements MinigameViewHandle {
   private readonly deps: MinigameViewDeps;
   private readonly root: HTMLElement;
@@ -93,7 +97,7 @@ export class SnapView implements MinigameViewHandle {
           faceEl.className = 'snap-card__face';
           clear(faceEl);
           if (card.state !== 'hidden' && safeFace) {
-            const meta = FACE_META[safeFace] ?? { icon: '❔', label: safeFace };
+            const meta = snapFaceMeta(safeFace);
             faceEl.classList.add(safeFace === 'exploding' ? 'snap-card__face--exploding' : 'snap-card__face--matched');
             faceEl.innerHTML = `<span class="snap-card__emoji">${meta.icon}</span><span>${meta.label}</span>`;
           }

@@ -35,8 +35,8 @@ public static class WizardChessPuzzles
     {
         var backRank = new WizardChessPuzzle(
             "back-rank-mate",
-            "Back-Rank Mate",
-            "White to move and checkmate in 1 move. Use the open d-file.",
+            "Мат на последней горизонтали",
+            "Ход белых: поставьте мат в 1 ход. Воспользуйтесь открытой d-вертикалью.",
             ChessColor.White,
             1,
             45,
@@ -57,8 +57,8 @@ public static class WizardChessPuzzles
 
         var scholarsMate = new WizardChessPuzzle(
             "scholars-mate-finish",
-            "Scholar's Mate Finish",
-            "White has developed the bishop to c4. Lure the knight and finish in 2 moves.",
+            "Финал школьного мата",
+            "Белые вывели слона на c4. Отвлеките коня и завершите атаку за 2 хода.",
             ChessColor.White,
             2,
             60,
@@ -93,8 +93,8 @@ public static class WizardChessPuzzles
 
         var foolsMate = new WizardChessPuzzle(
             "fools-mate-trap",
-            "Fool's Mate Trap",
-            "From the starting position, punish weak kingside pawns and mate in 3 moves.",
+            "Ловушка дурацкого мата",
+            "С исходной позиции накажите слабые королевские пешки и поставьте мат за 3 хода.",
             ChessColor.White,
             3,
             90,
@@ -106,8 +106,8 @@ public static class WizardChessPuzzles
 
         var knightDeflection = new WizardChessPuzzle(
             "knight-deflection",
-            "Royal Deflection",
-            "Sacrifice the queen to deflect the knight, then mate on the eighth rank in 2 moves.",
+            "Королевское отвлечение",
+            "Пожертвуйте ферзём, чтобы отвлечь коня, затем поставьте мат на восьмой горизонтали за 2 хода.",
             ChessColor.White,
             2,
             60,

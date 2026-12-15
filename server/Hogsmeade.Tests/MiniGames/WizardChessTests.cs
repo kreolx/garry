@@ -137,7 +137,7 @@ public sealed class WizardChessTests
         ]);
 
         Assert.False(board.ValidateMove(Move("e2d2"), ChessColor.White, out var pinnedError));
-        Assert.Contains("check", pinnedError, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("шах", pinnedError, StringComparison.OrdinalIgnoreCase);
         Assert.False(board.ValidateMove(Move("e1f1"), ChessColor.White, out _));
         Assert.True(board.ValidateMove(Move("e2e8"), ChessColor.White, out _));
     }

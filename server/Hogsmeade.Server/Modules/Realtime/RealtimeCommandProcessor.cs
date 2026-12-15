@@ -1313,13 +1313,13 @@ public sealed class RealtimeCommandProcessor(
             || request.TableId.Length > 64
             || request.IdempotencyKey.Length > 128)
         {
-            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Invalid mini-game kind, table_id or idempotency_key.", requestId);
+            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Неверный вид мини-игры, table_id или idempotency_key.", requestId);
             return;
         }
 
         if (!_miniGames.IsEnabled(request.GameKind))
         {
-            SendMiniGameError(session, MiniGameErrorCode.FeatureDisabled, "This mini-game is disabled.", requestId);
+            SendMiniGameError(session, MiniGameErrorCode.FeatureDisabled, "Эта мини-игра отключена.", requestId);
             return;
         }
 
@@ -1330,7 +1330,7 @@ public sealed class RealtimeCommandProcessor(
             var rematch = miniGameManager.Rematch(player.PlayerId, request.TableId);
             if (!rematch.Success || rematch.State is null)
             {
-                SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Rematch failed.", requestId);
+                SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Не удалось создать реванш.", requestId);
                 return;
             }
 
@@ -1360,7 +1360,7 @@ public sealed class RealtimeCommandProcessor(
             if (fee > 0
                 && await economy.GetLedgerEntryByKeyAsync(player.AccountId, refundKey, ct).ConfigureAwait(false) is not null)
             {
-                SendError(session, ErrorCode.IdempotencyConflict, "Entry key already refunded a previous attempt; use a new idempotency key.", requestId);
+                SendError(session, ErrorCode.IdempotencyConflict, "Этот ключ взноса уже вернул средства за предыдущую попытку; используйте новый idempotency key.", requestId);
                 return;
             }
 
@@ -1373,7 +1373,7 @@ public sealed class RealtimeCommandProcessor(
                     var rejoin = miniGameManager.Join(player.PlayerId, request.GameKind, joinRequest);
                     if (!rejoin.Success || rejoin.State is null)
                     {
-                        SendMiniGameError(session, rejoin.ErrorCode, rejoin.Message ?? "Join failed.", requestId);
+                        SendMiniGameError(session, rejoin.ErrorCode, rejoin.Message ?? "Не удалось присоединиться.", requestId);
                         return;
                     }
 
@@ -1384,7 +1384,7 @@ public sealed class RealtimeCommandProcessor(
 
                 if (!isWaiting)
                 {
-                    SendMiniGameError(session, MiniGameErrorCode.AlreadyInMatch, "Player is already in another active match.", requestId);
+                    SendMiniGameError(session, MiniGameErrorCode.AlreadyInMatch, "Игрок уже участвует в другом активном матче.", requestId);
                     return;
                 }
 
@@ -1405,14 +1405,14 @@ public sealed class RealtimeCommandProcessor(
                 if (!spend.Success)
                 {
                     metrics.MiniGameEntries.Add(1, new KeyValuePair<string, object?>("outcome", spend.ErrorCode.ToString()));
-                    SendError(session, spend.ErrorCode, spend.Message ?? "Unable to pay mini-game entry fee.", requestId);
+                    SendError(session, spend.ErrorCode, spend.Message ?? "Не удалось оплатить взнос за мини-игру.", requestId);
                     return;
                 }
 
                 if (spend.IsReplay
                     && await economy.GetLedgerEntryByKeyAsync(player.AccountId, refundKey, ct).ConfigureAwait(false) is not null)
                 {
-                    SendError(session, ErrorCode.IdempotencyConflict, "Entry key already refunded a previous attempt; use a new idempotency key.", requestId);
+                    SendError(session, ErrorCode.IdempotencyConflict, "Этот ключ взноса уже вернул средства за предыдущую попытку; используйте новый idempotency key.", requestId);
                     return;
                 }
             }
@@ -1432,7 +1432,7 @@ public sealed class RealtimeCommandProcessor(
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "MiniGame Join threw for player {PlayerId} kind {GameKind}", player.PlayerId, request.GameKind);
-                joined = MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "Mini-game join failed.");
+                joined = MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "Не удалось начать мини-игру.");
             }
 
             if (!joined.Success || joined.State is null)
@@ -1442,7 +1442,7 @@ public sealed class RealtimeCommandProcessor(
                     await RefundEntryAsync(player.AccountId, spend.GalleonsSpent > 0 ? spend.GalleonsSpent : fee, refundKey, ct).ConfigureAwait(false);
                 }
 
-                SendMiniGameError(session, joined.ErrorCode, joined.Message ?? "Mini-game join failed.", requestId);
+                SendMiniGameError(session, joined.ErrorCode, joined.Message ?? "Не удалось начать мини-игру.", requestId);
                 return;
             }
 
@@ -1476,7 +1476,7 @@ public sealed class RealtimeCommandProcessor(
             || string.IsNullOrWhiteSpace(request.CommandJson)
             || request.CommandJson.Length > 16 * 1024)
         {
-            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Invalid match_id, command_seq or command_json (max 16 KiB).", requestId);
+            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Неверный match_id, command_seq или command_json (максимум 16 KiB).", requestId);
             return;
         }
 
@@ -1490,7 +1490,7 @@ public sealed class RealtimeCommandProcessor(
                     var rematch = miniGameManager.Rematch(player.PlayerId, request.MatchId);
                     if (!rematch.Success || rematch.State is null)
                     {
-                        SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Rematch failed.", requestId);
+                        SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Не удалось создать реванш.", requestId);
                         return;
                     }
 
@@ -1505,7 +1505,7 @@ public sealed class RealtimeCommandProcessor(
         var result = miniGameManager.Command(player.PlayerId, request.MatchId, request.CommandSeq, request.CommandJson);
         if (!result.Accepted)
         {
-            SendMiniGameError(session, result.ErrorCode, result.Message ?? "Command rejected.", requestId);
+            SendMiniGameError(session, result.ErrorCode, result.Message ?? "Команда отклонена.", requestId);
             return;
         }
 
