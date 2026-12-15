@@ -1336,6 +1336,7 @@ public sealed class SimulationBackgroundService(
             player.LastSafeInteriorId = string.Empty;
             player.LastProcessedInputSeq = 0;
             player.LastReceivedInputSeq = 0;
+            player.RequireInputSeqReset = true;
             player.PendingInput = null;
             player.NeedsWorldSync = true;
             session = player.ActiveSession;
@@ -1397,6 +1398,7 @@ public sealed class SimulationBackgroundService(
             player.FencingSessionId = worldPlayer.FencingSessionId;
             player.LastReceivedInputSeq = 0;
             player.LastProcessedInputSeq = 0;
+            player.RequireInputSeqReset = true;
             player.PendingInput = null;
             player.NeedsWorldSync = true;
             session = player.ActiveSession;

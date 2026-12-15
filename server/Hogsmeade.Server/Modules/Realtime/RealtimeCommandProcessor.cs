@@ -680,6 +680,18 @@ public sealed class RealtimeCommandProcessor(
                 return;
             }
 
+            if (player.RequireInputSeqReset)
+            {
+                // После handoff/abort клиент начинает нумерацию с seq=1 по InstanceAssigned.
+                // Запоздавшие входы со старой нумерацией (seq != 1) не должны отравлять сброс.
+                if (input.InputSeq != 1)
+                {
+                    return;
+                }
+
+                player.RequireInputSeqReset = false;
+            }
+
             if (input.InputSeq <= player.LastReceivedInputSeq)
             {
                 return;

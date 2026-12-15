@@ -717,6 +717,9 @@ export class RealtimeClient {
   }
 
   private onTransferBegin(transfer: TransferBegin): void {
+    // Приостанавливаем игровой ввод с момента TransferBegin до следующего InstanceAssigned
+    // (завершение handoff или откат после abort): сервер сбросит input sequence новой сессии.
+    this.worldReady = false;
     worldStore.setStatus('transferring', `Переход в район ${transfer.districtId}…`);
     this.pendingTransferComplete = {
       transferId: transfer.transferId,

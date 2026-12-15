@@ -158,6 +158,156 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
+    public async Task HandoffComplete_InFlightStaleHighSeqInput_DoesNotPoisonReset_AcceptsSeqOneAndMovesPlayer()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("HandoffSeqWizard");
+        await using var client = await server.ConnectAsync(cookie);
+        await client.HelloAsync();
+        await client.JoinAsync();
+
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1000f));
+        await Task.Delay(100);
+        for (ulong seq = 1; seq <= 12; seq++)
+        {
+            await client.SendAsync(MessageType.InputCommand, new InputCommand
+            {
+                InputSeq = seq,
+                MoveX = 1f,
+                MoveY = 0f,
+                Facing = Direction.Right,
+            });
+            await Task.Delay(60);
+        }
+
+        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser);
+        await client.SendAsync(MessageType.TransferComplete, new TransferComplete
+        {
+            TransferId = transfer.TransferId,
+            FencingSessionId = transfer.FencingSessionId,
+        });
+
+        await client.WaitForAsync(
+            MessageType.InstanceAssigned,
+            InstanceAssigned.Parser,
+            a => a.DistrictId == "d_1_0");
+
+        var full = await client.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId));
+        var pos = full.Players.Single(p => p.PlayerId == client.PlayerId).Position;
+
+        // Запоздалый вход со старой высокой нумерацией (отправлен до InstanceAssigned,
+        // но обработан fast-path уже после сброса LastReceivedInputSeq = 0) не должен
+        // отравлять сброс: следующий за ним seq=1 обязан быть принят и сдвинуть игрока.
+        await client.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 100,
+            MoveX = 1f,
+            MoveY = 0f,
+            Facing = Direction.Right,
+        });
+        await client.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 1,
+            MoveX = 0f,
+            MoveY = 1f,
+            Facing = Direction.Down,
+        });
+
+        var moved = await client.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 1
+                && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.Y > pos.Y + 2f),
+            TimeSpan.FromSeconds(5));
+        Assert.Equal(1UL, moved.LastProcessedInputSeq);
+        Assert.True(moved.Players.Single(p => p.PlayerId == client.PlayerId).Moving);
+
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after handoff complete.");
+        lock (player.Gate)
+        {
+            Assert.False(player.RequireInputSeqReset);
+            Assert.Equal(1UL, player.LastReceivedInputSeq);
+        }
+    }
+
+    [Fact]
+    public async Task HandoffAbort_InFlightStaleHighSeqInput_DoesNotPoisonReset_AcceptsSeqOneAndMovesPlayer()
+    {
+        using var server = new RealtimeServerFixture(new Dictionary<string, string?>
+        {
+            ["Realtime:HandoffTimeoutSeconds"] = "1",
+        });
+        var (cookie, _, _) = await server.LoginAsync("AbortSeqWizard");
+        await using var client = await server.ConnectAsync(cookie);
+        await client.HelloAsync();
+        var assigned = await client.JoinAsync();
+
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1000f));
+        await Task.Delay(100);
+        for (ulong seq = 1; seq <= 12; seq++)
+        {
+            await client.SendAsync(MessageType.InputCommand, new InputCommand
+            {
+                InputSeq = seq,
+                MoveX = 1f,
+                MoveY = 0f,
+                Facing = Direction.Right,
+            });
+            await Task.Delay(60);
+        }
+
+        await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser);
+        await client.WaitForAsync(
+            MessageType.InstanceAssigned,
+            InstanceAssigned.Parser,
+            a => a.DistrictId == assigned.DistrictId && a.InstanceId == assigned.InstanceId,
+            TimeSpan.FromSeconds(6));
+
+        var full = await client.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId));
+        var pos = full.Players.Single(p => p.PlayerId == client.PlayerId).Position;
+
+        // После abort-сброса запоздалый вход с seq=100 тоже игнорируется до первого seq=1.
+        await client.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 100,
+            MoveX = 1f,
+            MoveY = 0f,
+            Facing = Direction.Right,
+        });
+        await client.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 1,
+            MoveX = 0f,
+            MoveY = 1f,
+            Facing = Direction.Down,
+        });
+
+        var moved = await client.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 1
+                && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.Y > pos.Y + 2f),
+            TimeSpan.FromSeconds(5));
+        Assert.Equal(1UL, moved.LastProcessedInputSeq);
+        Assert.True(moved.Players.Single(p => p.PlayerId == client.PlayerId).Moving);
+
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after handoff abort.");
+        lock (player.Gate)
+        {
+            Assert.False(player.RequireInputSeqReset);
+            Assert.Equal(1UL, player.LastReceivedInputSeq);
+        }
+    }
+
+    [Fact]
     public async Task InputCommand_FromReplacedSession_IsIgnored_AndCannotPoisonResetSeq()
     {
         using var server = new RealtimeServerFixture();

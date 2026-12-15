@@ -37,6 +37,7 @@ public sealed class PlayerRuntimeState
 
     public ulong LastReceivedInputSeq { get; set; }
     public ulong LastProcessedInputSeq { get; set; }
+    public bool RequireInputSeqReset { get; set; }
     public InputCommand? PendingInput { get; set; }
     public long LastInputAtMs { get; set; }
     public bool InteractPressed { get; set; }

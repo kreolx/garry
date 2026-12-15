@@ -317,6 +317,95 @@ describe('RealtimeClient lifecycle', () => {
     expect(client.isWorldReady).toBe(false);
   });
 
+  it('pauses world input on TransferBegin and resumes with reset sequence after InstanceAssigned', async () => {
+    const { RealtimeClient } = await import('./connection');
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const socket = MockWebSocket.instances[0];
+    socket.serverOpen();
+    sendWelcome(socket);
+    sendInstanceAssigned(socket);
+    expect(client.isWorldReady).toBe(true);
+
+    client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    expect(client.predictor.lastIssuedSeq).toBe(1n);
+
+    // Same-host handoff: сокет остаётся открытым, но ввод обязан молчать до InstanceAssigned.
+    socket.serverMessage(encodeEnvelope(MessageType.TRANSFER_BEGIN, TransferBegin.create({
+      transferId: 'tr-same',
+      districtId: '1,0',
+      instanceId: 'inst-2',
+      endpointUrl: '',
+      transferToken: 'tok',
+      fencingSessionId: 3n,
+    })));
+
+    expect(client.isConnected).toBe(true);
+    expect(client.isWorldReady).toBe(false);
+    expect(worldStore.status).toBe('transferring');
+    expect(socket.sent.map((b) => decodeEnvelope(b)).some((f) => f.type === MessageType.TRANSFER_COMPLETE)).toBe(true);
+
+    socket.serverMessage(encodeEnvelope(MessageType.INSTANCE_ASSIGNED, InstanceAssigned.create({
+      districtId: '1,0',
+      instanceId: 'inst-2',
+      districtOriginChunkX: 16,
+      districtOriginChunkY: 0,
+      endpointUrl: '',
+      transferToken: '',
+      fencingSessionId: 3n,
+      worldSeed: 42n,
+      generatorVersion: 1,
+    })));
+
+    expect(client.isWorldReady).toBe(true);
+    expect(client.predictor.lastIssuedSeq).toBe(0n);
+    expect(client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 2n).seq).toBe(1n);
+    client.disconnect();
+  });
+
+  it('keeps world input paused across cross-host handoff and restores it on abort Error + InstanceAssigned', async () => {
+    const { RealtimeClient } = await import('./connection');
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const first = MockWebSocket.instances[0];
+    first.serverOpen();
+    sendWelcome(first);
+    sendInstanceAssigned(first);
+    expect(client.isWorldReady).toBe(true);
+
+    client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    first.serverMessage(encodeEnvelope(MessageType.TRANSFER_BEGIN, TransferBegin.create({
+      transferId: 'tr-cross',
+      districtId: '1,0',
+      instanceId: 'inst-2',
+      endpointUrl: 'ws://other-host/ws',
+      transferToken: 'tok',
+      fencingSessionId: 7n,
+    })));
+
+    expect(client.isWorldReady).toBe(false);
+    expect(MockWebSocket.instances.length).toBe(2);
+    const second = MockWebSocket.instances[1];
+    second.serverOpen();
+    sendWelcome(second);
+    expect(client.isConnected).toBe(true);
+    expect(client.isWorldReady).toBe(false);
+
+    // Abort/timeout на стороне сервера: нефатальный Error + InstanceAssigned старого инстанса.
+    second.serverMessage(encodeEnvelope(MessageType.ERROR, ProtocolError.create({
+      code: ErrorCode.CONFLICT,
+      message: 'Handoff aborted',
+      fatal: false,
+    })));
+    expect(client.isWorldReady).toBe(false);
+
+    sendInstanceAssigned(second);
+    expect(client.isWorldReady).toBe(true);
+    expect(client.predictor.lastIssuedSeq).toBe(0n);
+    expect(client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 2n).seq).toBe(1n);
+    client.disconnect();
+  });
+
   it('requests resync on snapshot baseTick gap, ignores deltas until full snapshot, then applies matching deltas', async () => {
     const { RealtimeClient } = await import('./connection');
     const client = new RealtimeClient();
