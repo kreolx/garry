@@ -35,6 +35,7 @@ services:
       - "${HTTPS_PORT:-443}:443"
     environment:
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the public HTTPS hostname}
+      APEX_DOMAIN: ${APEX_DOMAIN:-white-games.ru}
       ACME_EMAIL: ${ACME_EMAIL:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
