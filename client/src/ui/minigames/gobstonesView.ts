@@ -5,6 +5,11 @@ import { button, el, formatDuration } from '../dom';
 
 const TABLE_OFFSET_Y = 30;
 
+function gobstonesReasonText(reason: string): string {
+  if (reason === 'opponent_cleared') return '';
+  return reasonText(reason);
+}
+
 export class GobstonesView implements MinigameViewHandle {
   private readonly deps: MinigameViewDeps;
   private readonly root: HTMLElement;
@@ -126,7 +131,7 @@ export class GobstonesView implements MinigameViewHandle {
     if (state.phase === 'finished' && state.result) {
       const r = state.result;
       this.statusBar.textContent = `${this.formatResultTitle(r)} · ${this.formatScores(state, r)}`;
-      this.timerPill.textContent = reasonText(r.reason);
+      this.timerPill.textContent = gobstonesReasonText(r.reason) || '—';
       return;
     }
 
@@ -278,7 +283,9 @@ export class GobstonesView implements MinigameViewHandle {
       const r = state.result;
       this.drawOverlay(
         this.formatResultTitle(r),
-        `${reasonText(r.reason)} · ${this.formatScores(state, r)} · ${formatRewardLabel(r, this.deps.you)}`,
+        [gobstonesReasonText(r.reason), this.formatScores(state, r), formatRewardLabel(r, this.deps.you)]
+          .filter(Boolean)
+          .join(' · '),
       );
     }
   }
