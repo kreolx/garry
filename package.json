@@ -1,0 +1,36 @@
+{
+  "name": "hogsmeade",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Зимний Хогсмид — многопользовательский зимний мир на Phaser и ASP.NET Core",
+  "workspaces": [
+    "client"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "proto:generate": "node scripts/generate-proto.mjs",
+    "build": "npm run build --workspace client",
+    "dev": "npm run dev --workspace client",
+    "typecheck": "npm run typecheck --workspace client",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "test:e2e:headed": "playwright test -c e2e/playwright.config.ts --headed",
+    "load:proto": "npm run proto --prefix load-tests",
+    "load:build": "npm run build --prefix load-tests",
+    "load:typecheck": "npm run typecheck --prefix load-tests",
+    "load:test": "npm run test --prefix load-tests",
+    "load:server": "node load-tests/scripts/run-server.mjs",
+    "load:self-test": "npm run build --prefix load-tests && npm run self-test --prefix load-tests --",
+    "load:short": "npm run build --prefix load-tests && npm run short --prefix load-tests --",
+    "load:stress": "npm run build --prefix load-tests && npm run stress --prefix load-tests --",
+    "load:soak": "npm run build --prefix load-tests && npm run soak --prefix load-tests --",
+    "load:capacity": "npm run build --prefix load-tests && npm run capacity --prefix load-tests --"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@protobuf-ts/plugin": "2.11.1",
+    "protoc": "36.2.0",
+    "typescript": "~5.9.3"
+  }
+}

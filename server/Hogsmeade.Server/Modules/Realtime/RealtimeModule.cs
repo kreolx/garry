@@ -1,0 +1,42 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Hogsmeade.Server.Modules.Realtime;
+
+public interface IRealtimeModule;
+
+public static class RealtimeModule
+{
+    public static IServiceCollection AddRealtimeModule(this IServiceCollection services, IConfiguration? configuration = null)
+    {
+        if (configuration is not null)
+        {
+            services.Configure<RealtimeOptions>(configuration.GetSection(RealtimeOptions.SectionName));
+            LockOrderGuard.IsEnabled = configuration.GetValue("Realtime:EnableLockOrderGuard", false);
+        }
+        else
+        {
+            services.Configure<RealtimeOptions>(_ => { });
+        }
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<SimulationClock>();
+        services.TryAddSingleton<RealtimeRateLimiters>();
+        services.TryAddSingleton<RealtimeConnectionManager>();
+        services.TryAddSingleton<WorldChunkCache>();
+        services.TryAddSingleton<RealtimeCommandProcessor>();
+        services.TryAddSingleton<RealtimeConnectionHandler>();
+        services.TryAddSingleton<SimulationBackgroundService>();
+        services.AddHostedService(sp => sp.GetRequiredService<SimulationBackgroundService>());
+        services.AddSingleton<IRealtimeModule, RealtimeModuleMarker>();
+        return services;
+    }
+
+    public static IEndpointRouteBuilder MapRealtimeEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.Map("/ws", (HttpContext context, RealtimeConnectionHandler handler) => handler.HandleAsync(context))
+            .AllowAnonymous();
+        return endpoints;
+    }
+
+    private sealed class RealtimeModuleMarker : IRealtimeModule;
+}

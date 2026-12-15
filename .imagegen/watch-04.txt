@@ -1,0 +1,5 @@
+[2026-12-14T11:33:25+03:00] pending: C:\Users\himer\AppData\Local\Temp\image_generation-job-fpg1humx\worker.log (checking again in 20 seconds)
+[2026-12-14T11:33:46+03:00] pending: C:\Users\himer\AppData\Local\Temp\image_generation-job-fpg1humx\worker.log (checking again in 20 seconds)
+[2026-12-14T11:34:06+03:00] pending: C:\Users\himer\AppData\Local\Temp\image_generation-job-fpg1humx\worker.log (checking again in 20 seconds)
+[2026-12-14T11:34:26+03:00] pending: C:\Users\himer\AppData\Local\Temp\image_generation-job-fpg1humx\worker.log (checking again in 20 seconds)
+failed: Error generating image: [HTTP 403] Media generation rejected by copyright or moderation policy

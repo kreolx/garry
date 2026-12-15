@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { CollisionRect, Direction } from '../generated/game';
+import { LocalPredictor, ColliderProvider } from './prediction';
+
+function rectCollider(x: number, y: number, width: number, height: number): CollisionRect {
+  return { colliderId: `c-${x}-${y}`, bounds: { x, y, width, height } };
+}
+
+function fixedProvider(colliders: CollisionRect[]): ColliderProvider {
+  return (_x, _y, _r, out) => {
+    out.length = 0;
+    out.push(...colliders);
+    return out;
+  };
+}
+
+describe('LocalPredictor', () => {
+  it('predicts local movement immediately and normalizes diagonal speed', () => {
+    const predictor = new LocalPredictor();
+    const noColliders = fixedProvider([]);
+    predictor.speed = 100;
+    predictor.reset(0, 0);
+
+    const input = predictor.recordInput(1, 1, Direction.RIGHT, 0.1, 1n);
+    predictor.advanceLocal(input, noColliders);
+    const pos = predictor.predictedPosition;
+    expect(pos.x).toBeCloseTo(7.071, 2);
+    expect(pos.y).toBeCloseTo(7.071, 2);
+  });
+
+  it('slides along walls during prediction using server-compatible circle collision', () => {
+    const predictor = new LocalPredictor();
+    predictor.speed = 100;
+    const wall = rectCollider(50, -100, 10, 200);
+    const provider = fixedProvider([wall]);
+    predictor.reset(0, 0);
+
+    for (let step = 0; step < 4; step += 1) {
+      const input = predictor.recordInput(1, 1, Direction.RIGHT, 0.25, BigInt(step + 1));
+      predictor.advanceLocal(input, provider);
+    }
+    const pos = predictor.predictedPosition;
+    expect(pos.x).toBeLessThanOrEqual(40.001);
+    expect(pos.x).toBeGreaterThan(35);
+    expect(pos.y).toBeCloseTo(70.711, 1);
+  });
+
+  it('reconciles acknowledged inputs and replays unacknowledged ones without drift', () => {
+    const predictor = new LocalPredictor();
+    predictor.speed = 100;
+    const provider = fixedProvider([]);
+    predictor.reset(0, 0);
+
+    const a = predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    predictor.advanceLocal(a, provider);
+    const b = predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 2n);
+    predictor.advanceLocal(b, provider);
+    const c = predictor.recordInput(0, 1, Direction.DOWN, 0.1, 3n);
+    predictor.advanceLocal(c, provider);
+    predictor.updateVisual(0);
+
+    expect(predictor.pendingCount).toBe(3);
+    const result = predictor.reconcile(20, 0, a.seq, false, provider);
+    expect(result.acknowledgedCount).toBe(1);
+    expect(predictor.pendingCount).toBe(2);
+    expect(result.replayedX).toBeCloseTo(30, 4);
+    expect(result.replayedY).toBeCloseTo(10, 4);
+    expect(result.snapped).toBe(false);
+
+    // Visual position should stay near pre-reconciliation (20, 10) and converge smoothly to (30, 10).
+    const firstVisual = predictor.updateVisual(1 / 60);
+    expect(Math.hypot(firstVisual.x - 20, firstVisual.y - 10)).toBeLessThan(2);
+    for (let i = 0; i < 120; i += 1) predictor.updateVisual(1 / 60);
+    expect(predictor.renderPosition.x).toBeCloseTo(30, 2);
+    expect(predictor.renderPosition.y).toBeCloseTo(10, 2);
+  });
+
+  it('snaps immediately on large discrepancies (teleport or door transition)', () => {
+    const predictor = new LocalPredictor();
+    const provider = fixedProvider([]);
+    predictor.reset(10, 10);
+    const result = predictor.reconcile(500, 500, 0n, false, provider);
+    expect(result.snapped).toBe(true);
+    expect(predictor.renderPosition).toEqual({ x: 500, y: 500 });
+    expect(predictor.pendingCount).toBe(0);
+  });
+
+  it('disables prediction while seated and drops acknowledged queue', () => {
+    const predictor = new LocalPredictor();
+    const provider = fixedProvider([]);
+    predictor.reset(0, 0);
+    const input = predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    predictor.advanceLocal(input, provider);
+
+    predictor.reconcile(100, 50, input.seq, true, provider);
+    expect(predictor.pendingCount).toBe(0);
+    expect(predictor.predictedPosition).toEqual({ x: 100, y: 50 });
+  });
+});

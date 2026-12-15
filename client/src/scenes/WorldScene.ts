@@ -1,0 +1,985 @@
+import Phaser from 'phaser';
+import {
+  BuildingStyle,
+  Direction,
+  DoorDescriptor,
+  InteractionKind,
+  NpcDescriptor,
+  SeatDescriptor,
+} from '../generated/game';
+import { CHUNK_SIZE_PX, MAX_DPR, TILE_SIZE_PX } from '../config';
+import { ATLAS_KEY, normalizeRobeKey, WinterAtlas } from '../art/atlas';
+import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
+import { resolveBarInteraction } from '../game/interactions';
+import { ObjectPool } from '../game/pools';
+import { GameInputController } from '../game/input';
+import { worldStore } from '../game/worldStore';
+import { realtimeClient } from '../net/connection';
+import { AudioManager } from '../audio/audio';
+import { ClientSettings, getEffectiveDpr, resolveLocalRobeColor } from '../settings';
+import { createNpcView, destroyNpcView, NpcView, OutdoorRenderer } from './chunkRenderer';
+import { InteriorRenderer } from './interiorRenderer';
+
+export interface InteractionTarget {
+  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info';
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  npc?: NpcDescriptor;
+  door?: DoorDescriptor;
+  seat?: SeatDescriptor;
+}
+
+export interface WorldSceneHooks {
+  onReady?: (scene: WorldScene) => void;
+  onInteractionTarget: (target: InteractionTarget | null) => void;
+  onNpcDialogue: (npc: NpcDescriptor) => void;
+  onEscape: () => void;
+  onToggleMenu: () => void;
+  onToggleInventory: () => void;
+}
+
+interface PlayerView {
+  container: Phaser.GameObjects.Container;
+  sprite: Phaser.GameObjects.Sprite;
+  nameText: Phaser.GameObjects.Text;
+  hitsText: Phaser.GameObjects.Text;
+  foam: Phaser.GameObjects.Image;
+  scarf: Phaser.GameObjects.Image;
+  currentAnim: string;
+  lastX: number;
+  lastY: number;
+}
+
+interface Particle {
+  sprite: Phaser.GameObjects.Image;
+  active: boolean;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  spin: number;
+}
+
+interface Flake {
+  image: Phaser.GameObjects.Image;
+  active: boolean;
+  speed: number;
+  sway: number;
+  phase: number;
+}
+
+const INTERACTION_RADIUS = 50;
+const SEAT_RADIUS = 38;
+
+export class WorldScene extends Phaser.Scene {
+  private atlas!: WinterAtlas;
+  private settings: ClientSettings;
+  private audio: AudioManager;
+  private hooks: WorldSceneHooks;
+
+  private outdoor!: OutdoorRenderer;
+  private interiorRenderer!: InteriorRenderer;
+  private inputController!: GameInputController;
+
+  private readonly playerViews = new Map<string, PlayerView>();
+  private readonly outdoorNpcs = new Map<string, NpcView>();
+  private readonly snowballSprites = new Map<string, Phaser.GameObjects.Sprite>();
+  private readonly previousSnowballPositions = new Map<string, { x: number; y: number }>();
+
+  private snowballPool!: ObjectPool<Phaser.GameObjects.Sprite>;
+  private particles!: ObjectPool<Particle>;
+  private flakes!: ObjectPool<Flake>;
+
+  private aimRing!: Phaser.GameObjects.Image;
+  private clearTile!: Phaser.GameObjects.Rectangle;
+  private followTarget = { x: 0, y: 0 };
+  private hasCameraTarget = false;
+  private currentInteriorSize = { width: 0, height: 0 };
+  private lastChunkSyncAt = 0;
+  private smokeAccumulator = 0;
+  private currentTarget: InteractionTarget | null = null;
+  private foamUntil = 0;
+  private cosmeticEffectKey = '';
+  private cosmeticEffectUntil = 0;
+  private cosmeticAccumulator = 0;
+  private readonly unsubscribers: Array<() => void> = [];
+  private desiredChunkKeys = new Set<string>();
+
+  constructor(settings: ClientSettings, audio: AudioManager, hooks: WorldSceneHooks) {
+    super('WorldScene');
+    this.settings = settings;
+    this.audio = audio;
+    this.hooks = hooks;
+  }
+
+  create(): void {
+    this.atlas = this.registry.get('winterAtlas') as WinterAtlas;
+    this.cameras.main.setBackgroundColor('#0b1424');
+    this.cameras.main.setRoundPixels(true);
+
+    this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
+    this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings);
+
+    this.snowballPool = new ObjectPool<Phaser.GameObjects.Sprite>(
+      () => {
+        const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'proj_snowball_0')
+          .setOrigin(0.5)
+          .setVisible(false)
+          .setActive(false);
+        return Object.assign(sprite, { active: false });
+      },
+      24,
+      (sprite) => { sprite.setVisible(true).setActive(true); },
+      (sprite) => { sprite.setVisible(false).setActive(false); sprite.stop(); },
+    );
+
+    this.particles = new ObjectPool<Particle>(
+      () => {
+        const sprite = this.add.image(0, 0, ATLAS_KEY, 'fx_sparkle').setVisible(false);
+        return { sprite, active: false, vx: 0, vy: 0, life: 0, maxLife: 1, gravity: 0, spin: 0 };
+      },
+      this.settings.quality === 'low' ? 24 : 72,
+      (p) => { p.sprite.setVisible(true); },
+      (p) => { p.sprite.setVisible(false); },
+    );
+
+    this.flakes = new ObjectPool<Flake>(
+      () => {
+        const image = this.add.image(0, 0, ATLAS_KEY, 'fx_flake_1').setScrollFactor(0).setVisible(false);
+        return { image, active: false, speed: 30, sway: 10, phase: 0 };
+      },
+      0,
+      (f) => { f.image.setVisible(true); },
+      (f) => { f.image.setVisible(false); },
+    );
+    this.configureSnowfall();
+
+    this.aimRing = this.add.image(0, 0, ATLAS_KEY, 'fx_aim_ring')
+      .setDepth(9000)
+      .setVisible(false);
+    this.clearTile = this.add.rectangle(0, 0, TILE_SIZE_PX - 2, TILE_SIZE_PX - 2)
+      .setStrokeStyle(2, 0xfde68a, 0.8)
+      .setFillStyle(0xfde68a, 0.15)
+      .setDepth(8999)
+      .setVisible(false);
+
+    this.inputController = new GameInputController(this, {
+      onEscape: () => this.hooks.onEscape(),
+      onToggleMenu: () => this.hooks.onToggleMenu(),
+      onToggleInventory: () => this.hooks.onToggleInventory(),
+      onInteract: () => this.performInteraction(),
+    });
+
+    this.unsubscribers.push(
+      worldStore.on('snow', ({ chunkKeys }) => {
+        const now = realtimeClient.interpolator.estimateServerUnixMs();
+        for (const key of chunkKeys) {
+          const comma = key.indexOf(',');
+          const entry = realtimeClient.chunkCache.peek(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
+          if (entry) this.outdoor.refreshChunkSnow(entry, now);
+        }
+      }),
+      worldStore.on('interior', ({ interiorId, interior }) => {
+        if (interiorId && interior) {
+          this.enterInterior(interior);
+        } else if (!interiorId) {
+          this.exitInterior();
+        } else if (interiorId) {
+          const spawn = worldStore.selfState?.position;
+          if (spawn) {
+            const { chunkX, chunkY } = chunkFromWorld(spawn.x, spawn.y);
+            realtimeClient.sendChunkRequest(chunkX, chunkY);
+          }
+        }
+      }),
+      worldStore.on('chunk', () => {
+        if (worldStore.interiorId && this.interiorRenderer.interiorId !== worldStore.interiorId) {
+          const interior = worldStore.currentInterior ?? worldStore.interiors.get(worldStore.interiorId);
+          if (interior) this.enterInterior(interior);
+        }
+      }),
+      worldStore.on('hit', ({ playerId, hits }) => {
+        const view = this.playerViews.get(playerId);
+        if (view) {
+          this.spawnBurst(view.container.x, view.container.y - 24, 'fx_star', 6, 70, 0.55, 60);
+        }
+        if (playerId === worldStore.playerId) {
+          this.cameras.main.shake(120, 0.004);
+          this.audio.play('impact', 0.9);
+        } else {
+          this.audio.play('hit', 0.6);
+        }
+        void hits;
+      }),
+    );
+
+    this.scale.on('resize', this.onResize, this);
+    this.events.once('shutdown', this.cleanup, this);
+    this.events.once('destroy', this.cleanup, this);
+
+    this.onResize(this.scale.gameSize);
+    if (worldStore.interiorId && worldStore.currentInterior) {
+      this.enterInterior(worldStore.currentInterior);
+    }
+    this.hooks.onReady?.(this);
+  }
+
+  update(time: number, deltaMs: number): void {
+    const dt = Math.min(0.1, Math.max(0, deltaMs / 1000));
+    const now = performance.now();
+
+    this.inputController.update(time, deltaMs);
+
+    if (!worldStore.interiorId) {
+      if (now - this.lastChunkSyncAt > 250) {
+        this.lastChunkSyncAt = now;
+        this.syncVisibleChunks(now);
+      }
+    } else if (this.interiorRenderer.interiorId !== worldStore.interiorId && worldStore.currentInterior) {
+      this.enterInterior(worldStore.currentInterior);
+    }
+
+    this.interpolatorSample(now);
+    this.renderPlayers(dt, now);
+    this.renderSnowballs();
+    this.updateParticles(dt);
+    this.updateSnowfall(dt, time);
+    this.updateCosmeticEffects(dt, now);
+    this.updateCameraAndTarget(now);
+    this.updateAmbientSmoke(dt);
+  }
+
+  getInputController(): GameInputController {
+    return this.inputController;
+  }
+
+  getSceneDiagnostics(): Record<string, unknown> {
+    const cam = this.cameras?.main;
+    const pointer = this.input?.activePointer;
+    return {
+      camera: {
+        scrollX: cam?.scrollX ?? 0,
+        scrollY: cam?.scrollY ?? 0,
+        zoom: cam?.zoom ?? 1,
+        width: cam?.width ?? 0,
+        height: cam?.height ?? 0,
+      },
+      pointer: pointer
+        ? { x: pointer.x, y: pointer.y, worldX: pointer.worldX, worldY: pointer.worldY }
+        : null,
+      aim: this.inputController ? { ...this.inputController.aim } : null,
+      input: this.inputController?.getDiagnostics() ?? null,
+      visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
+    };
+  }
+
+  setInteractionEnabled(enabled: boolean): void {
+    this.inputController.setEnabled(enabled);
+  }
+
+  applySettings(settings: ClientSettings): void {
+    this.settings = settings;
+    this.outdoor.setSettings(settings);
+    this.configureSnowfall();
+    const dpr = getEffectiveDpr(settings.quality);
+    for (const view of this.playerViews.values()) {
+      view.nameText.setResolution(Math.min(MAX_DPR, dpr));
+      view.hitsText.setResolution(Math.min(MAX_DPR, dpr));
+    }
+  }
+
+  performInteraction(): void {
+    const target = this.currentTarget;
+    if (!target || !realtimeClient.isConnected) return;
+    this.audio.unlock();
+    switch (target.type) {
+      case 'door':
+        realtimeClient.sendEnterDoor(target.id);
+        this.audio.play('door');
+        break;
+      case 'exit':
+        realtimeClient.sendExitInterior();
+        this.audio.play('door');
+        break;
+      case 'seat':
+        if (worldStore.seatId) {
+          realtimeClient.sendInteraction(worldStore.seatId, InteractionKind.STAND_UP);
+        } else {
+          realtimeClient.sendInteraction(target.id, InteractionKind.SIT);
+        }
+        this.audio.play('ui');
+        break;
+      case 'bar':
+        realtimeClient.sendInteraction(target.id, InteractionKind.BUY_DRINK, 'butterbeer');
+        this.audio.play('ui');
+        break;
+      case 'info':
+        worldStore.emit('notice', { message: target.label, tone: 'info' });
+        break;
+      case 'npc':
+        if (target.npc) {
+          realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
+          this.hooks.onNpcDialogue(target.npc);
+        }
+        break;
+    }
+  }
+
+  playConsumeEffect(effectKey: string, displayText: string, durationSeconds: number): void {
+    worldStore.addEffect(effectKey, displayText, durationSeconds);
+    this.cosmeticEffectKey = effectKey;
+    this.cosmeticEffectUntil = performance.now() + Math.max(1, durationSeconds) * 1000;
+    this.cosmeticAccumulator = 0;
+    const pos = realtimeClient.predictor.renderPosition;
+    if (effectKey === 'butterbeer_foam_moustache') {
+      this.foamUntil = performance.now() + Math.max(1, durationSeconds) * 1000;
+      this.spawnBurst(pos.x, pos.y - 28, 'fx_steam', 8, 30, 0.9, -20);
+    } else if (effectKey === 'gift_confetti_burst') {
+      this.spawnBurst(pos.x, pos.y - 20, 'fx_confetti', 18, 110, 1.2, 120);
+    } else {
+      this.spawnBurst(pos.x, pos.y - 24, 'fx_sparkle', 10, 50, 0.9, -10);
+    }
+    this.audio.play('consume');
+  }
+
+  private syncVisibleChunks(nowMs: number): void {
+    if (!realtimeClient.isConnected) return;
+    const cam = this.cameras.main;
+    const viewW = cam.worldView.width;
+    const viewH = cam.worldView.height;
+    const centerX = cam.worldView.centerX;
+    const centerY = cam.worldView.centerY;
+    if (!Number.isFinite(centerX) || !Number.isFinite(centerY) || viewW <= 0 || viewH <= 0) return;
+
+    realtimeClient.chunkCache.updateVisibleRequests(
+      { centerX, centerY, viewWidth: viewW, viewHeight: viewH, nowMs, marginChunks: 1, maxInFlight: 6 },
+      (cx, cy) => realtimeClient.sendChunkRequest(cx, cy),
+    );
+
+    this.desiredChunkKeys.clear();
+    const margin = 1;
+    const tl = chunkFromWorld(centerX - viewW / 2, centerY - viewH / 2);
+    const br = chunkFromWorld(centerX + viewW / 2, centerY + viewH / 2);
+    const entries = [];
+    for (let cy = tl.chunkY - margin; cy <= br.chunkY + margin; cy += 1) {
+      for (let cx = tl.chunkX - margin; cx <= br.chunkX + margin; cx += 1) {
+        const entry = realtimeClient.chunkCache.peek(cx, cy);
+        if (entry) {
+          entries.push(entry);
+          this.desiredChunkKeys.add(chunkKey(cx, cy));
+        }
+      }
+    }
+    this.outdoor.syncChunks(entries, this.desiredChunkKeys, realtimeClient.interpolator.estimateServerUnixMs(nowMs));
+    this.syncOutdoorNpcs(entries);
+  }
+
+  private syncOutdoorNpcs(entries: readonly import('../game/chunkCache').CachedChunk[]): void {
+    const active = new Set<string>();
+    for (const entry of entries) {
+      for (const npc of entry.descriptor.npcs) {
+        active.add(npc.npcId);
+        if (!this.outdoorNpcs.has(npc.npcId)) {
+          this.outdoorNpcs.set(npc.npcId, createNpcView(this, npc, this.atlas, ''));
+        }
+      }
+    }
+    for (const [id, view] of this.outdoorNpcs) {
+      if (!active.has(id)) {
+        destroyNpcView(this, view);
+        this.outdoorNpcs.delete(id);
+      } else {
+        view.sprite.setVisible(!worldStore.interiorId);
+        view.label.setVisible(!worldStore.interiorId);
+      }
+    }
+  }
+
+  private interpolatorSample(now: number): void {
+    realtimeClient.interpolator.samplePlayers(now, worldStore.players);
+    realtimeClient.interpolator.sampleSnowballs(now, worldStore.snowballs);
+  }
+
+  private renderPlayers(dt: number, now: number): void {
+    const activeIds = new Set<string>();
+    const selfPos = realtimeClient.predictor.updateVisual(dt);
+    const localInterior = worldStore.interiorId;
+
+    if (realtimeClient.predictor.isInitialized) {
+      activeIds.add(worldStore.playerId);
+      const selfState = worldStore.selfState;
+      const selfVel = vec2OrZero(selfState?.velocity);
+      const moving = Math.hypot(selfVel.x, selfVel.y) > 8
+        || realtimeClient.predictor.pendingCount > 0;
+      const facing = selfState && selfState.direction !== Direction.UNSPECIFIED
+        ? selfState.direction
+        : Direction.DOWN;
+      this.updatePlayerView(
+        worldStore.playerId,
+        worldStore.displayName || 'Вы',
+        selfPos.x,
+        selfPos.y,
+        facing,
+        moving && !worldStore.seatId,
+        resolveLocalRobeColor(worldStore.equippedCosmetics, selfState?.appearance?.robeColor ?? ''),
+        worldStore.seatId,
+        Number(selfState?.snowballHits ?? 0n),
+        localInterior,
+      );
+      this.followTarget.x = selfPos.x;
+      this.followTarget.y = selfPos.y - 12;
+    }
+
+    for (const [id, player] of worldStore.players) {
+      if (id === worldStore.playerId) continue;
+      if ((player.interiorId || '') !== localInterior) continue;
+      activeIds.add(id);
+      this.updatePlayerView(
+        id,
+        player.displayName,
+        player.x,
+        player.y,
+        player.direction,
+        player.moving && !player.seatId,
+        player.robeColor,
+        player.seatId,
+        Number(player.snowballHits),
+        player.interiorId,
+      );
+    }
+
+    for (const [id, view] of this.playerViews) {
+      if (!activeIds.has(id)) {
+        view.container.destroy();
+        this.playerViews.delete(id);
+      }
+    }
+    void now;
+  }
+
+  private updatePlayerView(
+    id: string,
+    name: string,
+    x: number,
+    y: number,
+    direction: Direction,
+    moving: boolean,
+    robeColor: string,
+    seatId: string,
+    hits: number,
+    interiorId: string,
+  ): void {
+    let view = this.playerViews.get(id);
+    if (!view) {
+      const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'char_navy_down_idle').setOrigin(0.5, 0.92);
+      const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
+      const nameText = this.add.text(0, -50, name, {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: id === worldStore.playerId ? '11px' : '10px',
+        color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',
+        stroke: '#0f172a',
+        strokeThickness: 3,
+      }).setOrigin(0.5, 1).setResolution(resolution);
+      const hitsText = this.add.text(0, -64, '', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '10px',
+        color: '#93c5fd',
+        stroke: '#0f172a',
+        strokeThickness: 3,
+      }).setOrigin(0.5, 1).setResolution(resolution);
+      const foam = this.add.image(2, -27, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
+      const scarf = this.add.image(0, -21, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
+      const container = this.add.container(x, y, [sprite, scarf, foam, nameText, hitsText]);
+      view = { container, sprite, nameText, hitsText, foam, scarf, currentAnim: '', lastX: x, lastY: y };
+      this.playerViews.set(id, view);
+    }
+
+    view.container.setPosition(x, y).setDepth(y);
+    if (view.nameText.text !== name) view.nameText.setText(name);
+    const hitLabel = hits > 0 ? `Снежки: ${hits}` : '';
+    if (view.hitsText.text !== hitLabel) view.hitsText.setText(hitLabel);
+
+    const robe = normalizeRobeKey(robeColor);
+    const dirName = directionToName(direction);
+    if (seatId) {
+      view.sprite.stop();
+      view.sprite.setFrame(`char_${robe}_${dirName}_sit`);
+      view.currentAnim = '';
+    } else if (moving) {
+      const animKey = `walk_${robe}_${dirName}`;
+      if (view.currentAnim !== animKey) {
+        view.sprite.play(animKey);
+        view.currentAnim = animKey;
+      }
+    } else {
+      if (view.currentAnim !== '') {
+        view.sprite.stop();
+        view.currentAnim = '';
+      }
+      view.sprite.setFrame(`char_${robe}_${dirName}_idle`);
+    }
+
+    const hasFoam = id === worldStore.playerId && this.foamUntil > performance.now();
+    view.foam.setVisible(hasFoam && !worldStore.seatId);
+    const hasFrostScarf = id === worldStore.playerId && worldStore.equippedCosmetics.accessory_id === 'scarf_frost_knit';
+    view.scarf.setVisible(hasFrostScarf && !worldStore.seatId);
+    void interiorId;
+  }
+
+  private renderSnowballs(): void {
+    const currentInterior = worldStore.interiorId;
+    const active = new Set<string>();
+    for (const [id, ball] of worldStore.snowballs) {
+      active.add(id);
+      let sprite = this.snowballSprites.get(id);
+      if (!sprite) {
+        sprite = this.snowballPool.acquire();
+        sprite.play('snowball_spin');
+        this.snowballSprites.set(id, sprite);
+      }
+      const owner = worldStore.players.get(ball.ownerPlayerId);
+      const ownerInterior = ball.ownerPlayerId === worldStore.playerId ? currentInterior : owner?.interiorId ?? '';
+      const visible = ownerInterior === currentInterior;
+      sprite.setVisible(visible);
+      sprite.setPosition(ball.x, ball.y - 14).setDepth(ball.y + 200);
+      this.previousSnowballPositions.set(id, { x: ball.x, y: ball.y });
+    }
+
+    for (const [id, sprite] of this.snowballSprites) {
+      if (!active.has(id)) {
+        const last = this.previousSnowballPositions.get(id);
+        if (last && Math.hypot(last.x - this.followTarget.x, last.y - this.followTarget.y) < 600) {
+          this.spawnBurst(last.x, last.y - 12, 'fx_puff_0', 1, 0, 0.35, 0);
+        }
+        this.previousSnowballPositions.delete(id);
+        this.snowballSprites.delete(id);
+        this.snowballPool.release(sprite);
+      }
+    }
+  }
+
+  private enterInterior(interior: import('../generated/game').InteriorDescriptor): void {
+    this.outdoor.setVisible(false);
+    for (const npc of this.outdoorNpcs.values()) {
+      npc.sprite.setVisible(false);
+      npc.label.setVisible(false);
+    }
+    const building = this.findBuildingStyle(interior.buildingId);
+    const info = this.interiorRenderer.show(interior, building);
+    this.currentInteriorSize = { width: info.width, height: info.height };
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, info.width, info.height);
+    const spawn = vec2OrZero(interior.spawnPoint);
+    if (!realtimeClient.predictor.isInitialized || !worldStore.selfState) {
+      realtimeClient.predictor.reset(spawn.x, spawn.y);
+    }
+    cam.centerOn(realtimeClient.predictor.renderPosition.x, realtimeClient.predictor.renderPosition.y);
+    this.hasCameraTarget = true;
+  }
+
+  private exitInterior(): void {
+    this.interiorRenderer.hide();
+    this.currentInteriorSize = { width: 0, height: 0 };
+    this.outdoor.setVisible(true);
+    for (const npc of this.outdoorNpcs.values()) {
+      npc.sprite.setVisible(true);
+      npc.label.setVisible(true);
+    }
+    const cam = this.cameras.main;
+    cam.setBounds(-10_000_000, -10_000_000, 20_000_000, 20_000_000);
+    cam.centerOn(realtimeClient.predictor.renderPosition.x, realtimeClient.predictor.renderPosition.y);
+  }
+
+  private findBuildingStyle(buildingId: string): BuildingStyle {
+    for (const view of this.outdoor.activeViews.values()) {
+      const chunk = realtimeClient.chunkCache.peek(view.chunkX, view.chunkY);
+      const found = chunk?.descriptor.buildings.find((b) => b.buildingId === buildingId);
+      if (found) return found.style;
+    }
+    return BuildingStyle.INN;
+  }
+
+  private updateCameraAndTarget(now: number): void {
+    const cam = this.cameras.main;
+    const pos = realtimeClient.predictor.renderPosition;
+    const inInterior = Boolean(worldStore.interiorId);
+
+    if (inInterior && this.currentInteriorSize.width > 0) {
+      const scaledW = this.currentInteriorSize.width * cam.zoom;
+      const scaledH = this.currentInteriorSize.height * cam.zoom;
+      if (scaledW <= cam.width && scaledH <= cam.height) {
+        cam.useBounds = false;
+        this.followTarget.x = this.currentInteriorSize.width / 2;
+        this.followTarget.y = this.currentInteriorSize.height / 2;
+      } else {
+        cam.useBounds = true;
+        this.followTarget.x = pos.x;
+        this.followTarget.y = pos.y - 12;
+      }
+      if (!this.hasCameraTarget) {
+        cam.centerOn(this.followTarget.x, this.followTarget.y);
+        cam.startFollow(this.followTarget, true, 0.16, 0.16);
+        this.hasCameraTarget = true;
+      }
+    } else if (!this.hasCameraTarget && realtimeClient.predictor.isInitialized) {
+      cam.centerOn(pos.x, pos.y - 12);
+      cam.startFollow(this.followTarget, true, 0.14, 0.14);
+      this.hasCameraTarget = true;
+    }
+
+    const targetZoom = computeZoom(cam.width, cam.height, inInterior, this.currentInteriorSize);
+    if (Math.abs(cam.zoom - targetZoom) > 0.01) {
+      cam.setZoom(Phaser.Math.Linear(cam.zoom, targetZoom, 0.12));
+    }
+
+    const target = this.findInteractionTarget();
+    if (target?.id !== this.currentTarget?.id || target?.type !== this.currentTarget?.type) {
+      this.currentTarget = target;
+      this.hooks.onInteractionTarget(target);
+    }
+
+    const aiming = this.inputController.aim.active && !worldStore.seatId && realtimeClient.isConnected;
+    this.aimRing.setVisible(aiming && !this.inputController.isClearing);
+    if (aiming) {
+      this.aimRing.setPosition(this.inputController.aim.worldX, this.inputController.aim.worldY);
+      this.aimRing.setRotation(now / 600);
+    }
+
+    const clearing = this.inputController.isClearing && !worldStore.interiorId;
+    this.clearTile.setVisible(clearing);
+    if (clearing) {
+      const dir = worldStore.selfState?.direction ?? Direction.DOWN;
+      const ox = dir === Direction.LEFT ? -1 : dir === Direction.RIGHT ? 1 : 0;
+      const oy = dir === Direction.UP ? -1 : dir === Direction.DOWN ? 1 : 0;
+      const tx = Math.floor((pos.x + ox * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+      const ty = Math.floor((pos.y + oy * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+      this.clearTile.setPosition(tx, ty);
+    }
+  }
+
+  private findInteractionTarget(): InteractionTarget | null {
+    if (!realtimeClient.predictor.isInitialized) return null;
+    const pos = realtimeClient.predictor.renderPosition;
+
+    if (worldStore.seatId) {
+      return { type: 'seat', id: worldStore.seatId, label: 'Встать', x: pos.x, y: pos.y };
+    }
+
+    if (worldStore.interiorId) {
+      const interior = worldStore.currentInterior;
+      if (!interior) return null;
+      for (const exit of interior.exits) {
+        const ep = vec2OrZero(exit.position);
+        if (Math.hypot(ep.x - pos.x, ep.y - pos.y) <= INTERACTION_RADIUS + 8) {
+          return { type: 'exit', id: exit.doorId, label: 'Выйти на улицу', x: ep.x, y: ep.y, door: exit };
+        }
+      }
+      for (const npc of interior.npcs) {
+        const np = vec2OrZero(npc.position);
+        if (Math.hypot(np.x - pos.x, np.y - pos.y) <= INTERACTION_RADIUS) {
+          return {
+            type: 'npc',
+            id: npc.npcId,
+            label: npc.role === 'barkeeper' ? `${npc.displayName} (пиво / разговор)` : `Поговорить: ${npc.displayName}`,
+            x: np.x,
+            y: np.y,
+            npc,
+          };
+        }
+      }
+      for (const seat of interior.seats) {
+        if (seat.occupiedByPlayerId && seat.occupiedByPlayerId !== worldStore.playerId) continue;
+        const sp = vec2OrZero(seat.position);
+        if (Math.hypot(sp.x - pos.x, sp.y - pos.y) <= SEAT_RADIUS) {
+          return { type: 'seat', id: seat.seatId, label: 'Сесть за стол', x: sp.x, y: sp.y, seat };
+        }
+      }
+      for (const decor of interior.decor) {
+        if (decor.templateId !== 'bar_counter') continue;
+        const dp = vec2OrZero(decor.position);
+        if (Math.hypot(dp.x - pos.x, dp.y - pos.y) <= INTERACTION_RADIUS + 10) {
+          const bar = resolveBarInteraction(pos, interior);
+          return {
+            type: bar.canBuy ? 'bar' : 'info',
+            id: bar.canBuy && bar.npcId ? bar.npcId : decor.decorId,
+            label: bar.label,
+            x: dp.x,
+            y: dp.y,
+          };
+        }
+      }
+      return null;
+    }
+
+    let bestDoor: InteractionTarget | null = null;
+    let bestDoorDist = INTERACTION_RADIUS + 6;
+    let bestNpc: InteractionTarget | null = null;
+    let bestNpcDist = INTERACTION_RADIUS;
+
+    for (const key of this.desiredChunkKeys) {
+      const comma = key.indexOf(',');
+      const entry = realtimeClient.chunkCache.peek(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
+      if (!entry) continue;
+      for (const door of entry.descriptor.doors) {
+        if (!door.targetInteriorId) continue;
+        const dp = vec2OrZero(door.position);
+        const approach = door.approachTile;
+        const ax = (approach?.x ?? 0) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+        const ay = (approach?.y ?? 0) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+        const dist = Math.min(Math.hypot(dp.x - pos.x, dp.y - pos.y), Math.hypot(ax - pos.x, ay - pos.y));
+        if (dist < bestDoorDist) {
+          bestDoorDist = dist;
+          const building = entry.descriptor.buildings.find((b) => b.buildingId === door.buildingId);
+          bestDoor = {
+            type: 'door',
+            id: door.doorId,
+            label: `Войти: ${building?.displayName ?? 'здание'}`,
+            x: dp.x,
+            y: dp.y,
+            door,
+          };
+        }
+      }
+    }
+
+    for (const view of this.outdoorNpcs.values()) {
+      const np = vec2OrZero(view.descriptor.position);
+      const dist = Math.hypot(np.x - pos.x, np.y - pos.y);
+      if (dist < bestNpcDist) {
+        bestNpcDist = dist;
+        bestNpc = {
+          type: 'npc',
+          id: view.npcId,
+          label: `Поговорить: ${view.descriptor.displayName}`,
+          x: np.x,
+          y: np.y,
+          npc: view.descriptor,
+        };
+      }
+    }
+
+    return bestDoor ?? bestNpc;
+  }
+
+  private spawnBurst(x: number, y: number, frame: string, count: number, speed: number, life: number, gravity: number): void {
+    const budget = this.settings.quality === 'low' ? Math.ceil(count * 0.45) : count;
+    for (let i = 0; i < budget; i += 1) {
+      const particle = this.particles.acquire();
+      const angle = Math.random() * Math.PI * 2;
+      const velocity = speed * (0.4 + Math.random() * 0.8);
+      particle.sprite.setTexture(ATLAS_KEY, frame);
+      particle.sprite.setPosition(x, y).setDepth(y + 500).setAlpha(1).setScale(0.8 + Math.random() * 0.6).setRotation(Math.random() * 3);
+      particle.sprite.setTint(frame === 'fx_confetti' ? [0xec4899, 0xfbbf24, 0x60a5fa, 0x34d399][i % 4] : 0xffffff);
+      particle.vx = Math.cos(angle) * velocity;
+      particle.vy = Math.sin(angle) * velocity - (gravity > 0 ? 20 : 0);
+      particle.life = life * (0.7 + Math.random() * 0.5);
+      particle.maxLife = particle.life;
+      particle.gravity = gravity;
+      particle.spin = (Math.random() - 0.5) * 6;
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    this.particles.forEachActive((p) => {
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.release(p);
+        return;
+      }
+      p.vy += p.gravity * dt;
+      p.sprite.x += p.vx * dt;
+      p.sprite.y += p.vy * dt;
+      p.sprite.rotation += p.spin * dt;
+      const t = p.life / p.maxLife;
+      p.sprite.setAlpha(Math.min(1, t * 2));
+      if (p.sprite.frame.name.startsWith('fx_puff')) {
+        const frameIdx = Math.min(2, Math.floor((1 - t) * 3));
+        p.sprite.setFrame(`fx_puff_${frameIdx}`);
+      }
+    });
+  }
+
+  private configureSnowfall(): void {
+    this.flakes?.releaseAll();
+    if (this.settings.reducedMotion) return;
+    const count = this.settings.quality === 'low' ? 28 : 85;
+    const { width, height } = this.scale;
+    for (let i = 0; i < count; i += 1) {
+      const flake = this.flakes.acquire();
+      const sizeRoll = Math.random();
+      const frame = sizeRoll > 0.85 ? 'fx_flake_2' : sizeRoll > 0.45 ? 'fx_flake_1' : 'fx_flake_0';
+      flake.image.setFrame(frame);
+      flake.image.setPosition(Math.random() * width, Math.random() * height);
+      flake.image.setAlpha(0.35 + Math.random() * 0.55);
+      flake.image.setDepth(9500);
+      flake.speed = 24 + Math.random() * 46;
+      flake.sway = 8 + Math.random() * 18;
+      flake.phase = Math.random() * Math.PI * 2;
+    }
+  }
+
+  private updateSnowfall(dt: number, time: number): void {
+    if (this.settings.reducedMotion) return;
+    const indoors = Boolean(worldStore.interiorId);
+    const { width, height } = this.scale;
+    this.flakes.forEachActive((flake) => {
+      if (flake.image.visible === indoors) {
+        flake.image.setVisible(!indoors);
+      }
+      if (indoors) return;
+      flake.image.y += flake.speed * dt;
+      flake.image.x += Math.sin(time / 900 + flake.phase) * flake.sway * dt;
+      if (flake.image.y > height + 8) {
+        flake.image.y = -8;
+        flake.image.x = Math.random() * width;
+      } else if (flake.image.x < -10) {
+        flake.image.x = width + 8;
+      } else if (flake.image.x > width + 10) {
+        flake.image.x = -8;
+      }
+    });
+  }
+
+  private updateCosmeticEffects(dt: number, now: number): void {
+    if (!this.cosmeticEffectKey || now >= this.cosmeticEffectUntil) return;
+    if (this.settings.reducedMotion) return;
+    this.cosmeticAccumulator += dt;
+    if (this.cosmeticAccumulator < 0.14) return;
+    this.cosmeticAccumulator = 0;
+    const pos = realtimeClient.predictor.renderPosition;
+    if (this.cosmeticEffectKey === 'cocoa_steam_sparkle') {
+      this.spawnBurst(pos.x + (Math.random() - 0.5) * 16, pos.y - 34, Math.random() > 0.5 ? 'fx_steam' : 'fx_sparkle', 1, 14, 0.9, -24);
+    } else if (this.cosmeticEffectKey === 'gingerbread_crumb_trail') {
+      this.spawnBurst(pos.x + (Math.random() - 0.5) * 12, pos.y - 6, 'fx_crumb', 2, 24, 0.7, 90);
+    } else if (this.cosmeticEffectKey === 'butterbeer_foam_moustache') {
+      this.spawnBurst(pos.x + 2, pos.y - 28, 'fx_sparkle', 1, 10, 0.6, -12);
+    }
+  }
+
+  private updateAmbientSmoke(dt: number): void {
+    if (this.settings.quality === 'low' || this.settings.reducedMotion || worldStore.interiorId) return;
+    this.smokeAccumulator += dt;
+    if (this.smokeAccumulator < 0.55) return;
+    this.smokeAccumulator = 0;
+    const cam = this.cameras.main;
+    const viewLeft = cam.worldView.left;
+    const viewRight = cam.worldView.right;
+    for (const view of this.outdoor.activeViews.values()) {
+      for (const chimney of view.chimneys) {
+        if (chimney.x < viewLeft - 40 || chimney.x > viewRight + 40) continue;
+        const p = this.particles.acquire();
+        p.sprite.setTexture(ATLAS_KEY, Math.random() > 0.5 ? 'fx_smoke_0' : 'fx_smoke_1');
+        p.sprite.clearTint();
+        p.sprite.setPosition(chimney.x + (Math.random() - 0.5) * 4, chimney.y - 12);
+        p.sprite.setDepth(chimney.y + 300).setAlpha(0.55).setScale(0.8);
+        p.vx = 8 + Math.random() * 8;
+        p.vy = -18 - Math.random() * 10;
+        p.life = 2.2;
+        p.maxLife = 2.2;
+        p.gravity = -2;
+        p.spin = 0.4;
+      }
+    }
+  }
+
+  private onResize(gameSize: Phaser.Structs.Size): void {
+    const width = gameSize.width;
+    const height = gameSize.height;
+    const cam = this.cameras.main;
+    cam.setViewport(0, 0, width, height);
+    cam.setZoom(computeZoom(width, height, Boolean(worldStore.interiorId), this.currentInteriorSize));
+    this.flakes?.forEachActive((flake) => {
+      if (flake.image.x > width) flake.image.x = Math.random() * width;
+      if (flake.image.y > height) flake.image.y = Math.random() * height;
+    });
+  }
+
+  private cleanup(): void {
+    for (const unsubscribe of this.unsubscribers) unsubscribe();
+    this.unsubscribers.length = 0;
+    this.scale.off('resize', this.onResize, this);
+    this.inputController?.destroy();
+    this.outdoor?.destroy();
+    this.interiorRenderer?.destroy();
+    for (const view of this.playerViews.values()) view.container.destroy();
+    this.playerViews.clear();
+    for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
+    this.outdoorNpcs.clear();
+  }
+}
+
+function directionToName(direction: Direction): 'down' | 'left' | 'right' | 'up' {
+  switch (direction) {
+    case Direction.LEFT: return 'left';
+    case Direction.RIGHT: return 'right';
+    case Direction.UP: return 'up';
+    default: return 'down';
+  }
+}
+
+function computeZoom(
+  width: number,
+  height: number,
+  inInterior: boolean,
+  interiorSize: { width: number; height: number },
+): number {
+  let zoom = Math.min(1.2, Math.max(0.72, Math.min(width / 960, height / 620)));
+  if (inInterior && interiorSize.width > 0 && interiorSize.height > 0) {
+    zoom = Math.min(2.0, Math.max(0.5, Math.min((width - 24) / interiorSize.width, (height - 24) / interiorSize.height)));
+  }
+  return Math.round(zoom * 100) / 100;
+}
+
+export function createPhaserGameConfig(
+  parent: HTMLElement,
+  settings: ClientSettings,
+  scene: Phaser.Scene[],
+): Phaser.Types.Core.GameConfig {
+  const dpr = getEffectiveDpr(settings.quality);
+  return {
+    type: Phaser.AUTO,
+    parent,
+    width: parent.clientWidth || window.innerWidth,
+    height: parent.clientHeight || window.innerHeight,
+    backgroundColor: '#0b1424',
+    pixelArt: true,
+    roundPixels: true,
+    antialias: false,
+    disableContextMenu: true,
+    render: {
+      pixelArt: true,
+      antialias: false,
+      roundPixels: true,
+    },
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.NO_CENTER,
+      width: parent.clientWidth || window.innerWidth,
+      height: parent.clientHeight || window.innerHeight,
+    },
+    fps: {
+      target: 60,
+      min: 30,
+      smoothStep: true,
+    },
+    input: {
+      activePointers: 3,
+    },
+    scene,
+    callbacks: {
+      postBoot: (game) => {
+        game.canvas.style.imageRendering = 'pixelated';
+        game.canvas.style.touchAction = 'none';
+        game.canvas.setAttribute('aria-label', 'Игровое поле Зимнего Хогсмида');
+        if (dpr > 1) {
+          game.canvas.dataset.dpr = String(dpr);
+        }
+      },
+    },
+  };
+}
+
+export { CHUNK_SIZE_PX };

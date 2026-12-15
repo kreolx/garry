@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/server/">
+    <Project Path="server/Hogsmeade.Contracts/Hogsmeade.Contracts.csproj" />
+    <Project Path="server/Hogsmeade.Server/Hogsmeade.Server.csproj" />
+    <Project Path="server/Hogsmeade.Tests/Hogsmeade.Tests.csproj" />
+  </Folder>
+</Solution>

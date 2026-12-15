@@ -1,0 +1,72 @@
+using System.Net.WebSockets;
+using Hogsmeade.Server.Modules.Auth;
+using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.MiniGames;
+using Hogsmeade.Server.Modules.Payments;
+using Hogsmeade.Server.Modules.Realtime;
+using Hogsmeade.Server.Modules.World;
+using Hogsmeade.Server.Persistence;
+using Hogsmeade.Server.Persistence.Stores;
+using Microsoft.EntityFrameworkCore;
+using StackExchange.Redis;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddPersistence(builder.Configuration);
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+{
+    var options = ConfigurationOptions.Parse(builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379");
+    options.AbortOnConnectFail = false;
+    return ConnectionMultiplexer.Connect(options);
+});
+builder.Services.AddHogsmeadeForwardedHeaders(builder.Configuration);
+builder.Services.AddAuthModule(builder.Configuration, builder.Environment);
+builder.Services.AddHogsmeadeHttpRateLimiting(builder.Configuration, builder.Environment);
+builder.Services.AddAuthorization();
+builder.Services.AddWorldModule(builder.Configuration);
+builder.Services.AddRealtimeModule(builder.Configuration);
+builder.Services.AddEconomyModule(builder.Configuration);
+builder.Services.AddPaymentsModule(builder.Configuration);
+builder.Services.AddMiniGamesModule(builder.Configuration);
+builder.Services.AddHogsmeadeObservability(builder.Configuration);
+
+var app = builder.Build();
+
+var effectivePostgresConnectionString = app.Configuration.GetConnectionString("Postgres");
+if (!app.Environment.IsDevelopment()
+    && !EconomyStoreRegistration.IsInMemory(app.Configuration)
+    && !string.IsNullOrWhiteSpace(effectivePostgresConnectionString)
+    && effectivePostgresConnectionString.Contains("hogsmeade_dev_password", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException(
+        "Production requires a non-default POSTGRES_PASSWORD; the development password 'hogsmeade_dev_password' is forbidden.");
+}
+
+app.UseHogsmeadeForwardedHeaders();
+app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(10),
+    AllowedOrigins = { },
+});
+app.UseAuthentication();
+app.UseHogsmeadeHttpRateLimiting();
+app.UseAuthorization();
+
+app.MapGet("/", () => Results.Ok(new { name = "Hogsmeade Server", stage = "realtime" }));
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health/ready", async (HogsmeadeDbContext db, CancellationToken cancellationToken) =>
+{
+    var canConnect = await db.Database.CanConnectAsync(cancellationToken);
+    return canConnect ? Results.Ok(new { status = "ready" }) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+});
+
+app.MapAuthEndpoints();
+app.MapEconomyEndpoints();
+app.MapPaymentEndpoints();
+app.MapRealtimeEndpoints();
+app.MapHogsmeadeObservabilityEndpoints();
+
+app.Run();
+
+public partial class Program;

@@ -1,0 +1,87 @@
+name: hogsmeade
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hogsmeade}
+      POSTGRES_USER: ${POSTGRES_USER:-hogsmeade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hogsmeade_dev_password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hogsmeade} -d ${POSTGRES_DB:-hogsmeade}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  redis:
+    image: redis:7.2
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
+  server:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hogsmeade};Username=${POSTGRES_USER:-hogsmeade};Password=${POSTGRES_PASSWORD:-hogsmeade_dev_password}
+      ConnectionStrings__Redis: redis:6379
+      World__PublicEndpointUrl: ${PUBLIC_WS_URL:-ws://localhost:8080/ws}
+      DevAuth__Enabled: ${DEV_AUTH_ENABLED:-false}
+      MockPayments__Enabled: ${MOCK_PAYMENTS_ENABLED:-false}
+      ForwardedHeaders__ForwardLimit: ${FORWARDED_HEADERS_LIMIT:-2}
+      ForwardedHeaders__KnownNetworks__0: ${FORWARDED_KNOWN_NETWORK_0:-172.16.0.0/12}
+      ForwardedHeaders__KnownNetworks__1: ${FORWARDED_KNOWN_NETWORK_1:-192.168.0.0/16}
+      VkId__Enabled: ${VK_ID_ENABLED:-false}
+      VkId__ClientId: ${VK_ID_CLIENT_ID:-}
+      VkId__ServiceToken: ${VK_ID_SERVICE_TOKEN:-}
+      VkId__RedirectUri: ${VK_ID_REDIRECT_URI:-}
+      VkMiniApp__Enabled: ${VK_MINI_APP_ENABLED:-false}
+      VkMiniApp__AppId: ${VK_MINI_APP_APP_ID:-}
+      VkMiniApp__Secret: ${VK_MINI_APP_SECRET:-}
+      VkVotes__Enabled: ${VK_VOTES_ENABLED:-false}
+      VkVotes__AppId: ${VK_VOTES_APP_ID:-}
+      VkVotes__Secret: ${VK_VOTES_SECRET:-}
+      VkVotes__ItemPhotoUrl: ${VK_VOTES_ITEM_PHOTO_URL:-}
+
+  client:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: client/Dockerfile
+      network: host
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "${CLIENT_PORT:-5173}:80"
+
+volumes:
+  postgres-data:
+  redis-data:

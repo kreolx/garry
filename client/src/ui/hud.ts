@@ -1,0 +1,258 @@
+import { ErrorCode } from '../generated/game';
+import { worldStore } from '../game/worldStore';
+import { InteractionTarget } from '../scenes/WorldScene';
+import { AudioManager } from '../audio/audio';
+import { button, clear, el, formatNumber, setHidden } from './dom';
+
+export interface HudActions {
+  onOpenShop: () => void;
+  onOpenInventory: () => void;
+  onOpenGames: () => void;
+  onOpenMenu: () => void;
+  onOpenPayments: () => void;
+  paymentsLabel?: string | null;
+  paymentsTestId?: string;
+  onInteract: () => void;
+  onClearPreferredInstance: () => void;
+}
+
+export class Hud {
+  private readonly root: HTMLElement;
+  private readonly audio: AudioManager;
+  private readonly actions: HudActions;
+  private statusDot!: HTMLElement;
+  private statusText!: HTMLElement;
+  private latencyChip!: HTMLElement;
+  private instanceChip!: HTMLButtonElement;
+  private instanceNotice!: HTMLElement;
+  private galleonsText!: HTMLElement;
+  private ticketsText!: HTMLElement;
+  private promptBox!: HTMLElement;
+  private promptKey!: HTMLElement;
+  private promptLabel!: HTMLElement;
+  private effectsBox!: HTMLElement;
+  private toastStack!: HTMLElement;
+  private unsubscribers: Array<() => void> = [];
+  private promptButton?: HTMLButtonElement;
+  private lastEffectSignature = '';
+  private isTouchMode = false;
+
+  constructor(root: HTMLElement, audio: AudioManager, actions: HudActions) {
+    this.root = root;
+    this.audio = audio;
+    this.actions = actions;
+  }
+
+  mount(): void {
+    clear(this.root);
+    const hud = el('div', 'hud');
+
+    const topLeft = el('div', 'hud-top-left');
+    const chipRow = el('div', 'hud-chip-row');
+    const statusChip = el('div', 'chip');
+    statusChip.dataset.testid = 'hud-status';
+    this.statusDot = el('span', 'status-dot');
+    this.statusText = el('span', '', 'Подключение…');
+    statusChip.append(this.statusDot, this.statusText);
+
+    this.latencyChip = el('div', 'chip', '— ms');
+    this.instanceChip = button('Экземпляр: …', 'chip chip--button', () => this.showInstanceInfo());
+    this.instanceChip.title = 'Нажмите, чтобы скопировать ID экземпляра';
+    this.instanceChip.dataset.testid = 'hud-instance';
+
+    const clearInstanceBtn = button('Сменить / без друга', 'chip chip--button', () => this.actions.onClearPreferredInstance());
+    clearInstanceBtn.title = 'Войти без предпочитаемого экземпляра';
+    clearInstanceBtn.dataset.testid = 'hud-clear-instance';
+
+    chipRow.append(statusChip, this.latencyChip, this.instanceChip, clearInstanceBtn);
+    this.instanceNotice = el('div', 'hud-instance-notice');
+    this.instanceNotice.hidden = true;
+    topLeft.append(chipRow, this.instanceNotice);
+
+    const topRight = el('div', 'hud-top-right');
+    const wallet = el('div', 'wallet-pill');
+    const galleons = el('span', 'wallet-pill__item');
+    galleons.textContent = '🪙 ';
+    this.galleonsText = el('span', '', '—');
+    this.galleonsText.dataset.testid = 'hud-galleons';
+    galleons.append(this.galleonsText, el('span', 'hint', 'гал.'));
+    const tickets = el('span', 'wallet-pill__item');
+    tickets.textContent = '🎟 ';
+    this.ticketsText = el('span', '', '—');
+    this.ticketsText.dataset.testid = 'hud-tickets';
+    tickets.append(this.ticketsText, el('span', 'hint', 'бил.'));
+    wallet.append(galleons, tickets);
+
+    const nav = el('div', 'hud-nav');
+    const navDefs: Array<[string, string, () => void]> = [
+      ['🛒 Магазин', 'hud-shop', () => { this.audio.play('ui'); this.actions.onOpenShop(); }],
+      ['🎒 Инвентарь', 'hud-inventory', () => { this.audio.play('ui'); this.actions.onOpenInventory(); }],
+      ['🎲 Игры', 'hud-games', () => { this.audio.play('ui'); this.actions.onOpenGames(); }],
+    ];
+    if (this.actions.paymentsLabel) {
+      navDefs.push([
+        this.actions.paymentsLabel,
+        this.actions.paymentsTestId ?? 'hud-payments',
+        () => { this.audio.play('ui'); this.actions.onOpenPayments(); },
+      ]);
+    }
+    navDefs.push(['⚙️ Меню', 'hud-menu', () => { this.audio.play('ui'); this.actions.onOpenMenu(); }]);
+    for (const [label, testId, onClick] of navDefs) {
+      const btn = button(label, 'btn btn--sm', onClick);
+      btn.dataset.testid = testId;
+      nav.append(btn);
+    }
+    topRight.append(wallet, nav);
+
+    this.effectsBox = el('div', 'hud-effects');
+    this.promptBox = el('div', 'hud-prompt');
+    this.promptBox.dataset.testid = 'hud-prompt';
+    this.promptBox.hidden = true;
+    this.promptKey = el('span', 'hud-prompt__key', 'E');
+    this.promptLabel = el('span', '', '');
+    this.promptLabel.dataset.testid = 'hud-prompt-label';
+    this.promptButton = button('Действие', 'btn btn--sm btn--primary', () => this.actions.onInteract());
+    this.promptButton.dataset.testid = 'hud-prompt-action';
+    this.promptBox.append(this.promptKey, this.promptLabel, this.promptButton);
+
+    this.toastStack = el('div', 'toast-stack');
+
+    hud.append(topLeft, topRight, this.effectsBox, this.promptBox, this.toastStack);
+    this.root.append(hud);
+
+    this.unsubscribers.push(
+      worldStore.on('status', () => this.refreshStatus()),
+      worldStore.on('instance', () => this.refreshInstance()),
+      worldStore.on('wallet', () => this.refreshWallet()),
+      worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
+      worldStore.on('error', (err) => {
+        if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
+          this.toast('Недостаточно галлеонов для этой операции.', 'warning');
+        } else if (err.code === ErrorCode.INSTANCE_FULL || err.code === ErrorCode.INSTANCE_NOT_FOUND) {
+          this.refreshInstance();
+          this.toast(worldStore.instanceNotice, 'warning');
+        } else if (err.fatal) {
+          this.toast(err.message, 'error');
+        }
+      }),
+      worldStore.on('purchase', (result) => {
+        if (result.success) {
+          this.audio.play('purchase');
+          this.toast('Покупка выполнена!', 'success');
+        }
+      }),
+      worldStore.on('action', (result) => {
+        const isSnowballFeedback = result.message === 'Snowball thrown.'
+          || (result.errorCode === ErrorCode.RATE_LIMITED && result.message.toLowerCase().includes('snowball'));
+        if (isSnowballFeedback) return;
+        if (!result.success && result.message) {
+          this.toast(result.message, 'warning');
+        } else if (result.success && result.message) {
+          this.toast(result.message, 'success');
+        }
+      }),
+    );
+
+    this.refreshStatus();
+    this.refreshInstance();
+    this.refreshWallet();
+  }
+
+  setTouchMode(isTouch: boolean): void {
+    this.isTouchMode = isTouch;
+    if (this.promptButton) this.promptButton.hidden = !isTouch;
+    this.promptKey.hidden = isTouch;
+  }
+
+  setPrompt(target: InteractionTarget | null): void {
+    if (!target) {
+      this.promptBox.hidden = true;
+      return;
+    }
+    const informational = target.type === 'info';
+    this.promptBox.hidden = false;
+    this.promptLabel.textContent = target.label;
+    this.promptKey.hidden = this.isTouchMode || informational;
+    if (this.promptButton) this.promptButton.hidden = !this.isTouchMode || informational;
+    this.promptKey.textContent = target.type === 'seat' && worldStore.seatId ? 'E / Space' : 'E';
+  }
+
+  toast(message: string, tone: 'info' | 'success' | 'warning' | 'error' = 'info', durationMs = 4200): void {
+    if (!message) return;
+    const node = el('div', `toast toast--${tone}`, message);
+    node.dataset.testid = 'toast';
+    this.toastStack.append(node);
+    while (this.toastStack.childElementCount > 4) {
+      this.toastStack.firstElementChild?.remove();
+    }
+    setTimeout(() => {
+      node.style.opacity = '0';
+      setTimeout(() => node.remove(), 250);
+    }, durationMs);
+  }
+
+  update(): void {
+    const now = performance.now();
+    worldStore.pruneEffects(now);
+    const signature = worldStore.activeEffects.map((e) => `${e.key}:${Math.ceil((e.expiresAt - now) / 1000)}`).join('|');
+    if (signature !== this.lastEffectSignature) {
+      this.lastEffectSignature = signature;
+      clear(this.effectsBox);
+      for (const effect of worldStore.activeEffects) {
+        const remain = Math.max(0, Math.ceil((effect.expiresAt - now) / 1000));
+        this.effectsBox.append(el('div', 'effect-badge', `${effect.text} (${remain}с)`));
+      }
+    }
+    if (worldStore.status === 'connected' && worldStore.latencyMs > 0) {
+      this.latencyChip.textContent = `${worldStore.latencyMs} ms`;
+    }
+  }
+
+  private refreshStatus(): void {
+    const { status, statusMessage } = worldStore;
+    const ok = status === 'connected';
+    const warn = status === 'reconnecting' || status === 'connecting' || status === 'joining' || status === 'transferring';
+    this.statusDot.className = `status-dot ${ok ? 'status-dot--ok' : warn ? 'status-dot--warn' : 'status-dot--err'}`;
+    const label = ok
+      ? `В сети · ${worldStore.connectedPlayers || 1} игр.`
+      : statusMessage || 'Нет соединения';
+    this.statusText.textContent = label;
+  }
+
+  private refreshInstance(): void {
+    const inst = worldStore.instance;
+    this.instanceChip.textContent = inst ? `📍 ${inst.instanceId}` : '📍 Нет экземпляра';
+    if (worldStore.instanceNotice) {
+      this.instanceNotice.hidden = false;
+      this.instanceNotice.textContent = worldStore.instanceNotice;
+    } else if (worldStore.preferredInstanceId && inst && inst.instanceId !== worldStore.preferredInstanceId) {
+      this.instanceNotice.hidden = false;
+      this.instanceNotice.textContent = `Запрошенный экземпляр «${worldStore.preferredInstanceId}» недоступен или отличается от назначенного «${inst.instanceId}».`;
+    } else {
+      this.instanceNotice.hidden = true;
+    }
+  }
+
+  private refreshWallet(): void {
+    this.galleonsText.textContent = worldStore.wallet ? formatNumber(worldStore.wallet.galleons) : '—';
+    this.ticketsText.textContent = worldStore.wallet ? formatNumber(worldStore.wallet.tickets) : '—';
+  }
+
+  private async showInstanceInfo(): Promise<void> {
+    const inst = worldStore.instance;
+    if (!inst) return;
+    try {
+      await navigator.clipboard.writeText(inst.instanceId);
+      this.toast(`ID экземпляра «${inst.instanceId}» скопирован. Передайте его другу для совместной игры!`, 'success');
+    } catch {
+      this.toast(`ID вашего экземпляра: ${inst.instanceId} (район ${inst.districtId}).`, 'info', 7000);
+    }
+  }
+
+  destroy(): void {
+    for (const u of this.unsubscribers) u();
+    this.unsubscribers = [];
+    setHidden(this.root, true);
+    clear(this.root);
+  }
+}

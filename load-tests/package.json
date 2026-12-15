@@ -1,0 +1,32 @@
+{
+  "name": "@hogsmeade/load-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless binary-WebSocket protocol load generator for Winter Hogsmeade",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "proto": "node scripts/generate-proto.mjs",
+    "build": "npm run proto && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/*.test.js",
+    "start": "node dist/cli.js",
+    "self-test": "node dist/cli.js --mode self-test",
+    "short": "node dist/cli.js --mode short",
+    "stress": "node dist/cli.js --mode stress",
+    "soak": "node dist/cli.js --mode soak",
+    "capacity": "node dist/cli.js --mode capacity",
+    "server": "node scripts/run-server.mjs"
+  },
+  "dependencies": {
+    "@protobuf-ts/runtime": "2.11.1"
+  },
+  "devDependencies": {
+    "@protobuf-ts/plugin": "2.11.1",
+    "@types/node": "^22.15.0",
+    "protoc": "36.2.0",
+    "typescript": "~5.9.3"
+  }
+}

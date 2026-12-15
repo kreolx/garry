@@ -1,0 +1,1797 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using Google.Protobuf;
+using Hogsmeade.Contracts;
+using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.MiniGames;
+using Hogsmeade.Server.Modules.World;
+using Microsoft.Extensions.Options;
+
+namespace Hogsmeade.Server.Modules.Realtime;
+
+public sealed class RealtimeCommandProcessor(
+    IWorldDirector worldDirector,
+    IEconomyService economy,
+    IMiniGameManager miniGameManager,
+    IOptions<MiniGamesOptions> miniGameOptions,
+    WorldChunkCache chunkCache,
+    SimulationBackgroundService simulation,
+    RealtimeConnectionManager connections,
+    RealtimeRateLimiters rateLimiters,
+    SimulationClock clock,
+    RealtimeMetrics metrics,
+    TimeProvider timeProvider,
+    IOptions<RealtimeOptions> options,
+    IOptions<WorldOptions> worldOptions,
+    ILogger<RealtimeCommandProcessor> logger)
+{
+    private readonly RealtimeOptions _options = options.Value;
+    private readonly MiniGamesOptions _miniGames = miniGameOptions.Value;
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _miniGameEntryLocks = new();
+
+    private static readonly HashSet<MessageType> AllowedClientMessageTypes =
+    [
+        MessageType.ClientHello,
+        MessageType.JoinWorld,
+        MessageType.InputCommand,
+        MessageType.SnapshotAck,
+        MessageType.EnterDoor,
+        MessageType.ExitInterior,
+        MessageType.InteractionRequest,
+        MessageType.ThrowSnowball,
+        MessageType.ClearSnow,
+        MessageType.ChunkRequest,
+        MessageType.TransferComplete,
+        MessageType.MiniGameJoin,
+        MessageType.MiniGameCommand,
+        MessageType.PurchaseRequest,
+        MessageType.Ping,
+        MessageType.Pong,
+        MessageType.ResyncRequest,
+    ];
+
+    public async Task<bool> PreprocessAsync(RealtimeSession session, Envelope envelope, CancellationToken ct)
+    {
+        if (envelope.ProtocolVersion != ProtocolConstants.CurrentProtocolVersion)
+        {
+            SendFatalError(session, ErrorCode.ProtocolVersionMismatch, "Unsupported protocol version.", envelope.RequestId);
+            return false;
+        }
+
+        if (envelope.RequestId.Length > 128)
+        {
+            SendFatalError(session, ErrorCode.InvalidPayload, "request_id exceeds 128 characters.", string.Empty);
+            return false;
+        }
+
+        if (!rateLimiters.TryAcquireConnectionMessage(session.ConnectionId)
+            || !rateLimiters.TryAcquireIpMessage(session.RemoteIp)
+            || (session.HandshakeCompleted && !rateLimiters.TryAcquireAccountMessage(session.PlayerId)))
+        {
+            metrics.Errors.Add(1, new KeyValuePair<string, object?>("code", ErrorCode.RateLimited.ToString()));
+            SendFatalError(session, ErrorCode.RateLimited, "Message rate limit exceeded.", envelope.RequestId);
+            return false;
+        }
+
+        metrics.MessagesReceived.Add(1, new KeyValuePair<string, object?>("type", envelope.Type.ToString()));
+
+        if (!session.HandshakeCompleted)
+        {
+            if (envelope.Type != MessageType.ClientHello)
+            {
+                SendFatalError(session, ErrorCode.Unauthenticated, "ClientHello must be the first message.", envelope.RequestId);
+                return false;
+            }
+
+            if (!TryParse(session, envelope, ClientHello.Parser, out var hello))
+            {
+                return false;
+            }
+
+            HandleClientHello(session, hello, envelope.RequestId);
+            return false;
+        }
+
+        if (envelope.Type is MessageType.Ping or MessageType.Pong)
+        {
+            HandleHeartbeat(session, envelope);
+            return false;
+        }
+
+        if (!AllowedClientMessageTypes.Contains(envelope.Type))
+        {
+            SendError(session, ErrorCode.InvalidPayload, $"Message type '{envelope.Type}' is not accepted from clients.", envelope.RequestId);
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool TryHandleFastCommand(RealtimeSession session, Envelope envelope)
+    {
+        switch (envelope.Type)
+        {
+            case MessageType.SnapshotAck:
+                if (TryParse(session, envelope, SnapshotAck.Parser, out var ack)
+                    && simulation.GetPlayer(session.PlayerId) is { } ackPlayer)
+                {
+                    using (LockOrderGuard.EnterSnapshot(ackPlayer.SnapshotGate))
+                    {
+                        ackPlayer.LastAckedSnapshotTick = Math.Max(ackPlayer.LastAckedSnapshotTick, ack.ServerTick);
+                    }
+                }
+
+                return true;
+            case MessageType.InputCommand:
+                if (Volatile.Read(ref session.JoinWorldCompleted) == 0)
+                {
+                    return false;
+                }
+
+                if (TryParse(session, envelope, InputCommand.Parser, out var input))
+                {
+                    var player = simulation.GetPlayer(session.PlayerId);
+                    if (player is not null)
+                    {
+                        HandleInputCommand(session, player, input, envelope.RequestId);
+                    }
+                    else
+                    {
+                        SendError(session, ErrorCode.Conflict, "JoinWorld is required before sending game commands.", envelope.RequestId);
+                    }
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public async Task ProcessSlowCommandAsync(RealtimeSession session, Envelope envelope, CancellationToken ct)
+    {
+        var player = simulation.GetPlayer(session.PlayerId);
+        if (player is null)
+        {
+            if (envelope.Type != MessageType.JoinWorld)
+            {
+                SendError(session, ErrorCode.Conflict, "JoinWorld is required before sending game commands.", envelope.RequestId);
+                return;
+            }
+
+            if (TryParse(session, envelope, JoinWorld.Parser, out var initialJoin))
+            {
+                await HandleJoinWorldAsync(session, initialJoin, envelope.RequestId, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        bool joined;
+        bool inTransit;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            joined = player.JoinedWorld;
+            inTransit = player.IsInTransit;
+        }
+
+        if (!joined)
+        {
+            if (envelope.Type != MessageType.JoinWorld)
+            {
+                SendError(session, ErrorCode.Conflict, "JoinWorld is required before sending game commands.", envelope.RequestId);
+                return;
+            }
+
+            if (TryParse(session, envelope, JoinWorld.Parser, out var join))
+            {
+                await HandleJoinWorldAsync(session, join, envelope.RequestId, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (inTransit && envelope.Type is not (MessageType.TransferComplete or MessageType.ResyncRequest))
+        {
+            SendError(session, ErrorCode.Conflict, "District handoff is in progress.", envelope.RequestId);
+            return;
+        }
+
+        switch (envelope.Type)
+        {
+            case MessageType.JoinWorld:
+                if (TryParse(session, envelope, JoinWorld.Parser, out var rejoin))
+                {
+                    await HandleJoinWorldAsync(session, rejoin, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.InputCommand:
+                if (TryParse(session, envelope, InputCommand.Parser, out var queuedInput))
+                {
+                    HandleInputCommand(session, player, queuedInput, envelope.RequestId);
+                }
+
+                break;
+            case MessageType.EnterDoor:
+                if (TryParse(session, envelope, EnterDoor.Parser, out var enterDoor))
+                {
+                    await HandleEnterDoorAsync(session, player, enterDoor, envelope.RequestId).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.ExitInterior:
+                if (TryParse(session, envelope, ExitInterior.Parser, out _))
+                {
+                    await HandleExitInteriorAsync(session, player, envelope.RequestId).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.InteractionRequest:
+                if (TryParse(session, envelope, InteractionRequest.Parser, out var interaction))
+                {
+                    await HandleInteractionAsync(session, player, interaction, envelope.RequestId, envelope.Sequence, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.ThrowSnowball:
+                if (TryParse(session, envelope, ThrowSnowball.Parser, out var throwSnowball))
+                {
+                    HandleThrowSnowball(session, player, throwSnowball, envelope.RequestId);
+                }
+
+                break;
+            case MessageType.ClearSnow:
+                if (TryParse(session, envelope, ClearSnow.Parser, out var clearSnow))
+                {
+                    HandleClearSnow(session, player, clearSnow, envelope.RequestId);
+                }
+
+                break;
+            case MessageType.ChunkRequest:
+                if (TryParse(session, envelope, ChunkRequest.Parser, out var chunkRequest))
+                {
+                    await HandleChunkRequestAsync(session, player, chunkRequest, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.TransferComplete:
+                if (TryParse(session, envelope, TransferComplete.Parser, out var transferComplete))
+                {
+                    await simulation.CompleteHandoffAsync(player, transferComplete, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.ResyncRequest:
+                if (TryParse(session, envelope, ResyncRequest.Parser, out _))
+                {
+                    using (LockOrderGuard.EnterSnapshot(player.SnapshotGate))
+                    {
+                        player.ForceFullSnapshot = true;
+                    }
+
+                    simulation.BroadcastFullSnapshotNow(player);
+                }
+
+                break;
+            case MessageType.PurchaseRequest:
+                if (TryParse(session, envelope, PurchaseRequest.Parser, out var purchase))
+                {
+                    await HandlePurchaseAsync(session, player, purchase, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.MiniGameJoin:
+                if (TryParse(session, envelope, MiniGameJoin.Parser, out var miniJoin))
+                {
+                    await HandleMiniGameJoinAsync(session, player, miniJoin, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.MiniGameCommand:
+                if (TryParse(session, envelope, MiniGameCommand.Parser, out var miniCommand))
+                {
+                    await HandleMiniGameCommandAsync(session, player, miniCommand, envelope.RequestId).ConfigureAwait(false);
+                }
+
+                break;
+            default:
+                SendError(session, ErrorCode.InvalidPayload, $"Unsupported command type '{envelope.Type}'.", envelope.RequestId);
+                break;
+        }
+    }
+
+    public void HandleDisconnect(RealtimeSession session)
+    {
+        connections.Detach(session);
+        rateLimiters.RemoveConnection(session.ConnectionId);
+        if (session.Replaced)
+        {
+            return;
+        }
+
+        if (simulation.GetPlayer(session.PlayerId) is { } player)
+        {
+            var shouldDisconnect = false;
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                if (ReferenceEquals(player.ActiveSession, session))
+                {
+                    player.ActiveSession = null;
+                    player.DisconnectedAtMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+                    player.PendingInput = null;
+                    player.Velocity = Vector2.Zero;
+                    player.Moving = false;
+                    player.ActiveClearSnow = null;
+                    shouldDisconnect = true;
+                }
+            }
+
+            if (shouldDisconnect)
+            {
+                var miniSnapshot = miniGameManager.Disconnect(session.PlayerId);
+                if (miniSnapshot is not null
+                    && miniGameManager.GetMatchResult(miniSnapshot.MatchId) is { Reason: "cancelled" })
+                {
+                    using (LockOrderGuard.EnterPlayer(player.Gate))
+                    {
+                        if (string.Equals(player.ActiveMiniGameMatchId, miniSnapshot.MatchId, StringComparison.Ordinal))
+                        {
+                            player.ActiveMiniGameMatchId = null;
+                            player.LastFinalizedMiniGameMatchId = null;
+                        }
+                    }
+                }
+
+                simulation.EnqueueIo(ct => simulation.SaveCheckpointAsync(player, ct));
+                logger.LogInformation(
+                    "Player {PlayerId} disconnected from instance {InstanceId}; reconnect grace started",
+                    session.PlayerId,
+                    player.InstanceId);
+            }
+        }
+    }
+
+    private void HandleClientHello(RealtimeSession session, ClientHello hello, string requestId)
+    {
+        if (hello.ProtocolVersion != ProtocolConstants.CurrentProtocolVersion)
+        {
+            SendFatalError(session, ErrorCode.ProtocolVersionMismatch, "ClientHello protocol_version mismatch.", requestId);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(hello.SessionToken))
+        {
+            SendFatalError(session, ErrorCode.InvalidPayload, "session_token is not accepted; HttpOnly cookie authentication is required.", requestId);
+            return;
+        }
+
+        if (hello.ClientBuild.Length > 64 || hello.DeviceLabel.Length > 64)
+        {
+            SendFatalError(session, ErrorCode.InvalidPayload, "client_build or device_label exceeds 64 characters.", requestId);
+            return;
+        }
+
+        session.HandshakeCompleted = true;
+        var existing = worldDirector.GetPlayer(session.PlayerId);
+        session.NegotiatedFencingSessionId = existing?.FencingSessionId ?? 0UL;
+        session.Enqueue(MessageType.Welcome, new Welcome
+        {
+            ProtocolVersion = ProtocolConstants.CurrentProtocolVersion,
+            PlayerId = session.PlayerId,
+            DisplayName = session.DisplayName,
+            FencingSessionId = session.NegotiatedFencingSessionId,
+            TickRateHz = ProtocolConstants.SimulationTickRateHz,
+            SnapshotRateHz = ProtocolConstants.SnapshotRateHz,
+            ServerTimeUnixMs = (ulong)timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+            MaxEnvelopeBytes = (uint)_options.MaxEnvelopeBytes,
+        }, requestId);
+
+        logger.LogInformation(
+            "ClientHello accepted for player {PlayerId} connection {ConnectionId} build {ClientBuild}",
+            session.PlayerId,
+            session.ConnectionId,
+            hello.ClientBuild);
+    }
+
+    private void HandleHeartbeat(RealtimeSession session, Envelope envelope)
+    {
+        if (envelope.Type == MessageType.Ping)
+        {
+            if (!TryParse(session, envelope, Ping.Parser, out var ping))
+            {
+                return;
+            }
+
+            session.Enqueue(MessageType.Pong, new Pong
+            {
+                Nonce = ping.Nonce,
+                ServerTimeUnixMs = (ulong)timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                ServerTick = clock.CurrentTick,
+            }, envelope.RequestId);
+        }
+        else
+        {
+            TryParse(session, envelope, Pong.Parser, out _);
+        }
+    }
+
+    private async Task HandleJoinWorldAsync(RealtimeSession session, JoinWorld join, string requestId, CancellationToken ct)
+    {
+        DistrictKey requestedDistrict;
+        try
+        {
+            requestedDistrict = DistrictKey.Parse(join.DistrictId);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            SendError(session, ErrorCode.InvalidPayload, "Invalid district_id.", requestId);
+            return;
+        }
+
+        if (join.PreferredInstanceId.Length > 128)
+        {
+            SendError(session, ErrorCode.InvalidPayload, "preferred_instance_id is too long.", requestId);
+            return;
+        }
+
+        if (simulation.GetPlayer(session.PlayerId) is { } existingPlayer)
+        {
+            bool isLive;
+            using (LockOrderGuard.EnterPlayer(existingPlayer.Gate))
+            {
+                isLive = existingPlayer.JoinedWorld;
+            }
+
+            if (isLive)
+            {
+                await ReattachPlayerAsync(session, existingPlayer, requestId, ct).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        var worldState = worldDirector.GetPlayer(session.PlayerId);
+        if (worldState is { InstanceId.Length: > 0 })
+        {
+            var adopted = simulation.GetOrCreatePlayerFromWorld(session, worldState);
+            await ReattachPlayerAsync(session, adopted, requestId, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var spawn = ChunkGenerator.GetDistrictSpawnPoint(requestedDistrict);
+        var checkpoint = await chunkCache.LoadCheckpointAsync(session.AccountId, ct).ConfigureAwait(false);
+        if (checkpoint is not null
+            && string.Equals(checkpoint.DistrictId, requestedDistrict.ToId(), StringComparison.Ordinal)
+            && double.IsFinite(checkpoint.PosX)
+            && double.IsFinite(checkpoint.PosY)
+            && checkpoint.PosX is >= -1_000_000 and <= 1_000_000
+            && checkpoint.PosY is >= -1_000_000 and <= 1_000_000)
+        {
+            var candidate = new Vector2((float)checkpoint.PosX, (float)checkpoint.PosY);
+            if (string.IsNullOrEmpty(checkpoint.InteriorId)
+                && chunkCache.IsCircleFreeOutdoor(candidate, _options.PlayerRadiusPx))
+            {
+                spawn = candidate;
+            }
+        }
+
+        var result = await worldDirector.JoinWorldAsync(
+            session.PlayerId,
+            requestedDistrict.ToId(),
+            string.IsNullOrWhiteSpace(join.PreferredInstanceId) ? null : join.PreferredInstanceId,
+            spawn,
+            ct).ConfigureAwait(false);
+
+        if (!result.Success)
+        {
+            if (result.Error.Code == ErrorCode.Conflict && worldDirector.GetPlayer(session.PlayerId) is { InstanceId.Length: > 0 } raced)
+            {
+                var adopted = simulation.GetOrCreatePlayerFromWorld(session, raced);
+                await ReattachPlayerAsync(session, adopted, requestId, ct).ConfigureAwait(false);
+                return;
+            }
+
+            SendError(session, result.Error.Code, result.Error.Message, requestId);
+            return;
+        }
+
+        var assignment = result.Value!;
+        var player = new PlayerRuntimeState
+        {
+            PlayerId = session.PlayerId,
+            AccountId = session.AccountId,
+            DisplayName = session.DisplayName,
+            District = assignment.District,
+            InstanceId = assignment.InstanceId,
+            Position = assignment.SpawnPoint,
+            FencingSessionId = assignment.FencingSessionId,
+            LastSafeDistrict = assignment.District,
+            LastSafeInstanceId = assignment.InstanceId,
+            LastSafePosition = assignment.SpawnPoint,
+            LastSafeInteriorId = string.Empty,
+            JoinedWorld = true,
+            ActiveSession = session,
+            ForceFullSnapshot = true,
+            SeenSnowChunks = new SnowVersionTracker(_options.PlayerSnowChunkTrackingCapacity),
+        };
+        session.NegotiatedFencingSessionId = assignment.FencingSessionId;
+        simulation.RegisterPlayer(player);
+        metrics.PlayersJoined.Add(1);
+
+        await SendJoinPayloadAsync(session, player, assignment.ToInstanceAssigned(), requestId, ct).ConfigureAwait(false);
+        logger.LogInformation(
+            "Player {PlayerId} joined district {DistrictId} instance {InstanceId} fencing {FencingSessionId}",
+            session.PlayerId,
+            assignment.District.ToId(),
+            assignment.InstanceId,
+            assignment.FencingSessionId);
+    }
+
+    private async Task ReattachPlayerAsync(RealtimeSession session, PlayerRuntimeState player, string requestId, CancellationToken ct)
+    {
+        PendingHandoffState? pending;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            pending = player.PendingHandoff;
+        }
+
+        if (pending is not null)
+        {
+            await simulation.AbortHandoffAndRestoreAsync(player.PlayerId, pending.TransferId, "Handoff aborted on reconnect.", ct).ConfigureAwait(false);
+        }
+
+        var worldPlayer = worldDirector.GetPlayer(session.PlayerId);
+        if (worldPlayer is null || string.IsNullOrEmpty(worldPlayer.InstanceId))
+        {
+            SendError(session, ErrorCode.NotFound, "Player world state is no longer active.", requestId);
+            return;
+        }
+
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.ActiveSession = session;
+            player.DisconnectedAtMs = null;
+            player.DisplayName = session.DisplayName;
+            player.FencingSessionId = worldPlayer.FencingSessionId;
+            player.District = worldPlayer.District;
+            player.InstanceId = worldPlayer.InstanceId;
+            player.InteriorId = worldPlayer.InteriorId ?? string.Empty;
+            player.Position = worldPlayer.Position;
+            player.NeedsWorldSync = true;
+            session.NegotiatedFencingSessionId = worldPlayer.FencingSessionId;
+        }
+
+        simulation.MarkPlayerSpaceChanged(player);
+        using (LockOrderGuard.EnterSnapshot(player.SnapshotGate))
+        {
+            player.ForceFullSnapshot = true;
+            player.KnownPlayers.Clear();
+            player.LastSentPlayers.Clear();
+            player.KnownSnowballs.Clear();
+            player.SeenSnowChunks.Clear();
+        }
+
+        var instance = worldDirector.GetInstance(worldPlayer.InstanceId);
+        var origin = WorldMath.DistrictOriginChunk(worldPlayer.District);
+        var assigned = new InstanceAssigned
+        {
+            DistrictId = worldPlayer.District.ToId(),
+            InstanceId = worldPlayer.InstanceId,
+            DistrictOriginChunkX = origin.ChunkX,
+            DistrictOriginChunkY = origin.ChunkY,
+            EndpointUrl = instance?.EndpointUrl ?? worldOptions.Value.PublicEndpointUrl,
+            FencingSessionId = worldPlayer.FencingSessionId,
+            WorldSeed = worldDirector.WorldSeed,
+            GeneratorVersion = worldDirector.GeneratorVersion,
+        };
+
+        await SendJoinPayloadAsync(session, player, assigned, requestId, ct).ConfigureAwait(false);
+        logger.LogInformation(
+            "Player {PlayerId} reattached to instance {InstanceId} fencing {FencingSessionId}",
+            session.PlayerId,
+            worldPlayer.InstanceId,
+            worldPlayer.FencingSessionId);
+    }
+
+    private async Task SendJoinPayloadAsync(RealtimeSession session, PlayerRuntimeState player, InstanceAssigned assigned, string requestId, CancellationToken ct)
+    {
+        session.Enqueue(MessageType.InstanceAssigned, assigned, requestId);
+        Volatile.Write(ref session.JoinWorldCompleted, 1);
+        simulation.BroadcastFullSnapshotNow(player);
+        var wallet = await economy.EnsureWalletAsync(session.AccountId, session.DisplayName, ct).ConfigureAwait(false);
+        session.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
+        var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
+        session.Enqueue(MessageType.ShopCatalog, catalog.ToProto());
+
+        var miniState = miniGameManager.Reconnect(session.PlayerId);
+        if (miniState is not null)
+        {
+            var alreadyDeliveredEnd = false;
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                player.ActiveMiniGameMatchId = miniState.MatchId;
+                player.LastMiniGameStateSeq = miniState.StateSeq;
+                alreadyDeliveredEnd = player.DeliveredMiniGameEnds.Contains(miniState.MatchId);
+            }
+
+            session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(miniState, clock.CurrentTick));
+            var result = miniGameManager.GetMatchResult(miniState.MatchId);
+            if (result is not null
+                && !alreadyDeliveredEnd
+                && simulation.IsMiniGameSettled(result.MatchId)
+                && miniState.StateJson.Contains("\"phase\":\"finished\"", StringComparison.Ordinal))
+            {
+                var settledWallet = await economy.GetWalletAsync(session.AccountId, ct).ConfigureAwait(false);
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    if (!player.DeliveredMiniGameEnds.Add(result.MatchId))
+                    {
+                        return;
+                    }
+                }
+
+                session.Enqueue(MessageType.MiniGameEnd, new MiniGameEnd
+                {
+                    MatchId = result.MatchId,
+                    GameKind = result.GameKind,
+                    Reason = result.Reason,
+                    ResultJson = result.ResultJson,
+                    Wallet = settledWallet.ToProto(clock.CurrentTick),
+                });
+            }
+        }
+    }
+
+    private void HandleInputCommand(RealtimeSession session, PlayerRuntimeState player, InputCommand input, string requestId)
+    {
+        if (!float.IsFinite(input.MoveX) || !float.IsFinite(input.MoveY) || !Enum.IsDefined(input.Facing))
+        {
+            SendError(session, ErrorCode.InvalidPayload, "InputCommand contains non-finite movement or invalid facing.", requestId);
+            return;
+        }
+
+        if (!rateLimiters.TryAcquireInput(session.PlayerId))
+        {
+            SendError(session, ErrorCode.RateLimited, "InputCommand rate limit exceeded (30 Hz).", requestId);
+            return;
+        }
+
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (player.IsInTransit)
+            {
+                SendError(session, ErrorCode.Conflict, "District handoff is in progress.", requestId);
+                return;
+            }
+
+            if (input.InputSeq <= player.LastReceivedInputSeq)
+            {
+                return;
+            }
+
+            player.LastReceivedInputSeq = input.InputSeq;
+            player.PendingInput = input.Clone();
+            player.LastInputAtMs = nowMs;
+        }
+    }
+
+    private async Task HandleEnterDoorAsync(RealtimeSession session, PlayerRuntimeState player, EnterDoor request, string requestId)
+    {
+        if (request.DoorId.Length is 0 or > 128)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid door_id is required.");
+            return;
+        }
+
+        DistrictKey district;
+        Vector2 position;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (!string.IsNullOrEmpty(player.InteriorId))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Exit the current interior first.");
+                return;
+            }
+
+            district = player.District;
+            position = player.Position;
+        }
+
+        var door = chunkCache.FindOutdoorDoor(district, request.DoorId);
+        if (door is null || string.IsNullOrEmpty(door.TargetInteriorId))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Door not found in the current district.");
+            return;
+        }
+
+        var interior = chunkCache.FindInterior(district, door.TargetInteriorId);
+        if (interior is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Target interior not found.");
+            return;
+        }
+
+        var doorPos = new Vector2(door.Position.X, door.Position.Y);
+        var (ax, ay) = WorldMath.TileCenterToWorld(door.ApproachTile.X, door.ApproachTile.Y);
+        var approachPos = new Vector2(ax, ay);
+        if (Vector2.Distance(position, doorPos) > _options.DoorRangePx
+            && Vector2.Distance(position, approachPos) > _options.DoorRangePx)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to the door.");
+            return;
+        }
+
+        simulation.ReleaseSeat(player);
+        var entered = false;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (player.JoinedWorld && string.IsNullOrEmpty(player.InteriorId) && player.PendingHandoff is null)
+            {
+                player.InteriorId = interior.InteriorId;
+                player.Position = new Vector2(interior.SpawnPoint.X, interior.SpawnPoint.Y);
+                player.Velocity = Vector2.Zero;
+                player.Moving = false;
+                player.ActiveClearSnow = null;
+                player.LastSafeDistrict = player.District;
+                player.LastSafeInstanceId = player.InstanceId;
+                player.LastSafePosition = player.Position;
+                player.LastSafeInteriorId = interior.InteriorId;
+                player.CheckpointDirty = true;
+                player.NeedsWorldSync = true;
+                entered = true;
+            }
+        }
+
+        if (!entered)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player state changed before entering the door.");
+            return;
+        }
+
+        simulation.MarkPlayerSpaceChanged(player);
+        simulation.SyncWorldState(player, updateSafeState: true);
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Entered interior.");
+        simulation.BroadcastFullSnapshotNow(player);
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private async Task HandleExitInteriorAsync(RealtimeSession session, PlayerRuntimeState player, string requestId)
+    {
+        DistrictKey district;
+        string interiorId;
+        Vector2 position;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (string.IsNullOrEmpty(player.InteriorId))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player is already outdoors.");
+                return;
+            }
+
+            district = player.District;
+            interiorId = player.InteriorId;
+            position = player.Position;
+        }
+
+        var interior = chunkCache.FindInterior(district, interiorId);
+        if (interior is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Interior not found in current district.");
+            return;
+        }
+
+        var nearExit = interior.Exits.Any(exit =>
+            Vector2.Distance(position, new Vector2(exit.Position.X, exit.Position.Y)) <= _options.DoorRangePx);
+        if (!nearExit)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to the exit door.");
+            return;
+        }
+
+        var returnPoint = new Vector2(interior.ReturnPoint.X, interior.ReturnPoint.Y);
+        if (!chunkCache.IsCircleFreeOutdoor(returnPoint, _options.PlayerRadiusPx))
+        {
+            var colliders = new List<CollisionRect>();
+            chunkCache.CollectOutdoorColliders(returnPoint, returnPoint, _options.PlayerRadiusPx, colliders);
+            returnPoint = WorldCollision.DepenetrateCircle(returnPoint, _options.PlayerRadiusPx, colliders);
+        }
+
+        simulation.ReleaseSeat(player);
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (!string.Equals(player.InteriorId, interiorId, StringComparison.Ordinal))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player is no longer in this interior.");
+                return;
+            }
+
+            player.InteriorId = string.Empty;
+            player.Position = returnPoint;
+            player.Velocity = Vector2.Zero;
+            player.Moving = false;
+            player.ActiveClearSnow = null;
+            player.LastSafeDistrict = player.District;
+            player.LastSafeInstanceId = player.InstanceId;
+            player.LastSafePosition = returnPoint;
+            player.LastSafeInteriorId = string.Empty;
+            player.CheckpointDirty = true;
+            player.NeedsWorldSync = true;
+        }
+
+        simulation.MarkPlayerSpaceChanged(player);
+        simulation.SyncWorldState(player, updateSafeState: true);
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Returned outdoors.");
+        simulation.BroadcastFullSnapshotNow(player);
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private async Task HandleInteractionAsync(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId, ulong sequence, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(request.Kind) || request.Kind == InteractionKind.Unspecified || request.TargetId.Length is 0 or > 128)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid target_id and interaction kind are required.");
+            return;
+        }
+
+        switch (request.Kind)
+        {
+            case InteractionKind.Talk:
+                HandleTalk(session, player, request.TargetId, requestId);
+                break;
+            case InteractionKind.Sit:
+                HandleSit(session, player, request.TargetId, requestId);
+                break;
+            case InteractionKind.StandUp:
+                simulation.ReleaseSeat(player);
+                simulation.SyncWorldState(player, updateSafeState: true);
+                SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Stood up.");
+                break;
+            case InteractionKind.BuyDrink:
+                await HandleBuyDrinkAsync(session, player, request, requestId, sequence, ct).ConfigureAwait(false);
+                break;
+            case InteractionKind.UseObject:
+                HandleUseObject(session, player, request, requestId);
+                break;
+            default:
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Unsupported interaction kind.");
+                break;
+        }
+    }
+
+    private void HandleTalk(RealtimeSession session, PlayerRuntimeState player, string targetId, string requestId)
+    {
+        Vector2 position;
+        string interiorId;
+        DistrictKey district;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            position = player.Position;
+            interiorId = player.InteriorId;
+            district = player.District;
+        }
+
+        NpcDescriptor? npc;
+        IReadOnlyList<CollisionRect> colliders;
+        if (string.IsNullOrEmpty(interiorId))
+        {
+            npc = chunkCache.FindOutdoorNpc(position, targetId);
+            var (cx, cy) = WorldMath.ChunkFromWorld(position.X, position.Y);
+            colliders = chunkCache.GetChunkColliders(cx, cy);
+        }
+        else
+        {
+            var interior = chunkCache.FindInterior(district, interiorId);
+            npc = interior?.Npcs.FirstOrDefault(n => n.NpcId == targetId);
+            colliders = interior?.Collisions.ToArray() ?? Array.Empty<CollisionRect>();
+        }
+
+        if (npc is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "NPC not found nearby.");
+            return;
+        }
+
+        var npcPos = new Vector2(npc.Position.X, npc.Position.Y);
+        if (Vector2.Distance(position, npcPos) > _options.InteractionRangePx
+            || WorldCollision.IsSegmentBlocked(position, npcPos, 4f, colliders))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to talk to this NPC.");
+            return;
+        }
+
+        var line = npc.Role switch
+        {
+            "barkeeper" => $"Welcome to {npc.DisplayName}'s bar! Try a warm butterbeer.",
+            "shopkeeper" => $"Greetings! {npc.DisplayName} has fine winter goods for sale.",
+            "patron" => "Cold night, warm fire. Mind the snowdrifts outside!",
+            _ => $"Good evening! {npc.DisplayName} wishes you a pleasant stay in Hogsmeade.",
+        };
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, line);
+    }
+
+    private void HandleSit(RealtimeSession session, PlayerRuntimeState player, string seatId, string requestId)
+    {
+        string interiorId;
+        DistrictKey district;
+        Vector2 position;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (string.IsNullOrEmpty(player.InteriorId))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Seats are inside buildings.");
+                return;
+            }
+
+            interiorId = player.InteriorId;
+            district = player.District;
+            position = player.Position;
+        }
+
+        var interior = chunkCache.FindInterior(district, interiorId);
+        var seat = interior?.Seats.FirstOrDefault(s => s.SeatId == seatId);
+        if (seat is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Seat not found in this interior.");
+            return;
+        }
+
+        var seatPos = new Vector2(seat.Position.X, seat.Position.Y);
+        if (Vector2.Distance(position, seatPos) > _options.InteractionRangePx)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to sit down.");
+            return;
+        }
+
+        if (!simulation.TryOccupySeat(player, seatId, out var errorCode, out var errorMessage))
+        {
+            SendActionResult(session, player, requestId, 0, false, errorCode, errorMessage);
+            return;
+        }
+
+        var seated = false;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (player.JoinedWorld && string.Equals(player.InteriorId, interiorId, StringComparison.Ordinal) && player.PendingHandoff is null)
+            {
+                player.SeatId = seatId;
+                player.Position = seatPos;
+                player.Direction = Enum.IsDefined(seat.Facing) && seat.Facing != Direction.Unspecified ? seat.Facing : player.Direction;
+                player.Velocity = Vector2.Zero;
+                player.Moving = false;
+                player.ActiveClearSnow = null;
+                player.NeedsWorldSync = true;
+                seated = true;
+            }
+        }
+
+        if (!seated)
+        {
+            simulation.ReleaseSeat(player);
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player state changed before sitting.");
+            return;
+        }
+
+        simulation.SyncWorldState(player, updateSafeState: true);
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Seated.");
+    }
+
+    private async Task HandleBuyDrinkAsync(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId, ulong sequence, CancellationToken ct)
+    {
+        if (!IsNearNpcWithRole(player, request.TargetId, "barkeeper", "shopkeeper"))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to a barkeeper or shopkeeper.");
+            return;
+        }
+
+        var itemId = string.IsNullOrWhiteSpace(request.OptionId) ? ServerShopCatalog.ButterbeerItemId : request.OptionId;
+        var key = EconomyValidation.IsValidIdempotencyKey(requestId)
+            ? requestId
+            : $"drink:{player.PlayerId}:{sequence}";
+        var result = await economy.PurchaseAsync(player.AccountId, new PurchaseRequestDto(itemId, 1, key), ct).ConfigureAwait(false);
+        RecordPurchase(result);
+        SendActionResult(
+            session,
+            player,
+            requestId,
+            0,
+            result.Success,
+            result.ErrorCode,
+            result.Success ? "Enjoy your drink!" : result.Message ?? "Purchase failed.",
+            result.Wallet.ToProto(clock.CurrentTick));
+    }
+
+    private void HandleUseObject(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId)
+    {
+        Vector2 position;
+        string interiorId;
+        DistrictKey district;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            position = player.Position;
+            interiorId = player.InteriorId;
+            district = player.District;
+        }
+
+        string? template = null;
+        Vector2 pos = default;
+        if (string.IsNullOrEmpty(interiorId))
+        {
+            var decor = chunkCache.FindOutdoorDecor(position, request.TargetId);
+            if (decor is not null)
+            {
+                template = decor.TemplateId;
+                pos = new Vector2(decor.Position.X, decor.Position.Y);
+            }
+        }
+        else
+        {
+            var interior = chunkCache.FindInterior(district, interiorId);
+            var decor = interior?.Decor.FirstOrDefault(d => d.DecorId == request.TargetId);
+            if (decor is not null)
+            {
+                template = decor.TemplateId;
+                pos = new Vector2(decor.Position.X, decor.Position.Y);
+            }
+        }
+
+        if (template is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Interactive object not found.");
+            return;
+        }
+
+        if (Vector2.Distance(position, pos) > _options.InteractionRangePx + 16f)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to use this object.");
+            return;
+        }
+
+        var action = template switch
+        {
+            "shop_counter" => "shop",
+            "bar_counter" => "bar",
+            "table" or "table_round" => "game_table",
+            _ => $"used:{template}",
+        };
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, action);
+    }
+
+    private void HandleThrowSnowball(RealtimeSession session, PlayerRuntimeState player, ThrowSnowball request, string requestId)
+    {
+        if (request.TargetPosition is null
+            || !float.IsFinite(request.TargetPosition.X)
+            || !float.IsFinite(request.TargetPosition.Y)
+            || !Enum.IsDefined(request.Direction))
+        {
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Invalid snowball target.");
+            return;
+        }
+
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        string instanceId;
+        string interiorId;
+        Vector2 spawnPos;
+        Vector2 velocity;
+
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (player.LastSnowballThrownAtMs >= 0 && nowMs - player.LastSnowballThrownAtMs < _options.SnowballCooldownMs)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Snowball is on cooldown (max 2/s).");
+                return;
+            }
+
+            var target = new Vector2(request.TargetPosition.X, request.TargetPosition.Y);
+            var toTarget = target - player.Position;
+            Vector2 direction;
+            if (toTarget.LengthSquared() < 1f)
+            {
+                direction = CardinalVector(request.Direction) ?? new Vector2(0f, 1f);
+            }
+            else
+            {
+                if (toTarget.LengthSquared() > 4096f * 4096f)
+                {
+                    SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Target position is out of range.");
+                    return;
+                }
+
+                direction = Vector2.Normalize(toTarget);
+            }
+
+            instanceId = player.InstanceId;
+            interiorId = player.InteriorId;
+            spawnPos = player.Position + direction * (_options.PlayerRadiusPx + _options.SnowballRadiusPx + 2f);
+            velocity = direction * _options.SnowballSpeedPxPerSecond;
+        }
+
+        if (!simulation.TryGetInstance(instanceId, out var instance))
+        {
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.NotFound, "Instance not found.");
+            return;
+        }
+
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            if (instance.Snowballs.Count >= _options.MaxSnowballsPerInstance)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
+                return;
+            }
+        }
+
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.SnowballsThrown++;
+            player.LastSnowballThrownAtMs = nowMs;
+            player.CheckpointDirty = true;
+            player.NeedsWorldSync = true;
+        }
+
+        var added = false;
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            if (instance.Snowballs.Count < _options.MaxSnowballsPerInstance)
+            {
+                instance.Snowballs.Add(new SnowballRuntimeState
+                {
+                    SnowballId = $"sb-{Guid.NewGuid():N}",
+                    OwnerPlayerId = player.PlayerId,
+                    InstanceId = instanceId,
+                    InteriorId = interiorId,
+                    Position = spawnPos,
+                    Velocity = velocity,
+                    SpawnedServerTick = clock.CurrentTick,
+                    ExpiresAtMs = nowMs + (long)Math.Ceiling(_options.SnowballLifetimeSeconds * 1000.0),
+                    Radius = _options.SnowballRadiusPx,
+                });
+                added = true;
+            }
+        }
+
+        if (!added)
+        {
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                player.SnowballsThrown--;
+                player.LastSnowballThrownAtMs = -1;
+            }
+
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
+            return;
+        }
+
+        metrics.SnowballsThrown.Add(1);
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snowball thrown.");
+    }
+
+    private void HandleClearSnow(RealtimeSession session, PlayerRuntimeState player, ClearSnow request, string requestId)
+    {
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (!request.Active)
+            {
+                player.ActiveClearSnow = null;
+                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snow clearing cancelled.");
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(player.InteriorId))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Cannot clear snow indoors.");
+                return;
+            }
+
+            if (!WorldMath.IsInsideChunkLocal(request.Tile.X, request.Tile.Y)
+                || WorldMath.DistrictFromChunk(request.ChunkX, request.ChunkY) != player.District)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Tile must be inside the current district.");
+                return;
+            }
+
+            var chunk = chunkCache.GetBaseChunk(request.ChunkX, request.ChunkY);
+            if (!SnowRules.IsSnowEligibleTile(chunk, request.Tile.X, request.Tile.Y))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "This tile cannot be cleared.");
+                return;
+            }
+
+            if (chunkCache.ResolveSnowState(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y, nowMs) != SnowTileState.Deep)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snow is already cleared on this tile.");
+                return;
+            }
+
+            var center = SimulationBackgroundService.GetTileCenter(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y);
+            if (Vector2.Distance(player.Position, center) > _options.SnowClearRangePx)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Move closer to the snow tile.");
+                return;
+            }
+
+            if (player.ActiveClearSnow is { } existing
+                && existing.ChunkX == request.ChunkX
+                && existing.ChunkY == request.ChunkY
+                && existing.LocalX == request.Tile.X
+                && existing.LocalY == request.Tile.Y)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Clearing snow...");
+                return;
+            }
+
+            player.ActiveClearSnow = new ClearSnowHold(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y, nowMs, request.InputSeq);
+        }
+
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Clearing snow...");
+    }
+
+    private async Task HandleChunkRequestAsync(RealtimeSession session, PlayerRuntimeState player, ChunkRequest request, string requestId, CancellationToken ct)
+    {
+        Vector2 position;
+        string instanceId;
+        string interiorId;
+        DistrictKey district;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            position = player.Position;
+            instanceId = player.InstanceId;
+            interiorId = player.InteriorId;
+            district = player.District;
+        }
+
+        var targetChunkX = request.ChunkX;
+        var targetChunkY = request.ChunkY;
+        if (!string.IsNullOrEmpty(interiorId))
+        {
+            if (!chunkCache.TryResolveInteriorChunkRequest(district, interiorId, request.ChunkX, request.ChunkY, out targetChunkX, out targetChunkY))
+            {
+                SendError(session, ErrorCode.PermissionDenied, "Only the owning building chunk can be requested from inside an interior.", requestId);
+                return;
+            }
+        }
+        else
+        {
+            var (playerCx, playerCy) = WorldMath.ChunkFromWorld(position.X, position.Y);
+            if (Math.Abs(request.ChunkX - playerCx) > 8 || Math.Abs(request.ChunkY - playerCy) > 8)
+            {
+                SendError(session, ErrorCode.PermissionDenied, "Chunk request is too far from the player.", requestId);
+                return;
+            }
+        }
+
+        if (!simulation.HasOccupiedSeats(instanceId))
+        {
+            var cachedPayload = await chunkCache.GetChunkPayloadAsync(targetChunkX, targetChunkY, ct).ConfigureAwait(false);
+            session.EnqueuePreSerialized(MessageType.ChunkDescriptor, cachedPayload, requestId);
+            return;
+        }
+
+        var chunk = await chunkCache.GetChunkWithSnowAsync(targetChunkX, targetChunkY, ct).ConfigureAwait(false);
+        if (simulation.TryGetInstance(instanceId, out var instance))
+        {
+            using (LockOrderGuard.EnterInstance(instance.Gate))
+            {
+                foreach (var interior in chunk.Interiors)
+                {
+                    foreach (var seat in interior.Seats)
+                    {
+                        if (instance.SeatOccupants.TryGetValue(seat.SeatId, out var occupant))
+                        {
+                            seat.OccupiedByPlayerId = occupant;
+                        }
+                    }
+                }
+            }
+        }
+
+        session.Enqueue(MessageType.ChunkDescriptor, chunk, requestId);
+    }
+
+    private async Task HandlePurchaseAsync(RealtimeSession session, PlayerRuntimeState player, PurchaseRequest request, string requestId, CancellationToken ct)
+    {
+        var key = request.IdempotencyKey;
+        if (string.IsNullOrWhiteSpace(key) && EconomyValidation.IsValidIdempotencyKey(requestId))
+        {
+            key = requestId;
+        }
+
+        var result = await economy.PurchaseAsync(player.AccountId, new PurchaseRequestDto(request.ItemId, request.Quantity, key), ct).ConfigureAwait(false);
+        RecordPurchase(result);
+        session.Enqueue(MessageType.PurchaseResult, result.ToProto(clock.CurrentTick), requestId);
+        session.Enqueue(MessageType.WalletBalance, result.Wallet.ToProto(clock.CurrentTick));
+    }
+
+    private async Task HandleMiniGameJoinAsync(RealtimeSession session, PlayerRuntimeState player, MiniGameJoin request, string requestId, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(request.GameKind)
+            || request.GameKind == MiniGameKind.Unspecified
+            || request.TableId.Length > 64
+            || request.IdempotencyKey.Length > 128)
+        {
+            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Invalid mini-game kind, table_id or idempotency_key.", requestId);
+            return;
+        }
+
+        if (!_miniGames.IsEnabled(request.GameKind))
+        {
+            SendMiniGameError(session, MiniGameErrorCode.FeatureDisabled, "This mini-game is disabled.", requestId);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(request.TableId)
+            && miniGameManager.GetMatchResult(request.TableId) is { } finished
+            && finished.Scores.ContainsKey(player.PlayerId))
+        {
+            var rematch = miniGameManager.Rematch(player.PlayerId, request.TableId);
+            if (!rematch.Success || rematch.State is null)
+            {
+                SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Rematch failed.", requestId);
+                return;
+            }
+
+            SetPlayerMiniGame(player, rematch.State.MatchId, rematch.State.StateSeq);
+            session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(rematch.State, clock.CurrentTick), requestId);
+            BroadcastMiniGameToParticipants(rematch.State);
+            return;
+        }
+
+        var (vsNpc, deckSize, puzzleId) = ParseMiniGameTableOptions(request.GameKind, request.TableId);
+        var joinRequest = new MiniGameJoinRequest(
+            TableId: string.IsNullOrWhiteSpace(request.TableId) ? null : request.TableId,
+            IdempotencyKey: string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey,
+            DisplayName: session.DisplayName,
+            VsNpc: vsNpc,
+            DeckSize: deckSize,
+            PuzzleId: puzzleId);
+
+        var fee = _miniGames.For(request.GameKind).EntryFeeGalleons;
+        var spendKey = BuildEntrySpendKey(player.PlayerId, request.GameKind, request.IdempotencyKey);
+        var refundKey = BuildEntryRefundKey(spendKey);
+
+        var entryLock = _miniGameEntryLocks.GetOrAdd(player.AccountId, static _ => new SemaphoreSlim(1, 1));
+        await entryLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (fee > 0
+                && await economy.GetLedgerEntryByKeyAsync(player.AccountId, refundKey, ct).ConfigureAwait(false) is not null)
+            {
+                SendError(session, ErrorCode.IdempotencyConflict, "Entry key already refunded a previous attempt; use a new idempotency key.", requestId);
+                return;
+            }
+
+            var active = miniGameManager.GetActiveMatch(player.PlayerId);
+            if (active is not null)
+            {
+                var isWaiting = string.Equals(ReadPhase(active.StateJson), "waiting", StringComparison.Ordinal);
+                if (active.GameKind == request.GameKind)
+                {
+                    var rejoin = miniGameManager.Join(player.PlayerId, request.GameKind, joinRequest);
+                    if (!rejoin.Success || rejoin.State is null)
+                    {
+                        SendMiniGameError(session, rejoin.ErrorCode, rejoin.Message ?? "Join failed.", requestId);
+                        return;
+                    }
+
+                    SetPlayerMiniGame(player, rejoin.State.MatchId, rejoin.State.StateSeq);
+                    session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(rejoin.State, clock.CurrentTick), requestId);
+                    return;
+                }
+
+                if (!isWaiting)
+                {
+                    SendMiniGameError(session, MiniGameErrorCode.AlreadyInMatch, "Player is already in another active match.", requestId);
+                    return;
+                }
+
+                var cancelled = miniGameManager.CancelWaiting(player.PlayerId, active.MatchId);
+                if (cancelled is not null && miniGameManager.GetMatchResult(cancelled.MatchId) is { } cancelledCompletion)
+                {
+                    await RefundCancelledEntryAsync(player.AccountId, cancelledCompletion, ct).ConfigureAwait(false);
+                }
+            }
+
+            SpendResultDto spend;
+            if (fee > 0)
+            {
+                spend = await economy.SpendAsync(
+                    player.AccountId,
+                    new SpendRequestDto(fee, "minigame_entry", spendKey, request.GameKind.ToString()),
+                    ct).ConfigureAwait(false);
+                if (!spend.Success)
+                {
+                    metrics.MiniGameEntries.Add(1, new KeyValuePair<string, object?>("outcome", spend.ErrorCode.ToString()));
+                    SendError(session, spend.ErrorCode, spend.Message ?? "Unable to pay mini-game entry fee.", requestId);
+                    return;
+                }
+
+                if (spend.IsReplay
+                    && await economy.GetLedgerEntryByKeyAsync(player.AccountId, refundKey, ct).ConfigureAwait(false) is not null)
+                {
+                    SendError(session, ErrorCode.IdempotencyConflict, "Entry key already refunded a previous attempt; use a new idempotency key.", requestId);
+                    return;
+                }
+            }
+            else
+            {
+                spend = new SpendResultDto(true, ErrorCode.Unspecified, 0, await economy.GetWalletAsync(player.AccountId, ct).ConfigureAwait(false), null);
+            }
+
+            MiniGameJoinResult joined;
+            try
+            {
+                joined = miniGameManager.Join(
+                    player.PlayerId,
+                    request.GameKind,
+                    joinRequest with { EntrySpendKey = fee > 0 ? spendKey : null, EntryFeeGalleons = fee });
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "MiniGame Join threw for player {PlayerId} kind {GameKind}", player.PlayerId, request.GameKind);
+                joined = MiniGameJoinResult.Fail(MiniGameErrorCode.InvalidRequest, "Mini-game join failed.");
+            }
+
+            if (!joined.Success || joined.State is null)
+            {
+                if (fee > 0)
+                {
+                    await RefundEntryAsync(player.AccountId, spend.GalleonsSpent > 0 ? spend.GalleonsSpent : fee, refundKey, ct).ConfigureAwait(false);
+                }
+
+                SendMiniGameError(session, joined.ErrorCode, joined.Message ?? "Mini-game join failed.", requestId);
+                return;
+            }
+
+            if (joined.Entry is { Waived: true, IsRematch: false } && spend is { GalleonsSpent: > 0, IsReplay: false })
+            {
+                await RefundEntryAsync(player.AccountId, spend.GalleonsSpent, refundKey, ct).ConfigureAwait(false);
+                spend = spend with
+                {
+                    GalleonsSpent = 0,
+                    Wallet = await economy.GetWalletAsync(player.AccountId, ct).ConfigureAwait(false),
+                };
+            }
+
+            metrics.MiniGameEntries.Add(1, new KeyValuePair<string, object?>("outcome", fee > 0 ? "charged" : "free"));
+            SetPlayerMiniGame(player, joined.State.MatchId, joined.State.StateSeq);
+            session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(joined.State, clock.CurrentTick), requestId);
+            session.Enqueue(MessageType.WalletBalance, spend.Wallet.ToProto(clock.CurrentTick));
+            BroadcastMiniGameToParticipants(joined.State);
+        }
+        finally
+        {
+            entryLock.Release();
+        }
+    }
+
+    private async Task HandleMiniGameCommandAsync(RealtimeSession session, PlayerRuntimeState player, MiniGameCommand request, string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(request.MatchId)
+            || request.MatchId.Length > 64
+            || request.CommandSeq == 0
+            || string.IsNullOrWhiteSpace(request.CommandJson)
+            || request.CommandJson.Length > 16 * 1024)
+        {
+            SendMiniGameError(session, MiniGameErrorCode.InvalidRequest, "Invalid match_id, command_seq or command_json (max 16 KiB).", requestId);
+            return;
+        }
+
+        if (MiniGameJson.TryParseCommand(request.CommandJson, out var commandDoc))
+        {
+            using (commandDoc)
+            {
+                if (MiniGameJson.TryGetString(commandDoc!.RootElement, "type", out var actionType)
+                    && string.Equals(actionType, "rematch", StringComparison.OrdinalIgnoreCase))
+                {
+                    var rematch = miniGameManager.Rematch(player.PlayerId, request.MatchId);
+                    if (!rematch.Success || rematch.State is null)
+                    {
+                        SendMiniGameError(session, rematch.ErrorCode, rematch.Message ?? "Rematch failed.", requestId);
+                        return;
+                    }
+
+                    SetPlayerMiniGame(player, rematch.State.MatchId, rematch.State.StateSeq);
+                    session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(rematch.State, clock.CurrentTick), requestId);
+                    BroadcastMiniGameToParticipants(rematch.State);
+                    return;
+                }
+            }
+        }
+
+        var result = miniGameManager.Command(player.PlayerId, request.MatchId, request.CommandSeq, request.CommandJson);
+        if (!result.Accepted)
+        {
+            SendMiniGameError(session, result.ErrorCode, result.Message ?? "Command rejected.", requestId);
+            return;
+        }
+
+        if (result.Completion is { Reason: "cancelled" } cancelled)
+        {
+            await RefundCancelledEntryAsync(player.AccountId, cancelled, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        if (result.State is not null)
+        {
+            SetPlayerMiniGame(player, result.State.MatchId, result.State.StateSeq);
+            session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(result.State, clock.CurrentTick), requestId);
+            BroadcastMiniGameToParticipants(result.State, exceptPlayerId: player.PlayerId);
+        }
+
+        await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private async Task RefundCancelledEntryAsync(Guid accountId, MiniGameCompletion completion, CancellationToken ct)
+    {
+        if (completion.EntryRefunds is null)
+        {
+            return;
+        }
+
+        foreach (var refund in completion.EntryRefunds)
+        {
+            if (!Guid.TryParse(refund.PlayerId, out var refundAccountId) || refundAccountId != accountId)
+            {
+                continue;
+            }
+
+            await RefundEntryAsync(accountId, refund.AmountGalleons, BuildEntryRefundKey(refund.SpendKey), ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RefundEntryAsync(Guid accountId, long amountGalleons, string refundKey, CancellationToken ct)
+    {
+        if (amountGalleons <= 0)
+        {
+            return;
+        }
+
+        if (await economy.GetLedgerEntryByKeyAsync(accountId, refundKey, ct).ConfigureAwait(false) is not null)
+        {
+            return;
+        }
+
+        var refund = await economy.GrantAsync(
+            accountId,
+            new GrantRequestDto(amountGalleons, 0, "minigame_entry_refund", refundKey),
+            ct).ConfigureAwait(false);
+        if (refund.Success)
+        {
+            metrics.MiniGameEntries.Add(1, new KeyValuePair<string, object?>("outcome", "refunded"));
+        }
+        else
+        {
+            logger.LogWarning("MiniGame entry refund {RefundKey} for account {AccountId} failed: {ErrorCode}", refundKey, accountId, refund.ErrorCode);
+        }
+    }
+
+    private static string BuildEntryRefundKey(string spendKey) => $"refund:{spendKey}";
+
+    private static string? ReadPhase(string stateJson)
+    {
+        if (MiniGameJson.TryParseCommand(stateJson, out var doc))
+        {
+            using (doc)
+            {
+                return MiniGameJson.TryGetString(doc!.RootElement, "phase", out var phase) ? phase : null;
+            }
+        }
+
+        return null;
+    }
+
+    private void BroadcastMiniGameToParticipants(MiniGameStateSnapshot state, string? exceptPlayerId = null)
+    {
+        foreach (var participantId in state.PlayerIds)
+        {
+            if (participantId == exceptPlayerId || participantId.StartsWith("npc:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (simulation.GetPlayer(participantId) is { } participant)
+            {
+                RealtimeSession? session;
+                using (LockOrderGuard.EnterPlayer(participant.Gate))
+                {
+                    participant.ActiveMiniGameMatchId = state.MatchId;
+                    participant.LastMiniGameStateSeq = state.StateSeq;
+                    session = participant.ActiveSession;
+                }
+
+                if (session is null)
+                {
+                    continue;
+                }
+
+                var personalized = miniGameManager.GetPersonalizedState(participantId, state.MatchId);
+                if (personalized is not null)
+                {
+                    using (LockOrderGuard.EnterPlayer(participant.Gate))
+                    {
+                        participant.LastMiniGameStateSeq = personalized.StateSeq;
+                    }
+
+                    session.Enqueue(MessageType.MiniGameState, SimulationBackgroundService.ToProtoState(personalized, clock.CurrentTick));
+                }
+            }
+        }
+    }
+
+    private static void SetPlayerMiniGame(PlayerRuntimeState player, string matchId, ulong stateSeq)
+    {
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.ActiveMiniGameMatchId = matchId;
+            player.LastMiniGameStateSeq = stateSeq;
+            player.LastFinalizedMiniGameMatchId = null;
+        }
+    }
+
+    private bool IsNearNpcWithRole(PlayerRuntimeState player, string npcId, params string[] roles)
+    {
+        Vector2 position;
+        string interiorId;
+        DistrictKey district;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            position = player.Position;
+            interiorId = player.InteriorId;
+            district = player.District;
+        }
+
+        NpcDescriptor? npc;
+        if (string.IsNullOrEmpty(interiorId))
+        {
+            npc = chunkCache.FindOutdoorNpc(position, npcId);
+        }
+        else
+        {
+            npc = chunkCache.FindInterior(district, interiorId)?.Npcs.FirstOrDefault(n => n.NpcId == npcId);
+        }
+
+        return npc is not null
+            && roles.Contains(npc.Role, StringComparer.Ordinal)
+            && Vector2.Distance(position, new Vector2(npc.Position.X, npc.Position.Y)) <= _options.InteractionRangePx;
+    }
+
+    private void RecordPurchase(PurchaseResultDto result) =>
+        metrics.Purchases.Add(1, new KeyValuePair<string, object?>("outcome", result.Success ? (result.IsReplay ? "replay" : "success") : result.ErrorCode.ToString()));
+
+    private static (bool VsNpc, int? DeckSize, string? PuzzleId) ParseMiniGameTableOptions(MiniGameKind kind, string tableId)
+    {
+        if (kind == MiniGameKind.ExplodingSnap)
+        {
+            if (string.Equals(tableId, "npc", StringComparison.OrdinalIgnoreCase))
+            {
+                return (true, 12, null);
+            }
+
+            if (tableId.StartsWith("npc:", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(tableId.AsSpan(4), out var deck)
+                && deck is 12 or 16)
+            {
+                return (true, deck, null);
+            }
+        }
+
+        if (kind == MiniGameKind.WizardChess
+            && tableId.StartsWith("puzzle:", StringComparison.OrdinalIgnoreCase)
+            && tableId.Length > "puzzle:".Length)
+        {
+            return (false, null, tableId["puzzle:".Length..]);
+        }
+
+        return (false, null, null);
+    }
+
+    private static string BuildEntrySpendKey(string playerId, MiniGameKind kind, string clientKey)
+    {
+        if (string.IsNullOrWhiteSpace(clientKey))
+        {
+            return $"mg-entry:{kind}:{Guid.NewGuid():N}";
+        }
+
+        var raw = $"mg-entry:{kind}:{clientKey}";
+        if (raw.Length <= EconomyValidation.MaxIdempotencyKeyLength)
+        {
+            return raw;
+        }
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(clientKey)));
+        return $"mg-entry:{kind}:{hash}";
+    }
+
+    private static void SendMiniGameError(RealtimeSession session, MiniGameErrorCode code, string message, string requestId)
+    {
+        var mapped = code switch
+        {
+            MiniGameErrorCode.FeatureDisabled or MiniGameErrorCode.NotParticipant => ErrorCode.PermissionDenied,
+            MiniGameErrorCode.MatchNotFound => ErrorCode.NotFound,
+            MiniGameErrorCode.AlreadyInMatch
+                or MiniGameErrorCode.MatchFull
+                or MiniGameErrorCode.MatchNotActive
+                or MiniGameErrorCode.MatchAlreadyFinished
+                or MiniGameErrorCode.RematchNotAvailable
+                or MiniGameErrorCode.DuplicateOrOutOfOrderSeq
+                or MiniGameErrorCode.OutOfTurn => ErrorCode.Conflict,
+            _ => ErrorCode.InvalidPayload,
+        };
+        SendError(session, mapped, message, requestId);
+    }
+
+    private static void SendError(RealtimeSession session, ErrorCode code, string message, string requestId) =>
+        session.Enqueue(MessageType.Error, new Error
+        {
+            Code = code,
+            Message = message,
+            Fatal = false,
+            RequestId = requestId,
+        }, requestId);
+
+    private static void SendFatalError(RealtimeSession session, ErrorCode code, string message, string requestId)
+    {
+        session.Enqueue(MessageType.Error, new Error
+        {
+            Code = code,
+            Message = message,
+            Fatal = true,
+            RequestId = requestId,
+            MinProtocolVersion = ProtocolConstants.CurrentProtocolVersion,
+            MaxProtocolVersion = ProtocolConstants.CurrentProtocolVersion,
+        }, requestId);
+        session.InitiateClose(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, code.ToString());
+    }
+
+    private static void SendActionResult(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        string requestId,
+        ulong inputSeq,
+        bool success,
+        ErrorCode errorCode,
+        string message,
+        WalletBalance? wallet = null) =>
+        session.Enqueue(MessageType.ActionResult, new ActionResult
+        {
+            RequestId = requestId,
+            InputSeq = inputSeq,
+            Success = success,
+            ErrorCode = errorCode,
+            Message = message,
+            Wallet = wallet,
+        }, requestId);
+
+    private static Vector2? CardinalVector(Direction direction) => direction switch
+    {
+        Direction.Down => new Vector2(0f, 1f),
+        Direction.Up => new Vector2(0f, -1f),
+        Direction.Left => new Vector2(-1f, 0f),
+        Direction.Right => new Vector2(1f, 0f),
+        _ => null,
+    };
+
+    private bool TryParse<T>(RealtimeSession session, Envelope envelope, MessageParser<T> parser, [NotNullWhen(true)] out T? message) where T : class, IMessage<T>
+    {
+        message = null;
+        if (envelope.Payload.Length > _options.MaxEnvelopeBytes)
+        {
+            SendError(session, ErrorCode.PayloadTooLarge, "Payload exceeds maximum envelope size.", envelope.RequestId);
+            return false;
+        }
+
+        try
+        {
+            message = parser.ParseFrom(envelope.Payload);
+            return true;
+        }
+        catch (InvalidProtocolBufferException)
+        {
+            SendError(session, ErrorCode.InvalidPayload, $"Malformed protobuf payload for {envelope.Type}.", envelope.RequestId);
+            return false;
+        }
+    }
+}

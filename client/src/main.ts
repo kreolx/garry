@@ -1,0 +1,293 @@
+import Phaser from 'phaser';
+import './ui/styles.css';
+import { AudioManager } from './audio/audio';
+import { worldStore } from './game/worldStore';
+import { getDiagnostics, registerSceneDiagnosticsProvider } from './game/diagnostics';
+import { realtimeClient } from './net/connection';
+import { api } from './net/http';
+import type { AuthConfigDto, SessionInfo } from './net/http';
+import { SettingsSync } from './net/settingsSync';
+import { BootScene } from './scenes/BootScene';
+import { createPhaserGameConfig, WorldScene } from './scenes/WorldScene';
+import { loadSettings, saveSettings } from './settings';
+import { AuthResult, AuthScreen } from './ui/authScreen';
+import { DevMockModal } from './ui/devMockModal';
+import { VkVotesModal } from './ui/vkVotesModal';
+import { clear } from './ui/dom';
+import { Hud } from './ui/hud';
+import { MenuModal } from './ui/menuModal';
+import { MinigamesHub } from './ui/minigames/minigamesHub';
+import { EconomyModal } from './ui/shopModal';
+import { detectTouchDevice, TouchControls } from './ui/touchControls';
+import { WinterAtlas } from './art/atlas';
+import { NpcDialogue } from './ui/dialogue';
+
+class HogsmeadeApp {
+  private readonly gameContainer: HTMLElement;
+  private readonly uiRoot: HTMLElement;
+  private readonly splash: HTMLElement;
+  private readonly settings = loadSettings();
+  private readonly audio = new AudioManager(this.settings);
+  private readonly settingsSync = new SettingsSync((next) => {
+    Object.assign(this.settings, next);
+    saveSettings(next);
+    this.audio.setMuted(next.muted);
+    this.audio.setVolume(next.volume);
+    this.worldScene?.applySettings(next);
+  });
+
+  private phaserGame: Phaser.Game | null = null;
+  private worldScene: WorldScene | null = null;
+  private hud: Hud | null = null;
+  private touchControls: TouchControls | null = null;
+  private economyModal: EconomyModal | null = null;
+  private devMockModal: DevMockModal | null = null;
+  private vkVotesModal: VkVotesModal | null = null;
+  private authConfig: AuthConfigDto | null = null;
+  private activeSession: SessionInfo | null = null;
+  private menuModal: MenuModal | null = null;
+  private dialogue: NpcDialogue | null = null;
+  private minigames: MinigamesHub | null = null;
+  private authScreen: AuthScreen | null = null;
+  private hudTimer = 0;
+  private touchRoot: HTMLElement | null = null;
+  private readonly isTouch = detectTouchDevice();
+
+  constructor() {
+    const gameContainer = document.getElementById('game');
+    const uiRoot = document.getElementById('ui');
+    const splash = document.getElementById('boot-splash');
+    if (!gameContainer || !uiRoot || !splash) {
+      throw new Error('Missing root containers in index.html');
+    }
+    this.gameContainer = gameContainer;
+    this.uiRoot = uiRoot;
+    this.splash = splash;
+
+    window.addEventListener('keydown', this.onGlobalKeyDown, true);
+    window.addEventListener('touchstart', () => this.enableTouchControls(), { passive: true });
+    window.addEventListener('beforeunload', () => realtimeClient.disconnect());
+    document.addEventListener('pointerdown', () => this.audio.unlock(), { once: true, capture: true });
+  }
+
+  async start(): Promise<void> {
+    let knownSession: SessionInfo | null = null;
+    let serverReachable = true;
+    try {
+      this.authConfig = await api.getAuthConfig();
+      knownSession = await api.getSession();
+      this.activeSession = knownSession;
+      if (knownSession) {
+        await this.enterGame({
+          displayName: knownSession.displayName,
+          preferredInstanceId: localStorage.getItem('hogsmeade.preferredInstance') ?? '',
+        });
+        return;
+      }
+    } catch {
+      serverReachable = false;
+    }
+    this.showAuth('', knownSession, serverReachable);
+  }
+
+  private showAuth(initialError = '', knownSession: SessionInfo | null = null, serverReachable?: boolean): void {
+    this.teardownGame();
+    clear(this.uiRoot);
+    const authRoot = document.createElement('div');
+    this.uiRoot.append(authRoot);
+    this.splash.classList.add('is-hidden');
+    this.authScreen = new AuthScreen(authRoot, this.audio, (result) => {
+      void this.enterGame(result);
+    });
+    void this.authScreen.show(initialError, knownSession, serverReachable);
+  }
+
+  private async enterGame(auth: AuthResult): Promise<void> {
+    clear(this.uiRoot);
+    worldStore.preferredInstanceId = auth.preferredInstanceId;
+    worldStore.displayName = auth.displayName;
+    await this.settingsSync.loadAfterLogin();
+
+    const hudRoot = document.createElement('div');
+    const touchRoot = document.createElement('div');
+    const modalRoot = document.createElement('div');
+    this.touchRoot = touchRoot;
+    this.uiRoot.append(hudRoot, touchRoot, modalRoot);
+
+    this.menuModal = new MenuModal(modalRoot, this.settings, this.audio, {
+      onApplySettings: (next) => {
+        this.settingsSync.schedulePush(next);
+      },
+      onChangeInstance: (preferred) => this.changeInstance(preferred),
+      onLogout: () => void this.logout(),
+      onResumeMatch: () => this.minigames?.openMatch(),
+    });
+    this.minigames = new MinigamesHub(modalRoot, this.audio);
+    this.authConfig ??= await api.getAuthConfig().catch(() => ({ vkIdEnabled: false, vkMiniAppEnabled: false, devAuthEnabled: false }));
+    this.activeSession ??= await api.getSession().catch(() => null);
+
+    let paymentsLabel: string | null = null;
+    let paymentsTestId = 'hud-payments';
+    if (this.activeSession?.vkMiniApp && this.authConfig.vkMiniAppEnabled) {
+      const capabilities = await api.getPaymentCapabilities().catch(() => null);
+      if (capabilities?.vkVotesEnabled) {
+        this.vkVotesModal = new VkVotesModal(modalRoot, this.audio);
+        paymentsLabel = '💳 Голоса ВК';
+        paymentsTestId = 'hud-vk-votes';
+      }
+    } else if (this.authConfig.devAuthEnabled) {
+      this.devMockModal = new DevMockModal(modalRoot, this.audio);
+      paymentsLabel = '💳 DEV MOCK';
+      paymentsTestId = 'hud-devmock';
+    }
+
+    this.worldScene = new WorldScene(this.settings, this.audio, {
+      onReady: (scene) => {
+        const atlas = this.phaserGame?.registry.get('winterAtlas') as WinterAtlas;
+        this.dialogue = new NpcDialogue(modalRoot, this.audio, () => this.economyModal?.open('shop'));
+        this.economyModal = new EconomyModal(modalRoot, atlas, this.audio, {
+          onConsumeEffect: (key, text, duration) => scene.playConsumeEffect(key, text, duration),
+          settings: this.settings,
+          settingsSync: this.settingsSync,
+        });
+        if (this.isTouch) {
+          this.enableTouchControls();
+        }
+        this.splash.classList.add('is-hidden');
+      },
+      onInteractionTarget: (target) => {
+        worldStore.interactionTarget = target ? { type: target.type, id: target.id, label: target.label } : null;
+        this.hud?.setPrompt(target);
+        this.touchControls?.setContextLabel(target ? (target.type === 'door' || target.type === 'exit' ? '🚪' : target.type === 'seat' ? '🪑' : 'E') : 'E');
+      },
+      onNpcDialogue: (npc) => this.dialogue?.open(npc),
+      onEscape: () => this.handleEscape(),
+      onToggleMenu: () => this.menuModal?.open(),
+      onToggleInventory: () => this.economyModal?.open('inventory'),
+    });
+
+    this.hud = new Hud(hudRoot, this.audio, {
+      onOpenShop: () => this.economyModal?.open('shop'),
+      onOpenInventory: () => this.economyModal?.open('inventory'),
+      onOpenGames: () => this.minigames?.open(),
+      onOpenMenu: () => this.menuModal?.open(),
+      onOpenPayments: () => {
+        this.vkVotesModal?.open();
+        this.devMockModal?.open();
+      },
+      paymentsLabel,
+      paymentsTestId,
+      onInteract: () => this.worldScene?.performInteraction(),
+      onClearPreferredInstance: () => this.changeInstance(''),
+    });
+    this.hud.mount();
+    this.hud.setTouchMode(this.isTouch);
+
+    registerSceneDiagnosticsProvider(() => this.worldScene?.getSceneDiagnostics() ?? {});
+    this.phaserGame = new Phaser.Game(createPhaserGameConfig(
+      this.gameContainer,
+      this.settings,
+      [new BootScene(), this.worldScene],
+    ));
+
+    realtimeClient.connect({ preferredInstanceId: auth.preferredInstanceId });
+    try {
+      const wallet = await api.getWallet();
+      worldStore.updateWallet({
+        galleons: BigInt(wallet.galleons),
+        tickets: BigInt(wallet.tickets),
+        version: BigInt(wallet.version),
+        updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+      });
+    } catch {
+      // Wallet will also arrive over WebSocket WalletBalance.
+    }
+
+    this.hudTimer = window.setInterval(() => this.hud?.update(), 250);
+  }
+
+  private enableTouchControls(): void {
+    if (this.touchControls || !this.worldScene || !this.touchRoot) return;
+    this.touchControls = new TouchControls(this.touchRoot, this.worldScene.getInputController());
+    this.touchControls.mount();
+    this.hud?.setTouchMode(true);
+  }
+
+  private changeInstance(preferredInstanceId: string): void {
+    worldStore.preferredInstanceId = preferredInstanceId;
+    localStorage.setItem('hogsmeade.preferredInstance', preferredInstanceId);
+    worldStore.instanceNotice = '';
+    worldStore.setStatus('connecting', 'Переподключение к World Director…');
+    realtimeClient.disconnect();
+    realtimeClient.connect({ preferredInstanceId });
+  }
+
+  private async logout(): Promise<void> {
+    realtimeClient.disconnect();
+    try {
+      await this.settingsSync.flush();
+      await api.logout();
+    } catch {
+      // Ignore network failure during logout.
+    }
+    this.settingsSync.reset();
+    this.showAuth();
+  }
+
+  private handleEscape(): void {
+    if (this.minigames?.isOpen) { this.minigames.close(); return; }
+    if (this.vkVotesModal?.isOpen) { this.vkVotesModal.close(); return; }
+    if (this.devMockModal?.isOpen) { this.devMockModal.close(); return; }
+    if (this.economyModal?.isOpen) { this.economyModal.close(); return; }
+    if (this.menuModal?.isOpen) { this.menuModal.close(); return; }
+    if (this.dialogue?.isOpen) { this.dialogue.close(); return; }
+    this.menuModal?.open();
+  }
+
+  private onGlobalKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    const anyModalOpen = this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.devMockModal?.isOpen || this.economyModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
+    if (anyModalOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.handleEscape();
+    }
+  };
+
+  private teardownGame(): void {
+    registerSceneDiagnosticsProvider(null);
+    if (this.hudTimer) {
+      clearInterval(this.hudTimer);
+      this.hudTimer = 0;
+    }
+    this.minigames?.destroy();
+    this.devMockModal?.destroy();
+    this.devMockModal = null;
+    this.vkVotesModal?.destroy();
+    this.vkVotesModal = null;
+    this.activeSession = null;
+    this.economyModal?.destroy();
+    this.menuModal?.destroy();
+    this.dialogue?.destroy();
+    this.touchControls?.destroy();
+    this.hud?.destroy();
+    this.phaserGame?.destroy(true);
+    this.phaserGame = null;
+    this.worldScene = null;
+    clear(this.gameContainer);
+  }
+}
+
+(window as unknown as Record<string, unknown>).__hogsmeade = {
+  worldStore,
+  realtimeClient,
+  getDiagnostics,
+};
+
+new HogsmeadeApp().start().catch((error) => {
+  console.error('[hogsmeade] fatal boot error', error);
+  const splash = document.getElementById('boot-splash');
+  if (splash) {
+    splash.innerHTML = `<div class="error-text">Ошибка запуска клиента: ${error instanceof Error ? error.message : String(error)}</div>`;
+  }
+});

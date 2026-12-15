@@ -1,0 +1,230 @@
+using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Payments.Providers;
+using Hogsmeade.Server.Persistence.Entities;
+using Hogsmeade.Server.Persistence.Stores;
+
+namespace Hogsmeade.Server.Modules.Payments;
+
+public interface IPaymentService
+{
+    IReadOnlyList<PaymentPackageDto> GetPackages();
+
+    Task<PaymentOrderResultDto> CreateOrderAsync(Guid playerId, CreatePaymentOrderRequestDto request, CancellationToken cancellationToken = default);
+
+    Task<PaymentOrderDto?> GetOrderAsync(Guid playerId, Guid orderId, CancellationToken cancellationToken = default);
+
+    Task<PaymentCallbackResultDto> HandleCallbackAsync(string provider, HttpContext context, CancellationToken cancellationToken = default);
+
+    Task<PaymentCallbackResultDto> ProcessVerifiedCallbackAsync(string provider, VerifiedPaymentCallback callback, CancellationToken cancellationToken = default);
+
+    Task<PaymentCallbackResultDto> ProcessRefundAsync(string provider, VerifiedPaymentCallback callback, CancellationToken cancellationToken = default);
+}
+
+public sealed class PaymentService(
+    IPaymentStore store,
+    IPaymentCatalog catalog,
+    IPaymentProviderResolver providers) : IPaymentService
+{
+    public IReadOnlyList<PaymentPackageDto> GetPackages() => catalog.Packages;
+
+    public async Task<PaymentOrderResultDto> CreateOrderAsync(
+        Guid playerId,
+        CreatePaymentOrderRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidUser, null, "Player is not authenticated.");
+        }
+
+        if (!EconomyValidation.IsValidIdempotencyKey(request.IdempotencyKey))
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "A valid idempotency key (1..128 printable characters) is required.");
+        }
+
+        if (!catalog.TryGet(request.PackageId, out var package))
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "Unknown payment package.");
+        }
+
+        var provider = providers.Find(request.Provider);
+        if (provider is null)
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Unknown payment provider '{request.Provider}'.");
+        }
+
+        if (!provider.IsEnabled)
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Payment provider '{provider.Name}' is not configured or disabled.");
+        }
+
+        var createResult = await store.CreatePendingOrderAsync(playerId, package, provider.Name, request.IdempotencyKey, cancellationToken);
+        if (!createResult.Success || createResult.Order is null)
+        {
+            return createResult;
+        }
+
+        var order = createResult.Order;
+        if (order.Status != PaymentOrderStatus.Pending)
+        {
+            return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(order, package), "Payment order was already processed.");
+        }
+
+        if (order.ProviderPaymentId is not null)
+        {
+            return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(order, package) with { IsReplay = true });
+        }
+
+        var entity = new PaymentOrder
+        {
+            Id = order.OrderId,
+            PlayerId = order.PlayerId,
+            Provider = order.Provider,
+            IdempotencyKey = request.IdempotencyKey,
+            GalleonsAmount = order.GalleonsAmount,
+            AmountMinorUnits = order.AmountMinorUnits,
+            Currency = order.Currency,
+            VotesAmount = order.VotesAmount,
+            AppOrderId = order.AppOrderId,
+            ExternalItemId = order.ExternalItemId,
+            IsTestMode = order.IsTestMode ? true : null,
+            Status = order.Status,
+            CreatedAtUtc = order.CreatedAtUtc,
+        };
+
+        var providerResult = await provider.CreateOrderAsync(entity, package, cancellationToken);
+        if (providerResult.Status != PaymentProviderStatus.Available
+            || (!providerResult.AwaitsPlatformPaymentId && string.IsNullOrWhiteSpace(providerResult.ProviderPaymentId)))
+        {
+            var error = providerResult.Status switch
+            {
+                PaymentProviderStatus.NotConfigured => PaymentErrorCode.ProviderNotConfigured,
+                PaymentProviderStatus.Unsupported => PaymentErrorCode.ProviderUnsupported,
+                _ => PaymentErrorCode.InvalidPayload,
+            };
+            return new PaymentOrderResultDto(false, error, Enrich(order, package), providerResult.Message);
+        }
+
+        if (providerResult.AwaitsPlatformPaymentId)
+        {
+            var refreshed = await store.GetOrderAsync(playerId, order.OrderId, cancellationToken) ?? order;
+            return new PaymentOrderResultDto(
+                true,
+                PaymentErrorCode.None,
+                Enrich(refreshed, package, providerResult.ConfirmationUrl, createResult.Order.IsReplay));
+        }
+
+        var attached = await store.AttachProviderPaymentIdAsync(order.OrderId, providerResult.ProviderPaymentId!, cancellationToken);
+        if (attached is null)
+        {
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidProviderPaymentId, null, "Provider payment id is already bound to another order.");
+        }
+
+        return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(attached, package, providerResult.ConfirmationUrl, createResult.Order.IsReplay));
+    }
+
+    public async Task<PaymentOrderDto?> GetOrderAsync(Guid playerId, Guid orderId, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty || orderId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var order = await store.GetOrderAsync(playerId, orderId, cancellationToken);
+        return order is null ? null : Enrich(order);
+    }
+
+    public async Task<PaymentCallbackResultDto> HandleCallbackAsync(
+        string providerName,
+        HttpContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var provider = providers.Find(providerName);
+        if (provider is null || !string.Equals(provider.Name, providerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return new PaymentCallbackResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, null, null, false, $"Unknown payment provider '{providerName}'.");
+        }
+
+        var verification = await provider.VerifyCallbackAsync(context, cancellationToken);
+        if (verification.Status != PaymentProviderStatus.Available || verification.Callback is null)
+        {
+            var error = verification.Status switch
+            {
+                PaymentProviderStatus.NotConfigured => PaymentErrorCode.ProviderNotConfigured,
+                PaymentProviderStatus.Unsupported => PaymentErrorCode.ProviderUnsupported,
+                _ => PaymentErrorCode.InvalidPayload,
+            };
+            return new PaymentCallbackResultDto(false, error, null, null, null, false, verification.Message);
+        }
+
+        return await ProcessVerifiedCallbackAsync(provider.Name, verification.Callback, cancellationToken);
+    }
+
+    public Task<PaymentCallbackResultDto> ProcessVerifiedCallbackAsync(
+        string provider,
+        VerifiedPaymentCallback callback,
+        CancellationToken cancellationToken = default)
+    {
+        if (callback.OrderId == Guid.Empty
+            || string.IsNullOrWhiteSpace(callback.ProviderPaymentId)
+            || callback.AmountMinorUnits <= 0
+            || string.IsNullOrWhiteSpace(callback.Currency))
+        {
+            return Task.FromResult(new PaymentCallbackResultDto(
+                false,
+                PaymentErrorCode.InvalidPayload,
+                callback.OrderId == Guid.Empty ? null : callback.OrderId,
+                null,
+                null,
+                false,
+                "Callback requires a valid orderId, providerPaymentId, positive amountMinorUnits and currency."));
+        }
+
+        return store.CompleteOrderAsync(provider, callback, cancellationToken);
+    }
+
+    public Task<PaymentCallbackResultDto> ProcessRefundAsync(
+        string provider,
+        VerifiedPaymentCallback callback,
+        CancellationToken cancellationToken = default)
+    {
+        if (callback.OrderId == Guid.Empty || string.IsNullOrWhiteSpace(callback.ProviderPaymentId))
+        {
+            return Task.FromResult(new PaymentCallbackResultDto(
+                false,
+                PaymentErrorCode.InvalidPayload,
+                callback.OrderId == Guid.Empty ? null : callback.OrderId,
+                null,
+                null,
+                false,
+                "Refund requires a valid orderId and providerPaymentId."));
+        }
+
+        return store.RefundOrderAsync(provider, callback, cancellationToken);
+    }
+
+    private PaymentOrderDto Enrich(
+        PaymentOrderDto order,
+        PaymentPackageDto? package = null,
+        string? confirmationUrl = null,
+        bool? isReplay = null)
+    {
+        var packageId = package?.PackageId ?? catalog.FindPackageId(order.GalleonsAmount, order.AmountMinorUnits, order.Currency);
+        var url = confirmationUrl;
+        if (url is null && order.Status == PaymentOrderStatus.Pending && string.Equals(order.Provider, MockPaymentProvider.ProviderName, StringComparison.Ordinal))
+        {
+            var mock = providers.Find(MockPaymentProvider.ProviderName);
+            if (mock?.IsEnabled == true)
+            {
+                url = $"/api/payments/orders/{order.OrderId:D}/mock-callback";
+            }
+        }
+
+        return order with
+        {
+            PackageId = packageId,
+            ConfirmationUrl = url,
+            IsReplay = isReplay ?? order.IsReplay,
+        };
+    }
+}

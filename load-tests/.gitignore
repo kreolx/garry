@@ -1,0 +1,4 @@
+dist/
+reports/
+src/generated/
+*.tsbuildinfo

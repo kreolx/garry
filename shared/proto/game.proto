@@ -1,0 +1,504 @@
+syntax = "proto3";
+
+package hogsmeade.protocol.v1;
+
+option csharp_namespace = "Hogsmeade.Contracts.Protocol";
+
+// Current protocol version exchanged in ClientHello / Welcome / Envelope.
+// Bump when making an incompatible change to message layouts or semantics.
+// Current version: 1.
+
+// MessageType identifies the concrete protobuf message stored in Envelope.payload.
+enum MessageType {
+  MESSAGE_TYPE_UNSPECIFIED = 0;
+  MESSAGE_TYPE_CLIENT_HELLO = 1;
+  MESSAGE_TYPE_WELCOME = 2;
+  MESSAGE_TYPE_JOIN_WORLD = 3;
+  MESSAGE_TYPE_INSTANCE_ASSIGNED = 4;
+  MESSAGE_TYPE_INPUT_COMMAND = 5;
+  MESSAGE_TYPE_SNAPSHOT = 6;
+  MESSAGE_TYPE_SNAPSHOT_ACK = 7;
+  MESSAGE_TYPE_ENTER_DOOR = 8;
+  MESSAGE_TYPE_EXIT_INTERIOR = 9;
+  MESSAGE_TYPE_INTERACTION_REQUEST = 10;
+  MESSAGE_TYPE_ACTION_RESULT = 11;
+  MESSAGE_TYPE_THROW_SNOWBALL = 12;
+  MESSAGE_TYPE_CLEAR_SNOW = 13;
+  MESSAGE_TYPE_CHUNK_REQUEST = 14;
+  MESSAGE_TYPE_CHUNK_DESCRIPTOR = 15;
+  MESSAGE_TYPE_TRANSFER_BEGIN = 16;
+  MESSAGE_TYPE_TRANSFER_COMPLETE = 17;
+  MESSAGE_TYPE_MINI_GAME_JOIN = 18;
+  MESSAGE_TYPE_MINI_GAME_COMMAND = 19;
+  MESSAGE_TYPE_MINI_GAME_STATE = 20;
+  MESSAGE_TYPE_MINI_GAME_END = 21;
+  MESSAGE_TYPE_SHOP_CATALOG = 22;
+  MESSAGE_TYPE_PURCHASE_REQUEST = 23;
+  MESSAGE_TYPE_PURCHASE_RESULT = 24;
+  MESSAGE_TYPE_WALLET_BALANCE = 25;
+  MESSAGE_TYPE_PING = 26;
+  MESSAGE_TYPE_PONG = 27;
+  MESSAGE_TYPE_RESYNC_REQUEST = 28;
+  MESSAGE_TYPE_ERROR = 29;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_PROTOCOL_VERSION_MISMATCH = 1;
+  ERROR_CODE_UNAUTHENTICATED = 2;
+  ERROR_CODE_PERMISSION_DENIED = 3;
+  ERROR_CODE_INVALID_PAYLOAD = 4;
+  ERROR_CODE_PAYLOAD_TOO_LARGE = 5;
+  ERROR_CODE_RATE_LIMITED = 6;
+  ERROR_CODE_STALE_FENCING_SESSION = 7;
+  ERROR_CODE_INSTANCE_FULL = 8;
+  ERROR_CODE_INSTANCE_NOT_FOUND = 9;
+  ERROR_CODE_TRANSFER_TOKEN_INVALID = 10;
+  ERROR_CODE_NOT_FOUND = 11;
+  ERROR_CODE_CONFLICT = 12;
+  ERROR_CODE_INSUFFICIENT_FUNDS = 13;
+  ERROR_CODE_IDEMPOTENCY_CONFLICT = 14;
+  ERROR_CODE_RESYNC_REQUIRED = 15;
+  ERROR_CODE_INTERNAL = 16;
+}
+
+// Binary WebSocket frame envelope. Payload is a serialized message matching `type`.
+message Envelope {
+  uint32 protocol_version = 1;
+  MessageType type = 2;
+  uint64 sequence = 3;
+  string request_id = 4;
+  uint64 server_tick = 5;
+  bytes payload = 6;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry and shared primitives (world coordinates are in pixels; 1 tile = 32 px)
+// ---------------------------------------------------------------------------
+
+message Vec2 {
+  float x = 1;
+  float y = 2;
+}
+
+message TileCoord {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message Rect {
+  float x = 1;
+  float y = 2;
+  float width = 3;
+  float height = 4;
+}
+
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_DOWN = 1;
+  DIRECTION_LEFT = 2;
+  DIRECTION_RIGHT = 3;
+  DIRECTION_UP = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Players and snowballs
+// ---------------------------------------------------------------------------
+
+message PlayerAppearance {
+  string skin_id = 1;
+  string robe_color = 2;
+  string accessory_id = 3;
+}
+
+message PlayerState {
+  string player_id = 1;
+  string display_name = 2;
+  Vec2 position = 3;
+  Vec2 velocity = 4;
+  Direction direction = 5;
+  bool moving = 6;
+  PlayerAppearance appearance = 7;
+  string interior_id = 8; // empty when outdoors
+  uint64 fencing_session_id = 9;
+  uint64 snowball_hits = 10;
+  uint64 snowballs_thrown = 11;
+  string seat_id = 12; // empty when standing
+}
+
+message SnowballState {
+  string snowball_id = 1;
+  string owner_player_id = 2;
+  Vec2 position = 3;
+  Vec2 velocity = 4;
+  uint64 spawned_server_tick = 5;
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic chunk topology: roads, buildings, doors, collisions, decor, NPCs
+// ---------------------------------------------------------------------------
+
+enum RoadKind {
+  ROAD_KIND_UNSPECIFIED = 0;
+  ROAD_KIND_MAIN = 1;
+  ROAD_KIND_CROSS = 2;
+  ROAD_KIND_ALLEY = 3;
+}
+
+message RoadSegment {
+  TileCoord start_tile = 1; // global tile coordinates
+  TileCoord end_tile = 2;   // global tile coordinates
+  uint32 width_tiles = 3;
+  RoadKind kind = 4;
+}
+
+enum BuildingStyle {
+  BUILDING_STYLE_UNSPECIFIED = 0;
+  BUILDING_STYLE_SHOP = 1;
+  BUILDING_STYLE_INN = 2;
+  BUILDING_STYLE_HOUSE = 3;
+}
+
+message BuildingDescriptor {
+  string building_id = 1;
+  string display_name = 2;
+  BuildingStyle style = 3;
+  Rect footprint = 4;
+  repeated string door_ids = 5;
+  int32 template_variant = 6;
+}
+
+message DoorDescriptor {
+  string door_id = 1;
+  string building_id = 2;
+  Vec2 position = 3;
+  TileCoord approach_tile = 4; // mandatory free tile in front of the door
+  string target_interior_id = 5; // empty when the door only leads outdoors
+  Direction facing = 6;
+}
+
+message CollisionRect {
+  string collider_id = 1;
+  Rect bounds = 2;
+}
+
+message DecorInstance {
+  string decor_id = 1;
+  string template_id = 2;
+  Vec2 position = 3;
+  bool flip_x = 4;
+  CollisionRect collision = 5;
+}
+
+message NpcDescriptor {
+  string npc_id = 1;
+  string display_name = 2;
+  string role = 3;
+  Vec2 position = 4;
+  Direction facing = 5;
+  string dialogue_id = 6;
+}
+
+message SeatDescriptor {
+  string seat_id = 1;
+  Vec2 position = 2;
+  Direction facing = 3;
+  string occupied_by_player_id = 4; // empty when free
+}
+
+message InteriorDescriptor {
+  string interior_id = 1;
+  string building_id = 2;
+  uint32 width_tiles = 3;
+  uint32 height_tiles = 4;
+  Vec2 spawn_point = 5; // local interior position on entry
+  Vec2 return_point = 6; // world position outside the building on exit
+  repeated DoorDescriptor exits = 7;
+  repeated CollisionRect collisions = 8;
+  repeated DecorInstance decor = 9;
+  repeated NpcDescriptor npcs = 10;
+  repeated SeatDescriptor seats = 11;
+}
+
+// ---------------------------------------------------------------------------
+// Snow deltas (only deltas are persisted; base world is regenerated)
+// ---------------------------------------------------------------------------
+
+enum SnowTileState {
+  SNOW_TILE_STATE_UNSPECIFIED = 0;
+  SNOW_TILE_STATE_DEEP = 1;
+  SNOW_TILE_STATE_TRAMPLED = 2;
+  SNOW_TILE_STATE_CLEARED = 3;
+}
+
+message SnowDelta {
+  TileCoord tile = 1; // chunk-local tile (0..size_tiles-1)
+  SnowTileState state = 2;
+  uint32 cleared_permyriad = 3; // 0..10000
+  uint64 updated_server_tick = 4;
+  int64 restore_after_unix_ms = 5; // 0 = does not melt/restore automatically
+  optional int32 chunk_x = 6; // global chunk X owning `tile`; always set by the server
+  optional int32 chunk_y = 7; // global chunk Y owning `tile`; always set by the server
+}
+
+message ChunkDescriptor {
+  int64 world_seed = 1;
+  uint32 generator_version = 2;
+  int32 chunk_x = 3;
+  int32 chunk_y = 4;
+  uint32 size_tiles = 5;    // 64
+  uint32 tile_size_px = 6;  // 32
+  repeated RoadSegment roads = 7;
+  repeated BuildingDescriptor buildings = 8;
+  repeated DoorDescriptor doors = 9;
+  repeated CollisionRect collisions = 10;
+  repeated DecorInstance decor = 11;
+  repeated NpcDescriptor npcs = 12;
+  repeated SnowDelta snow_deltas = 13;
+  repeated InteriorDescriptor interiors = 14; // interiors of buildings owned by this chunk
+}
+
+// ---------------------------------------------------------------------------
+// Connection, world join, simulation, doors and interactions
+// ---------------------------------------------------------------------------
+
+message ClientHello {
+  uint32 protocol_version = 1;
+  string session_token = 2; // optional when HttpOnly cookie is present on WS upgrade; never in URL
+  string client_build = 3;
+  string device_label = 4;
+}
+
+message Welcome {
+  uint32 protocol_version = 1;
+  string player_id = 2;
+  string display_name = 3;
+  uint64 fencing_session_id = 4;
+  uint32 tick_rate_hz = 5;     // 20
+  uint32 snapshot_rate_hz = 6; // 10
+  uint64 server_time_unix_ms = 7;
+  uint32 max_envelope_bytes = 8;
+}
+
+message JoinWorld {
+  string district_id = 1;           // empty = default village district
+  string preferred_instance_id = 2; // join a friend in a concrete instance
+}
+
+message InstanceAssigned {
+  string district_id = 1;
+  string instance_id = 2;
+  int32 district_origin_chunk_x = 3; // district is 4x4 chunks
+  int32 district_origin_chunk_y = 4;
+  string endpoint_url = 5;           // ws:// or wss:// endpoint
+  string transfer_token = 6;         // one-time handoff token
+  uint64 fencing_session_id = 7;
+  int64 world_seed = 8;
+  uint32 generator_version = 9;
+}
+
+message InputCommand {
+  uint64 input_seq = 1;
+  float move_x = 2; // -1..1
+  float move_y = 3; // -1..1
+  Direction facing = 4;
+  bool interact_pressed = 5;
+  uint64 client_tick = 6;
+}
+
+message Snapshot {
+  uint64 base_tick = 1; // 0 when full
+  bool is_full = 2;
+  uint64 last_processed_input_seq = 3;
+  repeated PlayerState players = 4;
+  repeated SnowballState snowballs = 5;
+  repeated string removed_player_ids = 6;
+  repeated string removed_snowball_ids = 7;
+  repeated SnowDelta snow_updates = 8;
+}
+
+message SnapshotAck {
+  uint64 server_tick = 1;
+}
+
+message EnterDoor {
+  string door_id = 1;
+}
+
+message ExitInterior {
+}
+
+enum InteractionKind {
+  INTERACTION_KIND_UNSPECIFIED = 0;
+  INTERACTION_KIND_TALK = 1;
+  INTERACTION_KIND_SIT = 2;
+  INTERACTION_KIND_STAND_UP = 3;
+  INTERACTION_KIND_BUY_DRINK = 4;
+  INTERACTION_KIND_USE_OBJECT = 5;
+}
+
+message InteractionRequest {
+  string target_id = 1; // npc_id, seat_id or interactive decor id
+  InteractionKind kind = 2;
+  string option_id = 3;
+}
+
+message ActionResult {
+  string request_id = 1;
+  uint64 input_seq = 2;
+  bool success = 3;
+  ErrorCode error_code = 4;
+  string message = 5;
+  WalletBalance wallet = 6;
+}
+
+message ThrowSnowball {
+  uint64 input_seq = 1;
+  Vec2 target_position = 2;
+  Direction direction = 3;
+}
+
+message ClearSnow {
+  uint64 input_seq = 1;
+  int32 chunk_x = 2;
+  int32 chunk_y = 3;
+  TileCoord tile = 4; // chunk-local tile
+  bool active = 5; // hold for the server-required duration; false cancels
+}
+
+message ChunkRequest {
+  int32 chunk_x = 1;
+  int32 chunk_y = 2;
+}
+
+message TransferBegin {
+  string transfer_id = 1;
+  string district_id = 2;
+  string instance_id = 3;
+  string endpoint_url = 4;
+  string transfer_token = 5;
+  uint64 fencing_session_id = 6;
+}
+
+message TransferComplete {
+  string transfer_id = 1;
+  uint64 fencing_session_id = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Mini-games: rules live in C#; state and commands are opaque JSON payloads
+// ---------------------------------------------------------------------------
+
+enum MiniGameKind {
+  MINI_GAME_KIND_UNSPECIFIED = 0;
+  MINI_GAME_KIND_GOBSTONES = 1;
+  MINI_GAME_KIND_WIZARD_CHESS = 2;
+  MINI_GAME_KIND_EXPLODING_SNAP = 3;
+}
+
+message MiniGameJoin {
+  MiniGameKind game_kind = 1;
+  string table_id = 2;        // empty = create or matchmake
+  string idempotency_key = 3; // entry operation idempotency key
+}
+
+message MiniGameCommand {
+  string match_id = 1;
+  uint64 command_seq = 2;
+  string command_json = 3; // opaque JSON validated by server-side C# rules
+}
+
+message MiniGameState {
+  string match_id = 1;
+  MiniGameKind game_kind = 2;
+  uint64 state_seq = 3;
+  uint64 server_tick = 4;
+  string state_json = 5; // opaque JSON rendered by the client
+  repeated string player_ids = 6;
+  bool personalized = 7; // true when state_json is tailored to the receiving player
+}
+
+message MiniGameEnd {
+  string match_id = 1;
+  MiniGameKind game_kind = 2;
+  string reason = 3;
+  string result_json = 4; // opaque JSON summary (scores, winner, fixed rewards)
+  WalletBalance wallet = 5;
+}
+
+// ---------------------------------------------------------------------------
+// Economy: shop catalog, purchases, wallet
+// ---------------------------------------------------------------------------
+
+enum ShopItemKind {
+  SHOP_ITEM_KIND_UNSPECIFIED = 0;
+  SHOP_ITEM_KIND_CONSUMABLE = 1;
+  SHOP_ITEM_KIND_COSMETIC = 2;
+  SHOP_ITEM_KIND_SNOW_CLEARER = 3;
+}
+
+message ShopItem {
+  string item_id = 1;
+  string title = 2;
+  string description = 3;
+  ShopItemKind kind = 4;
+  int64 price_galleons = 5; // tickets cannot be bought
+  string icon_key = 6;
+  string metadata_json = 7;
+}
+
+message ShopCatalog {
+  uint64 catalog_version = 1;
+  repeated ShopItem items = 2;
+}
+
+message PurchaseRequest {
+  string item_id = 1;
+  uint32 quantity = 2;
+  string idempotency_key = 3;
+}
+
+message PurchaseResult {
+  bool success = 1;
+  ErrorCode error_code = 2;
+  string item_id = 3;
+  uint32 quantity = 4;
+  WalletBalance wallet = 5;
+  string ledger_entry_id = 6;
+}
+
+message WalletBalance {
+  int64 galleons = 1;
+  int64 tickets = 2;
+  uint64 version = 3;
+  uint64 updated_server_tick = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Heartbeat, resync and errors
+// ---------------------------------------------------------------------------
+
+message Ping {
+  uint64 nonce = 1;
+  uint64 client_time_unix_ms = 2;
+}
+
+message Pong {
+  uint64 nonce = 1;
+  uint64 server_time_unix_ms = 2;
+  uint64 server_tick = 3;
+}
+
+message ResyncRequest {
+  uint64 last_known_server_tick = 1;
+  string reason = 2;
+}
+
+message Error {
+  ErrorCode code = 1;
+  string message = 2;
+  bool fatal = 3;
+  string request_id = 4;
+  uint32 min_protocol_version = 5;
+  uint32 max_protocol_version = 6;
+}

@@ -1,0 +1,2 @@
+[2026-12-14T11:32:45+03:00] pending: C:\Users\himer\AppData\Local\Temp\image_generation-job-p5z52by8\worker.log (checking again in 20 seconds)
+done: C:\git\games\garry\art\01-player.png

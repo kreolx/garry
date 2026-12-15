@@ -1,0 +1,38 @@
+# .NET build outputs
+bin/
+obj/
+out/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Node / Vite
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Generated TypeScript protobuf code (run `npm run proto:generate`)
+client/src/generated/
+load-tests/src/generated/
+
+# Local environment and secrets
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+
+# Playwright E2E artifacts
+e2e/artifacts/
+playwright-report/
+
+# Scratch tooling
+.tools/
+
+# OS files
+.DS_Store
+Thumbs.db

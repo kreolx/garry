@@ -1,0 +1,46 @@
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong non-default POSTGRES_PASSWORD in .env for TLS production}
+
+  redis:
+    ports: !reset []
+
+  server:
+    ports: !reset []
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DevAuth__Enabled: "false"
+      MockPayments__Enabled: "false"
+      DevEconomy__GrantEnabled: "false"
+      World__PublicEndpointUrl: wss://${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the public HTTPS hostname}/ws
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hogsmeade};Username=${POSTGRES_USER:-hogsmeade};Password=${POSTGRES_PASSWORD:?Set a strong non-default POSTGRES_PASSWORD in .env for TLS production}
+      ForwardedHeaders__ForwardLimit: ${FORWARDED_HEADERS_LIMIT:-2}
+      ForwardedHeaders__KnownNetworks__0: ${FORWARDED_KNOWN_NETWORK_0:-172.16.0.0/12}
+      ForwardedHeaders__KnownNetworks__1: ${FORWARDED_KNOWN_NETWORK_1:-192.168.0.0/16}
+      RateLimiting__Enabled: ${RATE_LIMITING_ENABLED:-true}
+
+  client:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.10
+    profiles: ["tls"]
+    restart: unless-stopped
+    depends_on:
+      - client
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the public HTTPS hostname}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

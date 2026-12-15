@@ -1,0 +1,165 @@
+import { ClientSettings, QualityLevel } from '../settings';
+import { AudioManager } from '../audio/audio';
+import { worldStore } from '../game/worldStore';
+import { button, clear, el } from './dom';
+
+export interface MenuActions {
+  onApplySettings: (settings: ClientSettings) => void;
+  onChangeInstance: (preferredInstanceId: string) => void;
+  onLogout: () => void;
+  onResumeMatch: () => void;
+}
+
+export class MenuModal {
+  private readonly root: HTMLElement;
+  private readonly settings: ClientSettings;
+  private readonly audio: AudioManager;
+  private readonly actions: MenuActions;
+  private backdrop: HTMLElement | null = null;
+
+  constructor(root: HTMLElement, settings: ClientSettings, audio: AudioManager, actions: MenuActions) {
+    this.root = root;
+    this.settings = settings;
+    this.audio = audio;
+    this.actions = actions;
+  }
+
+  get isOpen(): boolean {
+    return this.backdrop !== null;
+  }
+
+  open(): void {
+    if (this.backdrop) return;
+    const backdrop = el('div', 'modal-backdrop');
+    const modal = el('div', 'modal modal--sm');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+
+    const header = el('div', 'modal__header');
+    header.append(el('h2', 'modal__title', 'Меню и настройки'));
+    header.append(button('✕', 'btn btn--sm btn--ghost', () => this.close()));
+    const body = el('div', 'modal__body');
+
+    body.append(this.buildToggle('Низкое качество графики', 'Меньше частиц, без свечения фонарей и дыма, DPR до 1.5', this.settings.quality === 'low', (checked) => {
+      this.settings.quality = (checked ? 'low' : 'high') as QualityLevel;
+      this.commit();
+    }));
+
+    body.append(this.buildToggle('Уменьшенная анимация', 'Отключает снегопад, дым из труб и тряску камеры', this.settings.reducedMotion, (checked) => {
+      this.settings.reducedMotion = checked;
+      this.commit();
+    }));
+
+    body.append(this.buildToggle('Без звука', 'Отключает эмбиент и звуковые эффекты', this.settings.muted, (checked) => {
+      this.settings.muted = checked;
+      this.audio.setMuted(checked);
+      this.commit();
+    }));
+
+    const volumeRow = el('div', 'settings-row');
+    const volumeLabel = el('div');
+    volumeLabel.append(el('div', '', 'Громкость'), el('div', 'hint', 'Общая громкость WebAudio'));
+    const volumeInput = el('input') as HTMLInputElement;
+    volumeInput.type = 'range';
+    volumeInput.min = '0';
+    volumeInput.max = '1';
+    volumeInput.step = '0.05';
+    volumeInput.value = String(this.settings.volume);
+    volumeInput.style.minWidth = '130px';
+    volumeInput.addEventListener('input', () => {
+      this.settings.volume = Number(volumeInput.value);
+      this.audio.setVolume(this.settings.volume);
+    });
+    volumeInput.addEventListener('change', () => this.commit());
+    volumeRow.append(volumeLabel, volumeInput);
+    body.append(volumeRow);
+
+    const instField = el('div', 'field');
+    instField.style.marginTop = '16px';
+    instField.append(el('label', 'field__label', 'ID экземпляра друга'));
+    const instInput = el('input', 'input') as HTMLInputElement;
+    instInput.type = 'text';
+    instInput.placeholder = 'Пусто = автоматический выбор';
+    instInput.value = worldStore.preferredInstanceId;
+    const currentInst = worldStore.instance;
+    const instHint = el('div', 'hint', currentInst
+      ? `Текущий экземпляр: ${currentInst.instanceId} (район ${currentInst.districtId}). Смена ID переподключит вас к World Director.`
+      : 'Экземпляр ещё не назначен.');
+    const applyInstBtn = button('Перейти в экземпляр', 'btn btn--ghost', () => {
+      this.actions.onChangeInstance(instInput.value.trim());
+      this.close();
+    });
+    applyInstBtn.style.marginTop = '8px';
+    instField.append(instInput, instHint, applyInstBtn);
+    body.append(instField);
+
+    if (worldStore.minigame && !worldStore.minigame.end) {
+      const resumeBtn = button('🎲 Вернуться в активную мини-игру', 'btn btn--primary', () => {
+        this.close();
+        this.actions.onResumeMatch();
+      });
+      resumeBtn.style.width = '100%';
+      resumeBtn.style.marginBottom = '12px';
+      body.append(resumeBtn);
+    }
+
+    const controlsTitle = el('h3', '', 'Управление');
+    controlsTitle.style.marginTop = '16px';
+    const controls = el('div', 'controls-grid');
+    const rows: Array<[string, string]> = [
+      ['WASD / Стрелки', 'Движение персонажа'],
+      ['E', 'Войти в дверь, поговорить, сесть / встать'],
+      ['ЛКМ / мышь', 'Прицеливание и бросок снежка'],
+      ['Space (удерживать)', 'Расчистка снега перед собой (отпустить — отмена)'],
+      ['I / M', 'Инвентарь / меню'],
+      ['Esc', 'Закрыть окно или открыть меню'],
+      ['Тач-экран', 'Левый стик — ходьба, правый стик — прицел и бросок'],
+    ];
+    for (const [key, desc] of rows) {
+      controls.append(el('span', 'key-cap', key), el('span', '', desc));
+    }
+    body.append(controlsTitle, controls);
+
+    const footer = el('div', 'modal__footer');
+    footer.append(
+      button('Выйти из аккаунта', 'btn btn--danger', () => this.actions.onLogout()),
+      button('Закрыть', 'btn btn--primary', () => this.close()),
+    );
+
+    modal.append(header, body, footer);
+    backdrop.append(modal);
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (e.target === backdrop) this.close();
+    });
+    this.backdrop = backdrop;
+    this.root.append(backdrop);
+  }
+
+  close(): void {
+    this.backdrop?.remove();
+    this.backdrop = null;
+  }
+
+  private buildToggle(title: string, hint: string, checked: boolean, onChange: (checked: boolean) => void): HTMLElement {
+    const row = el('div', 'settings-row');
+    const label = el('div');
+    label.append(el('div', '', title), el('div', 'hint', hint));
+    const wrap = el('label', 'switch');
+    const input = el('input') as HTMLInputElement;
+    input.type = 'checkbox';
+    input.checked = checked;
+    input.addEventListener('change', () => onChange(input.checked));
+    wrap.append(input, el('span', 'switch__track'));
+    row.append(label, wrap);
+    return row;
+  }
+
+  private commit(): void {
+    this.actions.onApplySettings(this.settings);
+  }
+
+  destroy(): void {
+    this.close();
+    clear(this.root);
+  }
+}

@@ -1,0 +1,182 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Auth;
+using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Payments;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Hogsmeade.Tests.Economy;
+
+internal static class EconomyTestHost
+{
+    public static TestServer CreateServer(
+        string environment = "Development",
+        bool devGrantEnabled = true,
+        bool mockPaymentsEnabled = true)
+    {
+        var host = new HostBuilder()
+            .UseEnvironment(environment)
+            .ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["DevAuth:Enabled"] = environment == "Development" ? "true" : "false",
+                    ["MockPayments:Enabled"] = mockPaymentsEnabled ? "true" : "false",
+                    ["DevEconomy:GrantEnabled"] = devGrantEnabled ? "true" : "false",
+                    ["Persistence:Provider"] = "InMemory",
+                });
+            })
+            .ConfigureWebHost(webBuilder =>
+            {
+                webBuilder
+                    .UseTestServer()
+                    .ConfigureServices((context, services) =>
+                    {
+                        services.AddRouting();
+                        services.AddAuthModule(context.Configuration, context.HostingEnvironment);
+                        services.AddAuthorization();
+                        services.AddEconomyModule();
+                        services.AddPaymentsModule(context.Configuration);
+                    })
+                    .Configure(app =>
+                    {
+                        app.UseRouting();
+                        app.UseAuthentication();
+                        app.UseAuthorization();
+                        app.UseEndpoints(endpoints =>
+                        {
+                            endpoints.MapAuthEndpoints();
+                            endpoints.MapEconomyEndpoints();
+                            endpoints.MapPaymentEndpoints();
+                        });
+                    });
+            })
+            .Start();
+
+        return host.GetTestServer();
+    }
+
+    public static async Task<HttpClient> CreateAuthenticatedClientAsync(TestServer server, string displayName = "DevWizard")
+    {
+        var client = server.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/auth/dev-login", new { displayName });
+        response.EnsureSuccessStatusCode();
+        var cookie = response.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal)).Split(';')[0];
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        return client;
+    }
+
+    public static async Task<HttpClient> CreateSignedInClientAsync(TestServer server, string displayName = "ProdWizard")
+    {
+        var context = new DefaultHttpContext
+        {
+            RequestServices = server.Services,
+        };
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString("D")),
+            new Claim(ClaimTypes.Name, displayName),
+        };
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+        await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+        var cookie = context.Response.Headers.SetCookie.ToString().Split(';')[0];
+
+        var client = server.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        return client;
+    }
+}
+
+public sealed class EconomyEndpointsTests
+{
+    [Fact]
+    public async Task EconomyEndpoints_RequireCookieAuthentication()
+    {
+        using var server = EconomyTestHost.CreateServer();
+        using var client = server.CreateClient();
+
+        var wallet = await client.GetAsync("/api/economy/wallet");
+        var catalog = await client.GetAsync("/api/economy/catalog");
+        var purchase = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "k1" });
+        var consume = await client.PostAsJsonAsync("/api/economy/consume", new { itemId = "butterbeer", idempotencyKey = "k2" });
+        var grant = await client.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 100, tickets = 0, idempotencyKey = "k3" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, wallet.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, catalog.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, purchase.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, consume.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, grant.StatusCode);
+    }
+
+    [Fact]
+    public async Task WalletAfterDevLogin_StartsAtZero_AndPurchaseConsumeFlowWorks()
+    {
+        using var server = EconomyTestHost.CreateServer();
+        using var client = await EconomyTestHost.CreateAuthenticatedClientAsync(server);
+
+        var initial = await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet");
+        Assert.NotNull(initial);
+        Assert.Equal(0L, initial.Galleons);
+        Assert.Equal(0L, initial.Tickets);
+
+        var poor = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "buy-poor" });
+        Assert.Equal(HttpStatusCode.PaymentRequired, poor.StatusCode);
+
+        var grant = await client.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 15, tickets = 0, idempotencyKey = "grant-1" });
+        Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
+        var grantReplay = await client.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 15, tickets = 0, idempotencyKey = "grant-1" });
+        Assert.Equal(HttpStatusCode.OK, grantReplay.StatusCode);
+        Assert.Equal(15L, (await grantReplay.Content.ReadFromJsonAsync<AwardTicketsResultDto>())!.Wallet.Galleons);
+
+        var purchase = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "buy-1" });
+        Assert.Equal(HttpStatusCode.OK, purchase.StatusCode);
+        var bought = (await purchase.Content.ReadFromJsonAsync<PurchaseResultDto>())!;
+        Assert.True(bought.Success);
+        Assert.Equal(10L, bought.Wallet.Galleons);
+
+        var replay = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "buy-1" });
+        var replayed = (await replay.Content.ReadFromJsonAsync<PurchaseResultDto>())!;
+        Assert.Equal(bought.LedgerEntryId, replayed.LedgerEntryId);
+        Assert.Equal(10L, replayed.Wallet.Galleons);
+
+        var conflict = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 2, idempotencyKey = "buy-1" });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        var invalid = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 0, idempotencyKey = "buy-invalid" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var consume = await client.PostAsJsonAsync("/api/economy/consume", new { itemId = "butterbeer", idempotencyKey = "consume-1" });
+        Assert.Equal(HttpStatusCode.OK, consume.StatusCode);
+        var consumed = (await consume.Content.ReadFromJsonAsync<ConsumeResultDto>())!;
+        Assert.True(consumed.Success);
+        Assert.True(consumed.Effect!.CosmeticOnly);
+        Assert.Equal(0, consumed.RemainingQuantity);
+
+        var inventory = await client.GetFromJsonAsync<List<InventoryItemDto>>("/api/economy/inventory");
+        Assert.Equal(0, Assert.Single(inventory!).Quantity);
+    }
+
+    [Fact]
+    public async Task DevGrant_IsHiddenOutsideDevelopmentOrWhenFlagDisabled()
+    {
+        using var prodServer = EconomyTestHost.CreateServer(environment: "Production");
+        using var prodClient = await EconomyTestHost.CreateSignedInClientAsync(prodServer);
+        var prodResponse = await prodClient.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 100, tickets = 0, idempotencyKey = "g1" });
+        Assert.Equal(HttpStatusCode.NotFound, prodResponse.StatusCode);
+
+        using var flagOffServer = EconomyTestHost.CreateServer(environment: "Development", devGrantEnabled: false);
+        using var flagOffClient = await EconomyTestHost.CreateAuthenticatedClientAsync(flagOffServer);
+        var flagOffResponse = await flagOffClient.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 100, tickets = 0, idempotencyKey = "g1" });
+        Assert.Equal(HttpStatusCode.NotFound, flagOffResponse.StatusCode);
+    }
+}

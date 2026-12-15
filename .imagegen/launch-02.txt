@@ -1,0 +1,2 @@
+Job log: C:\Users\himer\AppData\Local\Temp\image_generation-job-p7_fgsxr\worker.log
+Job PID file: C:\Users\himer\AppData\Local\Temp\image_generation-job-p7_fgsxr\worker.pid

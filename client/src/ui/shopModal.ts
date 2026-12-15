@@ -1,0 +1,441 @@
+import { ShopItemKind } from '../generated/game';
+import { api, ApiError, describeErrorCode, httpStatusForErrorCode, InventoryItemDto, LedgerEntryDto, ShopItemDto } from '../net/http';
+import { IdempotencyController, isRetryableOperationError } from '../net/idempotency';
+import { SettingsSync } from '../net/settingsSync';
+import { realtimeClient } from '../net/connection';
+import { worldStore } from '../game/worldStore';
+import { ClientSettings, parseCosmeticSlot } from '../settings';
+import { WinterAtlas } from '../art/atlas';
+import { AudioManager } from '../audio/audio';
+import { button, clear, el, formatNumber } from './dom';
+
+export type EconomyTab = 'shop' | 'inventory' | 'ledger';
+
+export interface EconomyModalHooks {
+  onConsumeEffect: (effectKey: string, displayText: string, durationSeconds: number) => void;
+  settings: ClientSettings;
+  settingsSync: SettingsSync;
+}
+
+export class EconomyModal {
+  private readonly root: HTMLElement;
+  private readonly atlas: WinterAtlas;
+  private readonly audio: AudioManager;
+  private readonly hooks: EconomyModalHooks;
+  private readonly operations = new IdempotencyController();
+
+  private backdrop: HTMLElement | null = null;
+  private body: HTMLElement | null = null;
+  private activeTab: EconomyTab = 'shop';
+  private catalog: ShopItemDto[] = [];
+  private catalogLoaded = false;
+
+  constructor(root: HTMLElement, atlas: WinterAtlas, audio: AudioManager, hooks: EconomyModalHooks) {
+    this.root = root;
+    this.atlas = atlas;
+    this.audio = audio;
+    this.hooks = hooks;
+  }
+
+  get isOpen(): boolean {
+    return this.backdrop !== null;
+  }
+
+  open(tab: EconomyTab = 'shop'): void {
+    this.activeTab = tab;
+    if (!this.backdrop) {
+      this.buildShell();
+    }
+    this.renderTabs();
+    void this.loadTab();
+  }
+
+  close(): void {
+    this.backdrop?.remove();
+    this.backdrop = null;
+    this.body = null;
+  }
+
+  private buildShell(): void {
+    const backdrop = el('div', 'modal-backdrop');
+    const modal = el('div', 'modal');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+
+    const header = el('div', 'modal__header');
+    header.append(el('h2', 'modal__title', 'Лавка и кошелёк'));
+    header.append(button('✕', 'btn btn--sm btn--ghost', () => this.close()));
+
+    const tabs = el('div', 'tabs');
+    tabs.dataset.role = 'tabs';
+    this.body = el('div', 'modal__body');
+
+    modal.append(header, tabs, this.body);
+    backdrop.append(modal);
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (e.target === backdrop) this.close();
+    });
+    this.backdrop = backdrop;
+    this.root.append(backdrop);
+  }
+
+  private renderTabs(): void {
+    const tabs = this.backdrop?.querySelector<HTMLElement>('[data-role="tabs"]');
+    if (!tabs) return;
+    clear(tabs);
+    const defs: Array<[EconomyTab, string]> = [
+      ['shop', '🛒 Магазин'],
+      ['inventory', '🎒 Инвентарь'],
+      ['ledger', '📜 История'],
+    ];
+    for (const [id, label] of defs) {
+      const tabBtn = button(label, `tab ${this.activeTab === id ? 'is-active' : ''}`, () => {
+        this.audio.play('ui');
+        this.activeTab = id;
+        this.renderTabs();
+        void this.loadTab();
+      });
+      tabBtn.dataset.testid = `economy-tab-${id}`;
+      tabBtn.setAttribute('role', 'tab');
+      tabBtn.setAttribute('aria-selected', String(this.activeTab === id));
+      tabs.append(tabBtn);
+    }
+  }
+
+  private async loadTab(): Promise<void> {
+    if (!this.body) return;
+    clear(this.body);
+    try {
+      if (this.activeTab === 'shop') await this.renderShop();
+      else if (this.activeTab === 'inventory') await this.renderInventory();
+      else if (this.activeTab === 'ledger') await this.renderLedger();
+    } catch (error) {
+      if (!this.body) return;
+      this.body.append(el('div', 'error-text', describeHttpError(error)));
+    }
+  }
+
+  private async ensureCatalog(): Promise<void> {
+    if (this.catalogLoaded) return;
+    const httpCatalog = await api.getCatalog();
+    this.catalog = httpCatalog.items;
+    this.catalogLoaded = true;
+  }
+
+  private async renderShop(): Promise<void> {
+    if (!this.body) return;
+    await this.ensureCatalog();
+    if (!worldStore.wallet) {
+      const wallet = await api.getWallet().catch(() => null);
+      if (wallet) {
+        worldStore.updateWallet({
+          galleons: BigInt(wallet.galleons),
+          tickets: BigInt(wallet.tickets),
+          version: BigInt(wallet.version),
+          updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+        });
+      }
+    }
+
+    const balance = el('div', 'info-text');
+    balance.style.marginBottom = '14px';
+    balance.textContent = worldStore.wallet
+      ? `Ваш баланс: ${formatNumber(worldStore.wallet.galleons)} галлеонов, ${formatNumber(worldStore.wallet.tickets)} билетов. Галлеоны тратятся на товары, билеты из мини-игр — на косметические награды.`
+      : 'Баланс загружается…';
+    this.body.append(balance);
+
+    const grid = el('div', 'shop-grid');
+    for (const item of this.catalog) {
+      grid.append(this.buildShopCard(item));
+    }
+    this.body.append(grid);
+  }
+
+  private buildShopCard(item: ShopItemDto): HTMLElement {
+    const isTicketReward = Boolean(item.priceTickets && item.priceTickets > 0);
+    const card = el('div', 'shop-card');
+    card.dataset.testid = `shop-item-${item.itemId}`;
+    const head = el('div', 'shop-card__head');
+    const icon = el('span', 'shop-card__icon');
+    this.atlas.applyIcon(icon, `icon_${item.iconKey || item.itemId}`, 1.25);
+    const titleWrap = el('div');
+    const priceLabel = isTicketReward
+      ? `🎟 ${item.priceTickets} бил.`
+      : `${item.priceGalleons} гал.`;
+    titleWrap.append(el('h3', 'shop-card__title', item.title), el('div', 'shop-card__price', priceLabel));
+    head.append(icon, titleWrap);
+
+    const desc = el('p', 'shop-card__desc', item.description);
+    const actions = el('div', 'shop-card__actions');
+    const qty = el('input', 'input qty-input') as HTMLInputElement;
+    qty.type = 'number';
+    qty.min = '1';
+    qty.max = '99';
+    qty.value = '1';
+    qty.setAttribute('aria-label', `Количество: ${item.title}`);
+    qty.dataset.testid = `shop-qty-${item.itemId}`;
+
+    const buyBtn = button(isTicketReward ? 'Обменять' : 'Купить', 'btn btn--primary', async () => {
+      this.audio.unlock();
+      const quantity = isTicketReward ? 1 : Math.max(1, Math.min(99, Math.floor(Number(qty.value) || 1)));
+      const scope = isTicketReward ? `redeem:${item.itemId}` : `ws-buy:${item.itemId}:${quantity}`;
+      if (this.operations.isPending(scope)) return;
+      qty.disabled = true;
+      buyBtn.disabled = true;
+      buyBtn.textContent = isTicketReward ? 'Обмен…' : 'Покупка…';
+      try {
+        const outcome = await this.operations.run(scope, async (key) => {
+          if (isTicketReward) {
+            const result = await api.redeemItem(item.itemId, key);
+            if (!result.success) {
+              const insufficient = result.errorCode === 13;
+              throw new ApiError(
+                httpStatusForErrorCode(result.errorCode),
+                insufficient ? 'Недостаточно призовых билетов. Выигрывайте их в мини-играх!' : result.message || describeErrorCode(result.errorCode),
+                result.errorCode,
+              );
+            }
+            return result;
+          }
+
+          const result = await realtimeClient.requestPurchase(item.itemId, quantity, key);
+          if (!result.success) {
+            throw new ApiError(httpStatusForErrorCode(result.errorCode), describeErrorCode(result.errorCode), result.errorCode);
+          }
+          return result;
+        }, isRetryableOperationError);
+
+        if (outcome.ok) {
+          this.audio.play('purchase');
+          const wallet = outcome.value.wallet;
+          if (wallet) {
+            worldStore.updateWallet({
+              galleons: BigInt(wallet.galleons),
+              tickets: BigInt(wallet.tickets),
+              version: BigInt(wallet.version),
+              updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+            });
+          }
+          this.toastLocal(
+            isTicketReward ? `Получено за билеты: ${item.title}. Наденьте во вкладке «Инвентарь»!` : `Куплено: ${item.title} ×${quantity}`,
+            'success',
+          );
+        } else {
+          const err = outcome.error;
+          const msg = err instanceof Error ? err.message : 'Ошибка покупки.';
+          this.toastLocal(msg, 'warning');
+          if (err instanceof ApiError && err.status === 402 && !isTicketReward) {
+            this.toastLocal('Пополнить галлеоны можно во вкладке DEV MOCK.', 'info');
+          }
+        }
+      } finally {
+        qty.disabled = false;
+        buyBtn.disabled = false;
+        buyBtn.textContent = isTicketReward ? 'Обменять' : 'Купить';
+      }
+    });
+
+    buyBtn.dataset.testid = isTicketReward ? `shop-redeem-${item.itemId}` : `shop-buy-${item.itemId}`;
+    if (isTicketReward) {
+      actions.append(buyBtn);
+    } else {
+      actions.append(qty, buyBtn);
+    }
+    card.append(head, desc, actions);
+    return card;
+  }
+
+  private async renderInventory(): Promise<void> {
+    if (!this.body) return;
+    const [items, wallet] = await Promise.all([api.getInventory(), api.getWallet(), this.ensureCatalog()]);
+    worldStore.updateWallet({
+      galleons: BigInt(wallet.galleons),
+      tickets: BigInt(wallet.tickets),
+      version: BigInt(wallet.version),
+      updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+    });
+
+    const balance = el('div', 'info-text');
+    balance.style.marginBottom = '12px';
+    balance.textContent = `Баланс: ${formatNumber(wallet.galleons)} галлеонов · ${formatNumber(wallet.tickets)} билетов`;
+    this.body.append(balance);
+
+    if (items.length === 0) {
+      this.body.append(el('div', 'hint', 'Инвентарь пока пуст. Загляните в магазин или закажите сливочное пиво у бармена в таверне.'));
+      return;
+    }
+
+    const list = el('div', 'list');
+    for (const entry of items) {
+      list.append(this.buildInventoryRow(entry));
+    }
+    this.body.append(list);
+  }
+
+  private buildInventoryRow(entry: InventoryItemDto): HTMLElement {
+    const row = el('div', 'list-row');
+    const main = el('div', 'list-row__main');
+    const icon = el('span', 'shop-card__icon');
+    this.atlas.applyIcon(icon, `icon_${entry.itemId}`, 1);
+    const textWrap = el('div');
+    textWrap.append(
+      el('div', 'list-row__title', itemTitle(entry.itemId)),
+      el('div', 'list-row__sub', `Количество: ${entry.quantity}`),
+    );
+    main.append(icon, textWrap);
+
+    const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
+    if (catalogItem?.kind === ShopItemKind.COSMETIC) {
+      row.append(main, this.buildEquipButton(entry, catalogItem));
+      return row;
+    }
+
+    const scope = `consume:${entry.id}`;
+    const useBtn = button('Использовать', 'btn btn--sm btn--primary', async () => {
+      useBtn.disabled = true;
+      useBtn.textContent = '…';
+      const outcome = await this.operations.run(scope, async (key) => {
+        const result = await api.consumeItem(entry.itemId, key, 1);
+        if (!result.success) {
+          throw new ApiError(httpStatusForErrorCode(result.errorCode), result.message || describeErrorCode(result.errorCode), result.errorCode);
+        }
+        return result;
+      }, isRetryableOperationError);
+
+      useBtn.disabled = false;
+      useBtn.textContent = 'Использовать';
+      if (outcome.ok) {
+        const effect = outcome.value.effect;
+        if (effect) {
+          this.hooks.onConsumeEffect(effect.effectKey, effect.displayText, effect.durationSeconds);
+        } else {
+          this.audio.play('consume');
+        }
+        this.toastLocal(effect?.displayText ?? 'Предмет использован!', 'success');
+        if (outcome.value.wallet) {
+          worldStore.updateWallet({
+            galleons: BigInt(outcome.value.wallet.galleons),
+            tickets: BigInt(outcome.value.wallet.tickets),
+            version: BigInt(outcome.value.wallet.version),
+            updatedServerTick: 0n,
+          });
+        }
+        void this.loadTab();
+      } else {
+        this.toastLocal(outcome.error instanceof Error ? outcome.error.message : 'Не удалось использовать предмет.', 'error');
+      }
+    });
+    useBtn.dataset.testid = `inventory-use-${entry.itemId}`;
+    row.append(main, useBtn);
+    return row;
+  }
+
+  private buildEquipButton(entry: InventoryItemDto, catalogItem: ShopItemDto): HTMLElement {
+    const slot = parseCosmeticSlot(catalogItem.metadataJson);
+    const equipped = this.hooks.settingsSync.getEquippedCosmetics();
+    const isEquipped = Boolean(slot && equipped[slot] === entry.itemId);
+    const toggleBtn = button(isEquipped ? 'Снять' : 'Надеть', `btn btn--sm ${isEquipped ? 'btn--ghost' : 'btn--primary'}`, async () => {
+      if (!slot) {
+        this.toastLocal('Для этого предмета не задан слот внешности.', 'warning');
+        return;
+      }
+      toggleBtn.disabled = true;
+      toggleBtn.textContent = '…';
+      const next = { ...this.hooks.settingsSync.getEquippedCosmetics() };
+      if (isEquipped) {
+        delete next[slot];
+      } else {
+        next[slot] = entry.itemId;
+      }
+      try {
+        await this.hooks.settingsSync.setEquippedCosmetics(next, this.hooks.settings);
+        this.audio.play('ui');
+        this.toastLocal(isEquipped ? `Снято: ${itemTitle(entry.itemId)}` : `Надето: ${itemTitle(entry.itemId)}`, 'success');
+        await this.loadTab();
+      } catch (error) {
+        this.toastLocal(describeHttpError(error), 'error');
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = isEquipped ? 'Снять' : 'Надеть';
+      }
+    });
+    toggleBtn.dataset.testid = `inventory-equip-${entry.itemId}`;
+    return toggleBtn;
+  }
+
+  private async renderLedger(): Promise<void> {
+    if (!this.body) return;
+    const entries: LedgerEntryDto[] = await api.getLedger(50);
+    if (entries.length === 0) {
+      this.body.append(el('div', 'hint', 'Операций пока не было.'));
+      return;
+    }
+    const list = el('div', 'list');
+    for (const entry of entries) {
+      const row = el('div', 'list-row');
+      const main = el('div');
+      main.append(
+        el('div', 'list-row__title', reasonLabel(entry.reason, entry.itemId)),
+        el('div', 'list-row__sub', new Date(entry.createdAtUtc).toLocaleString('ru-RU')),
+      );
+      const deltas = el('div');
+      if (entry.galleonsDelta !== 0) {
+        deltas.append(el('div', entry.galleonsDelta > 0 ? 'delta-pos' : 'delta-neg',
+          `${entry.galleonsDelta > 0 ? '+' : ''}${formatNumber(entry.galleonsDelta)} гал.`));
+      }
+      if (entry.ticketsDelta !== 0) {
+        deltas.append(el('div', entry.ticketsDelta > 0 ? 'delta-pos' : 'delta-neg',
+          `${entry.ticketsDelta > 0 ? '+' : ''}${formatNumber(entry.ticketsDelta)} бил.`));
+      }
+      row.append(main, deltas);
+      list.append(row);
+    }
+    this.body.append(list);
+  }
+
+  private toastLocal(message: string, tone: 'info' | 'success' | 'warning' | 'error'): void {
+    worldStore.emit('notice', { message, tone });
+  }
+
+  destroy(): void {
+    this.close();
+    clear(this.root);
+  }
+}
+
+function itemTitle(itemId: string): string {
+  switch (itemId) {
+    case 'butterbeer': return 'Сливочное пиво';
+    case 'hot_cocoa': return 'Зимнее горячее какао';
+    case 'gingerbread_cookie': return 'Имбирный пряник';
+    case 'honeydukes_gift': return 'Подарочная коробка «Мёд и дюки»';
+    case 'festive_robe': return 'Праздничная бордовая мантия';
+    case 'wand_trail_starlight': return 'Звёздный след волшебной палочки';
+    case 'scarf_frost_knit': return 'Морозный вязаный шарф';
+    case 'robe_midnight_snow': return 'Мантия полуночного снега';
+    default: return itemId;
+  }
+}
+
+function reasonLabel(reason: string, itemId?: string | null): string {
+  if (itemId) return `${reasonLabel(reason)}: ${itemTitle(itemId)}`;
+  switch (reason) {
+    case 'dev_grant': return 'DEV-начисление';
+    case 'purchase': return 'Покупка';
+    case 'redeem': return 'Обмен билетов';
+    case 'consume': return 'Использование';
+    case 'payment': return 'Mock-платёж';
+    case 'minigame_entry': return 'Взнос в мини-игру';
+    case 'minigame_reward': return 'Награда за мини-игру';
+    default: return reason;
+  }
+}
+
+function describeHttpError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Сессия истекла. Войдите заново.';
+    return `${error.message}${error.status ? ` (HTTP ${error.status})` : ''}`;
+  }
+  return error instanceof Error ? error.message : 'Неизвестная ошибка.';
+}
+
+export { ShopItemKind };
