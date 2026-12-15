@@ -113,6 +113,48 @@ public sealed class GobstonesTests
     }
 
     [Fact]
+    public void RejectMessages_UseUpdatedRussianWording()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinGobstones(seed: 2);
+        var matchId = join.State!.MatchId;
+        Assert.Equal("alice", MiniGameTestHarness.ReadActivePlayer(join.State));
+
+        var unknown = h.Manager.Command("alice", matchId, 1, "{\"type\":\"flip\"}");
+        Assert.False(unknown.Accepted);
+        Assert.Equal(MiniGameErrorCode.UnknownCommand, unknown.ErrorCode);
+        Assert.Equal("Неизвестная команда. Используйте {\"type\":\"shoot\",...}.", unknown.Message);
+
+        var outOfTurn = h.Manager.Command("bob", matchId, 1, "{\"type\":\"shoot\",\"ballId\":\"p2-b1\",\"angleDeg\":0,\"power\":0.5}");
+        Assert.False(outOfTurn.Accepted);
+        Assert.Equal(MiniGameErrorCode.OutOfTurn, outOfTurn.ErrorCode);
+        Assert.Equal("Сейчас ход соперника.", outOfTurn.Message);
+
+        var missingBall = h.Manager.Command("alice", matchId, 2, "{\"type\":\"shoot\",\"angleDeg\":0,\"power\":0.5}");
+        Assert.False(missingBall.Accepted);
+        Assert.Equal(MiniGameErrorCode.InvalidAction, missingBall.ErrorCode);
+        Assert.Equal("Не указан ballId.", missingBall.Message);
+
+        var opponentBall = h.Manager.Command("alice", matchId, 3, "{\"type\":\"shoot\",\"ballId\":\"p2-b1\",\"angleDeg\":0,\"power\":0.5}");
+        Assert.False(opponentBall.Accepted);
+        Assert.Equal(MiniGameErrorCode.InvalidAction, opponentBall.ErrorCode);
+        Assert.Equal("Бить можно только своим шаром.", opponentBall.Message);
+
+        var invalidPower = h.Manager.Command("alice", matchId, 4, "{\"type\":\"shoot\",\"ballId\":\"p1-b1\",\"angleDeg\":0,\"power\":0}");
+        Assert.False(invalidPower.Accepted);
+        Assert.Equal(MiniGameErrorCode.InvalidAction, invalidPower.ErrorCode);
+        Assert.Equal("power должен быть в диапазоне (0, 1].", invalidPower.Message);
+
+        var validShot = h.Manager.Command("alice", matchId, 5, "{\"type\":\"shoot\",\"ballId\":\"p1-b1\",\"angleDeg\":0,\"power\":0.5}");
+        Assert.True(validShot.Accepted, validShot.Message);
+
+        var ballsMoving = h.Manager.Command("alice", matchId, 6, "{\"type\":\"shoot\",\"ballId\":\"p1-b2\",\"angleDeg\":0,\"power\":0.5}");
+        Assert.False(ballsMoving.Accepted);
+        Assert.Equal(MiniGameErrorCode.InvalidAction, ballsMoving.ErrorCode);
+        Assert.Equal("Шары ещё движутся — дождитесь их остановки.", ballsMoving.Message);
+    }
+
+    [Fact]
     public void Physics_BallBallCollision_TransfersMomentum()
     {
         var h = new MiniGameTestHarness();
@@ -310,6 +352,18 @@ public sealed class GobstonesTests
         var completion = h.Manager.GetMatchResult(matchId)!;
         Assert.Equal("turn_timeout_forfeit", completion.Reason);
         Assert.Equal("bob", completion.WinnerPlayerId);
+        Assert.False(completion.IsDraw);
+
+        var winner = Assert.Single(completion.Rewards, r => r.PlayerId == "bob");
+        Assert.Equal(3, winner.Tickets);
+        Assert.Equal("winner", winner.RewardKind);
+        var loser = Assert.Single(completion.Rewards, r => r.PlayerId == "alice");
+        Assert.Equal(1, loser.Tickets);
+        Assert.Equal("participant", loser.RewardKind);
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        Assert.Equal("bob", resultDoc.RootElement.GetProperty("winnerId").GetString());
+        Assert.False(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
     }
 
     [Fact]
@@ -360,6 +414,47 @@ public sealed class GobstonesTests
     }
 
     [Fact]
+    public void TurnLimit_HigherScoreWins_WithWinnerAndLoserRewards()
+    {
+        var options = new MiniGamesOptions();
+        options.GobstonesRules.MaxTurns = 2;
+        var h = new MiniGameTestHarness(options);
+        var join = h.JoinGobstones(seed: 2);
+        var matchId = join.State!.MatchId;
+        Assert.Equal("alice", MiniGameTestHarness.ReadActivePlayer(join.State));
+
+        // Turn 1: alice pockets her own ball into the top-left corner, awarding bob +1 and passing the turn.
+        var angle = (Math.Atan2(-100.0, -160.0) * 180.0 / Math.PI).ToString("R", CultureInfo.InvariantCulture);
+        var firstShot = h.Manager.Command("alice", matchId, 1, $"{{\"type\":\"shoot\",\"ballId\":\"p1-b1\",\"angleDeg\":{angle},\"power\":0.9}}");
+        Assert.True(firstShot.Accepted, firstShot.Message);
+        AdvanceUntilRest(h, matchId);
+        Assert.Equal("bob", MiniGameTestHarness.ReadActivePlayer(h.Manager.GetPersonalizedState("bob", matchId)!));
+
+        // Turn 2: bob plays a harmless shot so the match ends by turn_limit with bob ahead 1:0.
+        var secondShot = h.Manager.Command("bob", matchId, 1, "{\"type\":\"shoot\",\"ballId\":\"p2-b2\",\"angleDeg\":0,\"power\":0.2}");
+        Assert.True(secondShot.Accepted, secondShot.Message);
+        AdvanceUntilRest(h, matchId);
+
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("turn_limit", completion!.Reason);
+        Assert.False(completion.IsDraw);
+        Assert.Equal("bob", completion.WinnerPlayerId);
+
+        var winner = Assert.Single(completion.Rewards, r => r.PlayerId == "bob");
+        Assert.Equal(3, winner.Tickets);
+        Assert.Equal("winner", winner.RewardKind);
+        var loser = Assert.Single(completion.Rewards, r => r.PlayerId == "alice");
+        Assert.Equal(1, loser.Tickets);
+        Assert.Equal("participant", loser.RewardKind);
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        Assert.Equal("bob", resultDoc.RootElement.GetProperty("winnerId").GetString());
+        Assert.False(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
+    }
+
+    [Fact]
     public void Disconnect_ReconnectWithinGrace_KeepsMatchAlive_BeyondGraceForfeits()
     {
         var h = new MiniGameTestHarness();
@@ -387,6 +482,85 @@ public sealed class GobstonesTests
         Assert.NotNull(completion);
         Assert.Equal("disconnect_forfeit", completion!.Reason);
         Assert.Equal("bob", completion.WinnerPlayerId);
+    }
+
+    [Fact]
+    public void BothDisconnected_WaitsForSecondGrace_ThenDraws()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinGobstones(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+        h.Clock.AdvanceSeconds(10);
+        h.Manager.Disconnect("bob");
+
+        // Alice has been disconnected for 35s (grace expired), bob for 25s (still within grace).
+        h.Clock.AdvanceSeconds(25);
+        h.Manager.Tick();
+
+        Assert.Equal("active", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        Assert.Null(h.Manager.GetMatchResult(matchId));
+
+        // Bob's grace expires as well (31s disconnected) -> both disconnected -> draw.
+        h.Clock.AdvanceSeconds(6);
+        h.Manager.Tick();
+
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(h.Manager.GetPersonalizedState("alice", matchId)!));
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("both_disconnected", completion!.Reason);
+        Assert.True(completion.IsDraw);
+        Assert.Null(completion.WinnerPlayerId);
+
+        Assert.Equal(2, completion.Rewards.Count);
+        Assert.All(completion.Rewards, r =>
+        {
+            Assert.Contains(r.PlayerId, new[] { "alice", "bob" });
+            Assert.Equal(1, r.Tickets);
+            Assert.Equal("draw", r.RewardKind);
+        });
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        // MiniGameJson omits null properties (WhenWritingNull), so a draw has no winnerId in JSON.
+        Assert.False(resultDoc.RootElement.TryGetProperty("winnerId", out _));
+        Assert.True(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
+    }
+
+    [Fact]
+    public void BothDisconnected_OneExpired_ReconnectOther_ImmediatelyWinsByForfeit()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinGobstones(seed: 2);
+        var matchId = join.State!.MatchId;
+
+        h.Manager.Disconnect("alice");
+        h.Clock.AdvanceSeconds(10);
+        h.Manager.Disconnect("bob");
+
+        // Alice's grace has expired (35s), bob is still within grace (25s).
+        h.Clock.AdvanceSeconds(25);
+        var snapshot = h.Manager.Reconnect("bob");
+
+        Assert.NotNull(snapshot);
+        Assert.Equal("finished", MiniGameTestHarness.ReadPhase(snapshot!));
+
+        var completion = h.Manager.GetMatchResult(matchId);
+        Assert.NotNull(completion);
+        Assert.Equal("disconnect_forfeit", completion!.Reason);
+        Assert.Equal("bob", completion.WinnerPlayerId);
+        Assert.False(completion.IsDraw);
+
+        var winner = Assert.Single(completion.Rewards, r => r.PlayerId == "bob");
+        Assert.Equal(3, winner.Tickets);
+        Assert.Equal("winner", winner.RewardKind);
+        var loser = Assert.Single(completion.Rewards, r => r.PlayerId == "alice");
+        Assert.Equal(1, loser.Tickets);
+        Assert.Equal("participant", loser.RewardKind);
+
+        using var resultDoc = JsonDocument.Parse(completion.ResultJson);
+        Assert.Equal("bob", resultDoc.RootElement.GetProperty("winnerId").GetString());
+        Assert.False(resultDoc.RootElement.GetProperty("isDraw").GetBoolean());
     }
 
     [Fact]
