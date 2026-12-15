@@ -260,38 +260,44 @@ public sealed class RealtimeConnectionHandler(
         var interval = TimeSpan.FromSeconds(Math.Max(1, options.Value.HeartbeatIntervalSeconds));
         var helloTimeout = TimeSpan.FromSeconds(Math.Max(1, options.Value.HelloTimeoutSeconds));
 
-        while (!linked.IsCancellationRequested && session.ActiveSocketState == WebSocketState.Open)
+        try
         {
-            await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, linked.Token).ConfigureAwait(false);
-            var sinceReceived = session.SinceLastReceived();
-            if (!session.HandshakeCompleted && sinceReceived > helloTimeout)
+            while (!linked.IsCancellationRequested && session.ActiveSocketState == WebSocketState.Open)
             {
-                session.Enqueue(MessageType.Error, new Error
+                await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, linked.Token).ConfigureAwait(false);
+                var sinceReceived = session.SinceLastReceived();
+                if (!session.HandshakeCompleted && sinceReceived > helloTimeout)
                 {
-                    Code = ErrorCode.Unauthenticated,
-                    Message = "ClientHello handshake timed out.",
-                    Fatal = true,
-                });
-                session.InitiateClose(WebSocketCloseStatus.PolicyViolation, "Handshake timeout");
-                return;
-            }
+                    session.Enqueue(MessageType.Error, new Error
+                    {
+                        Code = ErrorCode.Unauthenticated,
+                        Message = "ClientHello handshake timed out.",
+                        Fatal = true,
+                    });
+                    session.InitiateClose(WebSocketCloseStatus.PolicyViolation, "Handshake timeout");
+                    return;
+                }
 
-            if (sinceReceived > session.HeartbeatTimeout)
-            {
-                logger.LogInformation("Heartbeat timeout for player {PlayerId} connection {ConnectionId}", session.PlayerId, session.ConnectionId);
-                await session.CloseAsync(WebSocketCloseStatus.NormalClosure, "Heartbeat timeout").ConfigureAwait(false);
-                return;
-            }
-
-            if (session.SinceLastPing() >= interval)
-            {
-                session.Enqueue(MessageType.Ping, new Ping
+                if (sinceReceived > session.HeartbeatTimeout)
                 {
-                    Nonce = (ulong)Random.Shared.NextInt64(1, long.MaxValue),
-                    ClientTimeUnixMs = (ulong)timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
-                });
-                session.MarkPingSent();
+                    logger.LogInformation("Heartbeat timeout for player {PlayerId} connection {ConnectionId}", session.PlayerId, session.ConnectionId);
+                    await session.CloseAsync(WebSocketCloseStatus.NormalClosure, "Heartbeat timeout").ConfigureAwait(false);
+                    return;
+                }
+
+                if (session.SinceLastPing() >= interval)
+                {
+                    session.Enqueue(MessageType.Ping, new Ping
+                    {
+                        Nonce = (ulong)Random.Shared.NextInt64(1, long.MaxValue),
+                        ClientTimeUnixMs = (ulong)timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                    });
+                    session.MarkPingSent();
+                }
             }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 }

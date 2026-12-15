@@ -61,6 +61,7 @@ public sealed class WorldChunkCache
     public int BaseChunkCacheCount => _baseChunks.Count;
     public int OverlayCacheCount => _overlays.Count;
     public int OverlayLruCapacity => _overlayLru.Capacity;
+    public int OverlayLruCount => _overlayLru.Count;
 
     private BoundedLruCache<TKey, TValue> CreateLru<TKey, TValue>(int capacity, string tier) where TKey : notnull =>
         new(capacity, onEvicted: (_, _) => _metrics?.ChunkCacheEvictions.Add(1, new KeyValuePair<string, object?>("cache", tier)));
@@ -215,27 +216,44 @@ public sealed class WorldChunkCache
 
     public long GetNextSnowCycle(int chunkX, int chunkY, int localX, int localY)
     {
-        var overlay = GetOrCreateOverlay(chunkX, chunkY);
-        lock (overlay.Gate)
+        while (true)
         {
-            var key = (localX, localY);
-            overlay.Cycles[key] = overlay.Cycles.GetValueOrDefault(key) + 1;
-            return overlay.Cycles[key];
+            var overlay = GetOrCreateOverlay(chunkX, chunkY);
+            lock (overlay.Gate)
+            {
+                if (Volatile.Read(ref overlay.Evicted) != 0)
+                {
+                    continue;
+                }
+
+                var key = (localX, localY);
+                overlay.Cycles[key] = overlay.Cycles.GetValueOrDefault(key) + 1;
+                return overlay.Cycles[key];
+            }
         }
     }
 
     public void ApplySnowDelta(int chunkX, int chunkY, SnowDelta delta)
     {
-        var overlay = GetOrCreateOverlay(chunkX, chunkY);
         var stamped = delta.Clone();
         stamped.ChunkX = chunkX;
         stamped.ChunkY = chunkY;
-        lock (overlay.Gate)
+        while (true)
         {
-            overlay.Deltas[(stamped.Tile.X, stamped.Tile.Y)] = stamped;
-            overlay.RecentRestores.RemoveAll(r => r.Delta.Tile.X == stamped.Tile.X && r.Delta.Tile.Y == stamped.Tile.Y);
-            overlay.DirtyTiles.Add((stamped.Tile.X, stamped.Tile.Y));
-            overlay.Version++;
+            var overlay = GetOrCreateOverlay(chunkX, chunkY);
+            lock (overlay.Gate)
+            {
+                if (Volatile.Read(ref overlay.Evicted) != 0)
+                {
+                    continue;
+                }
+
+                overlay.Deltas[(stamped.Tile.X, stamped.Tile.Y)] = stamped;
+                overlay.RecentRestores.RemoveAll(r => r.Delta.Tile.X == stamped.Tile.X && r.Delta.Tile.Y == stamped.Tile.Y);
+                overlay.DirtyTiles.Add((stamped.Tile.X, stamped.Tile.Y));
+                overlay.Version++;
+                return;
+            }
         }
     }
 
@@ -558,9 +576,26 @@ public sealed class WorldChunkCache
 
     private ChunkOverlay GetOrCreateOverlay(int chunkX, int chunkY)
     {
-        var overlay = _overlays.GetOrAdd((chunkX, chunkY), _ => new ChunkOverlay());
-        _overlayLru.GetOrAdd((chunkX, chunkY), _ => overlay);
-        return overlay;
+        var key = (chunkX, chunkY);
+        while (true)
+        {
+            var overlay = _overlays.GetOrAdd(key, _ => new ChunkOverlay());
+            if (Volatile.Read(ref overlay.Evicted) != 0)
+            {
+                _overlays.TryRemove(new KeyValuePair<(int X, int Y), ChunkOverlay>(key, overlay));
+                _overlayLru.RemoveIfMatches(key, overlay);
+                continue;
+            }
+
+            _overlayLru.Set(key, overlay);
+            if (Volatile.Read(ref overlay.Evicted) == 0)
+            {
+                return overlay;
+            }
+
+            _overlays.TryRemove(new KeyValuePair<(int X, int Y), ChunkOverlay>(key, overlay));
+            _overlayLru.RemoveIfMatches(key, overlay);
+        }
     }
 
     private async Task<ChunkOverlay> GetOrLoadOverlayAsync(int chunkX, int chunkY, CancellationToken cancellationToken)
@@ -670,6 +705,7 @@ public sealed class WorldChunkCache
         }
 
         var removed = _overlays.TryRemove(new KeyValuePair<(int X, int Y), ChunkOverlay>(key, overlay));
+        _overlayLru.RemoveIfMatches(key, overlay);
         if (removed)
         {
             _metrics?.ChunkCacheEvictions.Add(1, new KeyValuePair<string, object?>("cache", "overlay"));

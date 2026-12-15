@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, DEFAULT_REQUEST_TIMEOUT_MS, requestJson } from './http';
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+}
+
+function pendingUntilAbort(): (path: string, init?: RequestInit) => Promise<Response> {
+  return (_path, init) => new Promise<Response>((_resolve, reject) => {
+    if (init?.signal?.aborted) {
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+      return;
+    }
+    init?.signal?.addEventListener('abort', () => {
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    });
+  });
+}
+
+describe('requestJson', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses a 15 second default timeout', () => {
+    expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(15_000);
+  });
+
+  it('parses successful JSON responses and sends expected request options', async () => {
+    const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => jsonResponse({ ok: true, value: 42 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await requestJson<{ ok: boolean; value: number }>('/api/test', {
+      method: 'POST',
+      body: JSON.stringify({ hello: 'world' }),
+    });
+
+    expect(result).toEqual({ ok: true, value: 42 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const call = fetchMock.mock.calls[0];
+    expect(call[0]).toBe('/api/test');
+    const init = call[1];
+    expect(init?.method).toBe('POST');
+    expect(init?.credentials).toBe('same-origin');
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+    const headers = init?.headers as Headers;
+    expect(headers.get('Accept')).toBe('application/json');
+    expect(headers.get('Content-Type')).toBe('application/json');
+  });
+
+  it('returns undefined for 204 responses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
+
+    await expect(requestJson('/api/empty')).resolves.toBeUndefined();
+  });
+
+  it('aborts the request and throws ApiError status 0 on timeout', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(pendingUntilAbort());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = requestJson('/api/slow', {}, 50);
+    const captured = promise.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(50);
+    const error = await captured;
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect((error as ApiError).message).toBe('Сервер не ответил вовремя. Попробуйте ещё раз.');
+    const init = fetchMock.mock.calls[0][1];
+    expect(init?.signal?.aborted).toBe(true);
+  });
+
+  it('aborts when the externally provided signal fires', async () => {
+    const external = new AbortController();
+    const fetchMock = vi.fn(pendingUntilAbort());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = requestJson('/api/slow', { signal: external.signal }, 10_000);
+    const captured = promise.catch((error: unknown) => error);
+    external.abort();
+    const error = await captured;
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
+  it('does not leak timeout timers after a completed request', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ok: true })));
+
+    await expect(requestJson('/api/fast', {}, 10_000)).resolves.toEqual({ ok: true });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('parses Retry-After seconds into ApiError for 429 responses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(
+      { message: 'Too many requests', errorCode: 6 },
+      429,
+      { 'Retry-After': '12' },
+    )));
+
+    const error = await requestJson('/api/limited').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(429);
+      expect(error.message).toBe('Too many requests');
+      expect(error.code).toBe(6);
+      expect(error.retryAfterSeconds).toBe(12);
+    }
+  });
+
+  it('leaves retryAfterSeconds undefined when Retry-After is missing or not integer seconds', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Slow down' }, 429, { 'Retry-After': 'soon' })));
+
+    const error = await requestJson('/api/limited').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(429);
+      expect(error.retryAfterSeconds).toBeUndefined();
+    }
+  });
+
+  it('extracts error messages from non-ok JSON responses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Bad input', errorCode: 'INVALID_PAYLOAD' }, 400)));
+
+    const error = await requestJson('/api/bad').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(400);
+      expect(error.message).toBe('Bad input');
+      expect(error.code).toBe('INVALID_PAYLOAD');
+    }
+  });
+
+  it('uses short plain-text bodies and falls back to HTTP status text', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('Plain failure', { status: 500 }))
+      .mockResolvedValueOnce(new Response('', { status: 503, statusText: 'Service Unavailable' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const plainError = await requestJson('/api/plain').catch((e: unknown) => e);
+    expect(plainError).toBeInstanceOf(ApiError);
+    if (plainError instanceof ApiError) {
+      expect(plainError.status).toBe(500);
+      expect(plainError.message).toBe('Plain failure');
+    }
+
+    const fallbackError = await requestJson('/api/status').catch((e: unknown) => e);
+    expect(fallbackError).toBeInstanceOf(ApiError);
+    if (fallbackError instanceof ApiError) {
+      expect(fallbackError.status).toBe(503);
+      expect(fallbackError.message).toBe('HTTP 503 Service Unavailable');
+    }
+  });
+});

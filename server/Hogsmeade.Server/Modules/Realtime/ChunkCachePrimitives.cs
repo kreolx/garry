@@ -93,6 +93,62 @@ public sealed class BoundedLruCache<TKey, TValue> where TKey : notnull
         }
     }
 
+    public bool RemoveIfMatches(TKey key, TValue value)
+    {
+        lock (_gate)
+        {
+            if (!_map.TryGetValue(key, out var node) || !EqualityComparer<TValue>.Default.Equals(node.Value.Value, value))
+            {
+                return false;
+            }
+
+            _map.Remove(key);
+            _lru.Remove(node);
+            return true;
+        }
+    }
+
+    public void Set(TKey key, TValue value)
+    {
+        List<KeyValuePair<TKey, TValue>>? evicted = null;
+        lock (_gate)
+        {
+            if (_map.TryGetValue(key, out var existing))
+            {
+                if (EqualityComparer<TValue>.Default.Equals(existing.Value.Value, value))
+                {
+                    _lru.Remove(existing);
+                    _lru.AddLast(existing);
+                    return;
+                }
+
+                _lru.Remove(existing);
+                _map.Remove(key);
+                evicted = new List<KeyValuePair<TKey, TValue>> { existing.Value };
+            }
+
+            var node = new LinkedListNode<KeyValuePair<TKey, TValue>>(new KeyValuePair<TKey, TValue>(key, value));
+            _lru.AddLast(node);
+            _map[key] = node;
+
+            while (_map.Count > _capacity && _lru.First is { } oldest)
+            {
+                _lru.RemoveFirst();
+                _map.Remove(oldest.Value.Key);
+                evicted ??= new List<KeyValuePair<TKey, TValue>>();
+                evicted.Add(oldest.Value);
+            }
+        }
+
+        if (evicted is not null && _onEvicted is not null)
+        {
+            foreach (var pair in evicted)
+            {
+                _onEvicted(pair.Key, pair.Value);
+            }
+        }
+    }
+
     public List<TKey> GetLRUKeys()
     {
         lock (_gate)

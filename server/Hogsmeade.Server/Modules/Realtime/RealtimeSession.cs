@@ -123,7 +123,14 @@ public sealed class RealtimeSession : IAsyncDisposable
 
     public Action<string>? OnOversizedMessage { get; set; }
 
-    public bool Enqueue<T>(MessageType type, T payload, string? requestId = null, bool critical = true, ulong snapshotTick = 0, bool isDeltaSnapshot = false)
+    public bool Enqueue<T>(
+        MessageType type,
+        T payload,
+        string? requestId = null,
+        bool critical = true,
+        ulong snapshotTick = 0,
+        bool isDeltaSnapshot = false,
+        int? maxBytes = null)
         where T : IMessage
     {
         if (CloseInitiated || _lifetimeCts.IsCancellationRequested)
@@ -141,10 +148,10 @@ public sealed class RealtimeSession : IAsyncDisposable
             Payload = payload.ToByteString(),
         };
 
-        return WriteEnvelope(type, envelope, critical, snapshotTick, isDeltaSnapshot);
+        return WriteEnvelope(type, envelope, critical, snapshotTick, isDeltaSnapshot, maxBytes);
     }
 
-    public bool EnqueuePreSerialized(MessageType type, ByteString payload, string? requestId = null, bool critical = true)
+    public bool EnqueuePreSerialized(MessageType type, ByteString payload, string? requestId = null, bool critical = true, int? maxBytes = null)
     {
         if (CloseInitiated || _lifetimeCts.IsCancellationRequested)
         {
@@ -161,13 +168,14 @@ public sealed class RealtimeSession : IAsyncDisposable
             Payload = payload,
         };
 
-        return WriteEnvelope(type, envelope, critical, 0, false);
+        return WriteEnvelope(type, envelope, critical, 0, false, maxBytes);
     }
 
-    private bool WriteEnvelope(MessageType type, Envelope envelope, bool critical, ulong snapshotTick, bool isDeltaSnapshot)
+    private bool WriteEnvelope(MessageType type, Envelope envelope, bool critical, ulong snapshotTick, bool isDeltaSnapshot, int? maxBytes = null)
     {
+        var effectiveMaxBytes = maxBytes is > 0 ? maxBytes.Value : Options.MaxEnvelopeBytes;
         var size = envelope.CalculateSize();
-        if (size > Options.MaxEnvelopeBytes)
+        if (size > effectiveMaxBytes)
         {
             OnOversizedMessage?.Invoke($"{type} ({size} bytes, requestId={envelope.RequestId})");
             if (type != MessageType.Error)
@@ -182,15 +190,19 @@ public sealed class RealtimeSession : IAsyncDisposable
                     Payload = new Error
                     {
                         Code = ErrorCode.PayloadTooLarge,
-                        Message = $"Outgoing {type} exceeds {Options.MaxEnvelopeBytes} byte envelope limit.",
+                        Message = $"Outgoing {type} exceeds {effectiveMaxBytes} byte envelope limit.",
                         Fatal = false,
                         RequestId = envelope.RequestId,
                     }.ToByteString(),
                 };
                 var errorSize = errorEnvelope.CalculateSize();
-                var errorBuffer = ArrayPool<byte>.Shared.Rent(errorSize);
+                var errorBuffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, errorSize));
                 errorEnvelope.WriteTo(errorBuffer.AsSpan(0, errorSize));
-                _outbound.Writer.TryWrite(new OutboundFrame(MessageType.Error, errorBuffer, errorSize, 0, false));
+                var errorFrame = new OutboundFrame(MessageType.Error, errorBuffer, errorSize, 0, false);
+                if (!_outbound.Writer.TryWrite(errorFrame))
+                {
+                    errorFrame.Return();
+                }
             }
 
             return false;
@@ -223,7 +235,13 @@ public sealed class RealtimeSession : IAsyncDisposable
             {
                 while (_outbound.Reader.TryRead(out var frame))
                 {
-                    if (frame.IsDeltaSnapshot && _outbound.Reader.TryPeek(out var next) && next.IsDeltaSnapshot)
+                    // Deltas are not cumulative: never drop a delta in favor of another delta.
+                    // A full snapshot supersedes all prior state, so skipping a delta that is
+                    // immediately followed by a full snapshot is safe.
+                    if (frame.IsDeltaSnapshot
+                        && _outbound.Reader.TryPeek(out var next)
+                        && next.Type == MessageType.Snapshot
+                        && !next.IsDeltaSnapshot)
                     {
                         frame.Return();
                         continue;

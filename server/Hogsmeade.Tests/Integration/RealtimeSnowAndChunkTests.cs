@@ -95,6 +95,9 @@ public sealed class RealtimeSnowAndChunkTests
         using var server = new RealtimeServerFixture(new Dictionary<string, string?>
         {
             ["Realtime:SnowRestoreSeconds"] = "1",
+            // This test uses a non-acking client and runs >2s; disable the ack-lag full resync
+            // so it isolates snow-restore expiry rather than full-snapshot snow resync.
+            ["Realtime:SnapshotAckGraceSeconds"] = "30",
         });
         await using var client = await server.ConnectAndJoinAsync("WeatherCleanupWizard");
         var chunkCache = server.Factory.Services.GetRequiredService<WorldChunkCache>();

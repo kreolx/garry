@@ -174,13 +174,15 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code?: string | number;
   readonly body?: unknown;
+  readonly retryAfterSeconds?: number;
 
-  constructor(status: number, message: string, code?: string | number, body?: unknown) {
+  constructor(status: number, message: string, code?: string | number, body?: unknown, retryAfterSeconds?: number) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.body = body;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 
   get isUnauthorized(): boolean {
@@ -268,51 +270,110 @@ function normalizePaymentStatus(value: unknown): PaymentOrderStatus {
   return 'pending';
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+const REQUEST_TIMEOUT_MESSAGE = 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+
+function parseRetryAfterSeconds(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const seconds = Number(trimmed);
+  return Number.isFinite(seconds) ? seconds : undefined;
+}
+
+export async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   headers.set('Accept', 'application/json');
 
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      ...init,
-      headers,
-      credentials: 'same-origin',
-    });
-  } catch (error) {
-    throw new ApiError(0, `Сервер недоступен (${error instanceof Error ? error.message : 'network error'})`);
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const text = await response.text();
-  let body: unknown = undefined;
-  if (text.length > 0) {
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = text;
+  const controller = new AbortController();
+  let timedOut = false;
+  const externalSignal = init.signal ?? undefined;
+  let onExternalAbort: (() => void) | undefined;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      onExternalAbort = () => controller.abort(externalSignal.reason);
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
   }
+  const timer = timeoutMs > 0 && Number.isFinite(timeoutMs)
+    ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : undefined;
 
-  if (!response.ok) {
-    const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
-    const message = typeof record?.message === 'string'
-      ? record.message
-      : typeof record?.error === 'string'
-        ? record.error
-        : typeof body === 'string' && body.length > 0 && body.length < 300
-          ? body
-          : `HTTP ${response.status} ${response.statusText}`;
-    throw new ApiError(response.status, message, record?.errorCode as string | number | undefined, body);
+  try {
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        ...init,
+        headers,
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new ApiError(0, REQUEST_TIMEOUT_MESSAGE);
+      }
+      throw new ApiError(0, `Сервер недоступен (${error instanceof Error ? error.message : 'network error'})`);
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      if (timedOut) {
+        throw new ApiError(0, REQUEST_TIMEOUT_MESSAGE);
+      }
+      throw new ApiError(0, `Сервер недоступен (${error instanceof Error ? error.message : 'network error'})`);
+    }
+    let body: unknown = undefined;
+    if (text.length > 0) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    }
+
+    if (!response.ok) {
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
+      const message = typeof record?.message === 'string'
+        ? record.message
+        : typeof record?.error === 'string'
+          ? record.error
+          : typeof body === 'string' && body.length > 0 && body.length < 300
+            ? body
+            : `HTTP ${response.status} ${response.statusText}`;
+      const retryAfterSeconds = response.status === 429
+        ? parseRetryAfterSeconds(response.headers.get('Retry-After'))
+        : undefined;
+      throw new ApiError(response.status, message, record?.errorCode as string | number | undefined, body, retryAfterSeconds);
+    }
+
+    return body as T;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
-
-  return body as T;
 }
 
 function normalizeWallet(raw: WalletDto | undefined | null): WalletDto | undefined {

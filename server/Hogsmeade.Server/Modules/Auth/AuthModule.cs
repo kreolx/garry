@@ -20,16 +20,6 @@ public static class AuthModule
     public const string VkAppIdClaim = "vk_app_id";
     public const string ProviderClaim = "provider";
 
-    private static readonly HashSet<string> DefaultVkFrameOrigins = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "https://vk.com",
-        "https://vk.ru",
-        "https://m.vk.com",
-        "https://m.vk.ru",
-        "https://web.vk.me",
-        "https://vk.me",
-    };
-
     public static IServiceCollection AddAuthModule(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         services.AddSingleton<IAuthModule, AuthModuleMarker>();
@@ -431,77 +421,14 @@ public static class AuthModule
         IConfiguration configuration,
         IHostEnvironment environment,
         bool miniAppEnabled) =>
-        IsAllowedOrigin(context, configuration, environment, miniAppEnabled);
+        OriginPolicy.IsAllowedOrigin(context, configuration, environment, miniAppEnabled);
 
     private static bool IsAllowedStateChangingOrigin(
         HttpContext context,
         IConfiguration configuration,
         IHostEnvironment environment,
-        bool miniAppEnabled)
-    {
-        var fetchSite = context.Request.Headers["Sec-Fetch-Site"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(fetchSite))
-        {
-            if (string.Equals(fetchSite, "same-origin", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fetchSite, "none", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            return IsAllowedOrigin(context, configuration, environment, miniAppEnabled, allowMissingOrigin: false);
-        }
-
-        return IsAllowedOrigin(context, configuration, environment, miniAppEnabled);
-    }
-
-    private static bool IsAllowedOrigin(
-        HttpContext context,
-        IConfiguration configuration,
-        IHostEnvironment environment,
-        bool miniAppEnabled,
-        bool allowMissingOrigin = true)
-    {
-        var origin = context.Request.Headers.Origin.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(origin))
-        {
-            return allowMissingOrigin;
-        }
-
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
-        {
-            return false;
-        }
-
-        var originAuthority = originUri.GetLeftPart(UriPartial.Authority);
-        var selfOrigin = $"{context.Request.Scheme}://{context.Request.Host}";
-        if (string.Equals(originAuthority, selfOrigin, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (environment.IsDevelopment()
-            && (string.Equals(originUri.Host, "localhost", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(originUri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
-        }
-
-        if (miniAppEnabled)
-        {
-            if (DefaultVkFrameOrigins.Contains(originAuthority))
-            {
-                return true;
-            }
-
-            var extraOrigins = configuration.GetSection("VkMiniApp:AllowedOrigins").Get<string[]>() ?? [];
-            if (extraOrigins.Contains(originAuthority, StringComparer.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+        bool miniAppEnabled) =>
+        OriginPolicy.IsAllowedStateChangingOrigin(context, configuration, environment, miniAppEnabled);
 
     private sealed record DevLoginRequest(string? DisplayName);
     private sealed record VkMiniAppSessionRequest(string? LaunchParams);

@@ -187,6 +187,12 @@ public sealed class WorldDirector : IWorldDirector
             return WorldResult<HandoffTicket>.Fail(parseError);
         }
 
+        var resolvedSpawnPoint = WorldSpawnResolver.ResolveHandoffSpawnPoint(
+            WorldSeed,
+            GeneratorVersion,
+            targetDistrict,
+            safePosition);
+
         var ttl = TimeSpan.FromSeconds(Math.Max(1, _options.TransferTokenTtlSeconds));
         var result = _registry.BeginHandoff(
             playerId,
@@ -198,7 +204,8 @@ public sealed class WorldDirector : IWorldDirector
             _options.InstancePlayerLimit,
             _options.MaxInstancesPerDistrict,
             ttl,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            resolvedSpawnPoint);
 
         if (!result.Success)
         {
@@ -210,7 +217,7 @@ public sealed class WorldDirector : IWorldDirector
         {
             WorldSeed = WorldSeed,
             GeneratorVersion = GeneratorVersion,
-            SpawnPoint = ChunkGenerator.GetDistrictSpawnPoint(targetDistrict),
+            SpawnPoint = resolvedSpawnPoint,
         };
 
         if (_catalog is not null)

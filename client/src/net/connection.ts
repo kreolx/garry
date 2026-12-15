@@ -51,10 +51,13 @@ import {
 } from './protocol';
 import { computeReconnectDelayMs } from './backoff';
 
+export type SessionProbeResult = 'ok' | 'unauthorized' | 'unknown';
+
 export interface ConnectOptions {
   preferredInstanceId?: string;
   sessionToken?: string;
   endpointUrl?: string;
+  sessionProbe?: () => Promise<SessionProbeResult>;
 }
 
 interface PendingPing {
@@ -92,6 +95,7 @@ interface PendingMiniGameJoin {
 }
 
 const REQUEST_TIMEOUT_MS = 12_000;
+export const SESSION_PROBE_TIMEOUT_MS = 3_000;
 const REPLACED_CLOSE_REASON = 'Replaced by a newer connection';
 
 export class RealtimeClient {
@@ -101,6 +105,7 @@ export class RealtimeClient {
 
   private socket: WebSocket | null = null;
   private manuallyClosed = false;
+  private fatalStopped = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -114,6 +119,8 @@ export class RealtimeClient {
   private welcomed = false;
   private worldReady = false;
   private lastSnapshotAckTick = 0n;
+  private lastAppliedSnapshotTick = 0n;
+  private awaitingFullSnapshot = false;
   private worldResetPending = false;
   private pendingTransferComplete: { transferId: string; fencingSessionId: bigint } | null = null;
 
@@ -150,7 +157,10 @@ export class RealtimeClient {
   connect(options: ConnectOptions = {}): void {
     this.connectOptions = { ...options };
     this.manuallyClosed = false;
+    this.fatalStopped = false;
     this.reconnectAttempt = 0;
+    this.lastAppliedSnapshotTick = 0n;
+    this.awaitingFullSnapshot = false;
     this.clearReconnectTimer();
     this.openSocket();
   }
@@ -160,6 +170,8 @@ export class RealtimeClient {
     this.clearReconnectTimer();
     this.stopHeartbeat();
     this.worldReady = false;
+    this.lastAppliedSnapshotTick = 0n;
+    this.awaitingFullSnapshot = false;
     this.rejectAllPending(new RealtimeError(ErrorCode.UNAUTHENTICATED, 'Соединение закрыто клиентом.'));
     if (this.socket) {
       try {
@@ -176,9 +188,28 @@ export class RealtimeClient {
   }
 
   private openSocket(): void {
+    if (this.fatalStopped) return;
+
+    const previous = this.socket;
+    this.socket = null;
+    this.stopHeartbeat();
+    if (previous) {
+      previous.onopen = null;
+      previous.onmessage = null;
+      previous.onerror = null;
+      previous.onclose = null;
+      try {
+        previous.close(1000, 'reopen');
+      } catch {
+        // ignore
+      }
+    }
+
     const url = this.resolveEndpoint(this.connectOptions.endpointUrl);
     this.welcomed = false;
     this.worldReady = false;
+    this.lastAppliedSnapshotTick = 0n;
+    this.awaitingFullSnapshot = false;
     worldStore.setStatus(
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
       this.reconnectAttempt > 0
@@ -242,12 +273,16 @@ export class RealtimeClient {
 
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
+      const wasWelcomed = this.welcomed;
       this.stopHeartbeat();
       this.welcomed = false;
       this.worldReady = false;
       this.rejectAllPending(new RealtimeError(ErrorCode.INTERNAL, 'Соединение с сервером прервано.', false, true));
       if (this.manuallyClosed) {
         worldStore.setStatus('idle', 'Соединение закрыто.');
+        return;
+      }
+      if (this.fatalStopped) {
         return;
       }
       if (event.code === 1000 && event.reason === REPLACED_CLOSE_REASON) {
@@ -260,12 +295,35 @@ export class RealtimeClient {
         return;
       }
       if (event.code === 4401 || event.code === 4001) {
+        this.fatalStopped = true;
         worldStore.setStatus('error', 'Сессия не авторизована. Войдите заново.');
         this.emitFatal(ErrorCode.UNAUTHENTICATED, 'Требуется повторный вход.', true);
         return;
       }
+      if (!wasWelcomed) {
+        void this.probeSessionBeforeReconnect(socket);
+        return;
+      }
       this.scheduleReconnect();
     };
+  }
+
+  private async probeSessionBeforeReconnect(socket: WebSocket): Promise<void> {
+    let result: SessionProbeResult = 'unknown';
+    try {
+      result = await (this.connectOptions.sessionProbe ?? defaultSessionProbe)();
+    } catch {
+      result = 'unknown';
+    }
+    if (this.socket !== socket || this.manuallyClosed || this.fatalStopped) return;
+    if (result === 'unauthorized') {
+      this.fatalStopped = true;
+      this.clearReconnectTimer();
+      worldStore.setStatus('error', 'Сессия не авторизована. Войдите заново.');
+      this.emitFatal(ErrorCode.UNAUTHENTICATED, 'Требуется повторный вход.', true);
+      return;
+    }
+    this.scheduleReconnect();
   }
 
   private resolveEndpoint(endpointUrl?: string): string {
@@ -333,6 +391,15 @@ export class RealtimeClient {
       case MessageType.TRANSFER_BEGIN:
         this.onTransferBegin(decoded.payload as TransferBegin);
         break;
+      case MessageType.PING: {
+        const ping = decoded.payload as Ping;
+        this.send(MessageType.PONG, Pong.create({
+          nonce: ping.nonce,
+          serverTimeUnixMs: toUint64(Date.now()),
+          serverTick: worldStore.serverTick,
+        }));
+        break;
+      }
       case MessageType.PONG:
         this.onPong(decoded.payload as Pong);
         break;
@@ -353,7 +420,6 @@ export class RealtimeClient {
       case MessageType.MINI_GAME_JOIN:
       case MessageType.MINI_GAME_COMMAND:
       case MessageType.PURCHASE_REQUEST:
-      case MessageType.PING:
       case MessageType.RESYNC_REQUEST:
       default:
         break;
@@ -389,15 +455,16 @@ export class RealtimeClient {
     worldStore.emit('welcome', { playerId: welcome.playerId, displayName: welcome.displayName });
     worldStore.setStatus('joining', 'Вход в зимний район…');
 
+    // Свежий сокет обязан сначала войти в мир: сервер отклоняет любые команды до JoinWorld.
+    const preferred = this.connectOptions.preferredInstanceId ?? worldStore.preferredInstanceId;
+    this.sendJoinWorld(preferred);
+
     if (this.pendingTransferComplete) {
       this.send(MessageType.TRANSFER_COMPLETE, TransferComplete.create({
         transferId: this.pendingTransferComplete.transferId,
         fencingSessionId: this.pendingTransferComplete.fencingSessionId,
       }));
     }
-
-    const preferred = this.connectOptions.preferredInstanceId ?? worldStore.preferredInstanceId;
-    this.sendJoinWorld(preferred);
   }
 
   private sendJoinWorld(preferredInstanceId: string): void {
@@ -433,6 +500,8 @@ export class RealtimeClient {
     // обязан начать нумерацию заново. Позицию заново задаёт авторитетный снапшот.
     this.predictor.resetSequence();
     this.worldResetPending = true;
+    this.lastAppliedSnapshotTick = 0n;
+    this.awaitingFullSnapshot = false;
 
     worldStore.setInstance(info);
     this.worldReady = true;
@@ -446,12 +515,44 @@ export class RealtimeClient {
   private onSnapshot(snapshot: Snapshot, envelopeServerTick: bigint): void {
     const now = performance.now();
     const tick = envelopeServerTick > 0n ? envelopeServerTick : snapshot.baseTick;
+
+    if (!snapshot.isFull) {
+      // Пока не получен полный снапшот после разрыва, дельты не применяем:
+      // они построены поверх состояния, которого у клиента нет.
+      if (this.awaitingFullSnapshot) {
+        return;
+      }
+      // Устаревшие/дублирующиеся дельты игнорируем до проверки baseTick,
+      // чтобы их старый baseTick не воспринимался как пропуск снапшота.
+      if (tick > 0n && tick <= this.lastAppliedSnapshotTick) {
+        return;
+      }
+      if (
+        snapshot.baseTick !== 0n
+        && this.lastAppliedSnapshotTick !== 0n
+        && snapshot.baseTick !== this.lastAppliedSnapshotTick
+      ) {
+        this.awaitingFullSnapshot = true;
+        this.requestResync('snapshot_gap');
+        return;
+      }
+    }
+
     worldStore.serverTick = tick;
     worldStore.lastSnapshotAt = now;
 
     const accepted = this.interpolator.pushSnapshot(snapshot, envelopeServerTick, now);
     if (!accepted && !snapshot.isFull) {
       return;
+    }
+
+    // Полный снапшот может прийти с устаревшим тиком — базовый тик для дельт
+    // должен только возрастать, иначе следующая дельта даст ложный snapshot_gap.
+    if (tick > this.lastAppliedSnapshotTick) {
+      this.lastAppliedSnapshotTick = tick;
+    }
+    if (snapshot.isFull) {
+      this.awaitingFullSnapshot = false;
     }
 
     let self: import('../generated/game').PlayerState | undefined;
@@ -643,6 +744,7 @@ export class RealtimeClient {
     this.connectOptions = {
       endpointUrl: targetUrl,
       preferredInstanceId: instanceId,
+      sessionProbe: this.connectOptions.sessionProbe,
     };
     const old = this.socket;
     this.socket = null;
@@ -707,19 +809,41 @@ export class RealtimeClient {
       this.pendingMiniGameJoins.delete(id);
       pending.reject(new RealtimeError(error.code, error.message, error.fatal));
     }
+
+    if (error.fatal) {
+      this.fatalStopped = true;
+      this.clearReconnectTimer();
+      this.stopHeartbeat();
+      worldStore.setStatus('error', error.message);
+      const socket = this.socket;
+      if (socket) {
+        try {
+          socket.close(1000, 'fatal server error');
+        } catch {
+          // ignore
+        }
+      }
+    }
   }
 
   private resolveMiniGameJoin(state: MiniGameState, requestId: string): void {
     let matchedId = requestId && this.pendingMiniGameJoins.has(requestId) ? requestId : '';
     if (!matchedId) {
       const now = performance.now();
+      let candidateId = '';
+      let candidateCount = 0;
       for (const [id, pending] of this.pendingMiniGameJoins) {
         if (pending.gameKind !== state.gameKind) continue;
         if (now - pending.createdAtMs > REQUEST_TIMEOUT_MS) continue;
         if (!pending.tableId || pending.tableId === state.matchId || state.stateJson.includes(pending.tableId)) {
-          matchedId = id;
-          break;
+          candidateId = id;
+          candidateCount += 1;
+          if (candidateCount > 1) break;
         }
+      }
+      // Эвристика без requestId безопасна только при единственном подходящем ожидающем входе.
+      if (candidateCount === 1) {
+        matchedId = candidateId;
       }
     }
     if (!matchedId) return;
@@ -779,7 +903,7 @@ export class RealtimeClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.manuallyClosed) return;
+    if (this.manuallyClosed || this.fatalStopped) return;
     this.clearReconnectTimer();
     const attempt = this.reconnectAttempt;
     this.reconnectAttempt += 1;
@@ -787,7 +911,7 @@ export class RealtimeClient {
     worldStore.setStatus('reconnecting', `Соединение потеряно. Повтор через ${(delay / 1000).toFixed(1)} с…`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (!this.manuallyClosed) this.openSocket();
+      if (!this.manuallyClosed && !this.fatalStopped) this.openSocket();
     }, delay);
   }
 
@@ -1004,6 +1128,41 @@ function isDifferentWsHost(targetUrl: string, currentUrl: string): boolean {
       || target.pathname !== current.pathname;
   } catch {
     return targetUrl.toLowerCase() !== currentUrl.toLowerCase();
+  }
+}
+
+export async function defaultSessionProbe(): Promise<SessionProbeResult> {
+  if (typeof fetch !== 'function' || typeof window === 'undefined') {
+    return 'unknown';
+  }
+  const controller = new AbortController();
+  let onAbort: (() => void) | undefined;
+  // Гонка с abort гарантирует возврат 'unknown' по таймауту, даже если fetch проигнорирует signal.
+  const aborted = new Promise<SessionProbeResult>((resolve) => {
+    onAbort = () => resolve('unknown');
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+  });
+  const timer = setTimeout(() => controller.abort(), SESSION_PROBE_TIMEOUT_MS);
+  try {
+    const request = fetch('/api/auth/session', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    }).then((response): SessionProbeResult => {
+      if (response.status === 401) return 'unauthorized';
+      return response.ok ? 'ok' : 'unknown';
+    });
+    // Если таймаут уже выиграл гонку, поздний reject fetch не должен становиться unhandled rejection.
+    request.catch(() => undefined);
+    return await Promise.race([request, aborted]);
+  } catch {
+    return 'unknown';
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) {
+      controller.signal.removeEventListener('abort', onAbort);
+    }
   }
 }
 

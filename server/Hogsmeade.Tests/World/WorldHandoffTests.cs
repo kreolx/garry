@@ -105,6 +105,7 @@ public sealed class WorldHandoffTests
         Assert.True(complete.Success);
         Assert.Equal("d_1_0:i0", complete.Value!.InstanceId);
         Assert.Equal(2UL, complete.Value.FencingSessionId);
+        Assert.Equal(ticket.SpawnPoint, complete.Value.SpawnPoint);
         Assert.Equal(WorldInstanceStatus.Active, director.GetInstance("d_1_0:i0")!.Status);
         Assert.Equal(1, director.GetInstance("d_1_0:i0")!.PlayerCount);
         Assert.Equal(0, director.GetInstance("d_1_0:i0")!.ReservedCount);
@@ -267,7 +268,8 @@ public sealed class WorldHandoffTests
     {
         var (director, _, _) = CreateDirector();
         await director.JoinWorldAsync("p1");
-        var ticket = (await director.BeginHandoffAsync("p1", "d_-1_-2", 1UL, new Vector2(0f, 0f))).Value!;
+        var transition = new Vector2(-2f, -8190f);
+        var ticket = (await director.BeginHandoffAsync("p1", "d_-1_-2", 1UL, transition)).Value!;
 
         Assert.Equal(-4, ticket.DistrictOriginChunkX);
         Assert.Equal(-8, ticket.DistrictOriginChunkY);
@@ -276,8 +278,16 @@ public sealed class WorldHandoffTests
         var complete = await director.CompleteHandoffAsync(ticket.TransferId, ticket.TransferToken, 2UL);
         Assert.True(complete.Success);
 
-        var chunk = new ChunkGenerator().Generate(77L, 2, -4, -8);
-        Assert.True(WorldCollision.IsCircleFree(complete.Value!.SpawnPoint, 10f, chunk.Collisions));
+        var spawn = complete.Value!.SpawnPoint;
+        Assert.Equal(ticket.SpawnPoint, spawn);
+        Assert.InRange(spawn.X, -8192f, -0.001f);
+        Assert.InRange(spawn.Y, -16384f, -8192.001f);
+        Assert.True(Vector2.Distance(spawn, transition) < 256f);
+        Assert.NotEqual(ChunkGenerator.GetDistrictSpawnPoint(new DistrictKey(-1, -2)), spawn);
+
+        var (chunkX, chunkY) = WorldMath.ChunkFromWorld(spawn.X, spawn.Y);
+        var chunk = new ChunkGenerator().Generate(77L, 2, chunkX, chunkY);
+        Assert.True(WorldCollision.IsCircleFree(spawn, 10f, chunk.Collisions));
     }
 
     [Fact]

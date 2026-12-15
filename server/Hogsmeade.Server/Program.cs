@@ -50,6 +50,7 @@ app.UseWebSockets(new WebSocketOptions
     AllowedOrigins = { },
 });
 app.UseAuthentication();
+app.UseHogsmeadeStateChangingOriginGuard();
 app.UseHogsmeadeHttpRateLimiting();
 app.UseAuthorization();
 

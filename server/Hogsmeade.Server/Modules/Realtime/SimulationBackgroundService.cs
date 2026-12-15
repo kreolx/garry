@@ -31,6 +31,7 @@ public sealed class SimulationBackgroundService(
     private static List<string>? _scratchHitOwners;
 
     private readonly RealtimeOptions _options = options.Value;
+    private readonly ulong _snapshotAckGraceTicks = ComputeSnapshotAckGraceTicks(options.Value.SnapshotAckGraceSeconds);
     private readonly ConcurrentDictionary<string, PlayerRuntimeState> _players = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, InstanceSimulation> _instances = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, MiniGameCompletion> _settledMiniGames = new(StringComparer.Ordinal);
@@ -684,7 +685,29 @@ public sealed class SimulationBackgroundService(
         }
     }
 
-    private void BuildInstanceSnapshots(InstanceSimulation instance, ulong tick)
+    internal static ulong ComputeSnapshotAckGraceTicks(double graceSeconds)
+    {
+        if (!double.IsFinite(graceSeconds) || graceSeconds <= 0)
+        {
+            return 2UL * ProtocolConstants.SimulationTickRateHz;
+        }
+
+        return (ulong)Math.Max(1L, (long)Math.Ceiling(Math.Min(graceSeconds, 3600.0) * ProtocolConstants.SimulationTickRateHz));
+    }
+
+    internal static bool IsSnapshotAckLagging(PlayerRuntimeState viewer, ulong graceTicks)
+    {
+        // Acks at or beyond the last sent snapshot tick are not lagging (also guards
+        // against unsigned overflow from bogus far-future client acks).
+        if (viewer.LastSnapshotTick == 0 || viewer.LastAckedSnapshotTick >= viewer.LastSnapshotTick)
+        {
+            return false;
+        }
+
+        return viewer.LastSnapshotTick - viewer.LastAckedSnapshotTick >= Math.Max(1UL, graceTicks);
+    }
+
+    internal void BuildInstanceSnapshots(InstanceSimulation instance, ulong tick)
     {
         var members = instance.RefreshMembersIfDirty();
         if (members.Length == 0)
@@ -818,10 +841,27 @@ public sealed class SimulationBackgroundService(
 
                 using (LockOrderGuard.EnterSnapshot(viewer.SnapshotGate))
                 {
-                    var full = viewer.ForceFullSnapshot;
-                    if (!full && session.OutboundQueueDepth > _options.SlowConsumerQueueThreshold)
+                    var ackLagging = IsSnapshotAckLagging(viewer, _snapshotAckGraceTicks);
+                    var full = viewer.ForceFullSnapshot || ackLagging;
+                    if (session.OutboundQueueDepth > _options.SlowConsumerQueueThreshold)
                     {
+                        // Apply slow-consumer backpressure to full snapshots too: do not spend CPU
+                        // building frames that would be dropped. Defer any pending/needed full resync
+                        // until the queue drains without advancing ack or snapshot baselines.
+                        if (full)
+                        {
+                            viewer.ForceFullSnapshot = true;
+                        }
+
                         continue;
+                    }
+
+                    if (full)
+                    {
+                        // Start a fresh ack grace window from every full snapshot: a client that
+                        // stops acking gets at most one forced full per grace window, and a bogus
+                        // far-future ack baseline cannot get stuck.
+                        viewer.LastAckedSnapshotTick = tick;
                     }
 
                     viewer.NearbyBuffer.Clear();
@@ -939,7 +979,12 @@ public sealed class SimulationBackgroundService(
 
                     viewer.LastSnapshotTick = tick;
                     viewer.ForceFullSnapshot = false;
-                    session.Enqueue(MessageType.Snapshot, snapshot, critical: false, snapshotTick: tick, isDeltaSnapshot: !full);
+                    if (!session.Enqueue(MessageType.Snapshot, snapshot, critical: false, snapshotTick: tick, isDeltaSnapshot: !full))
+                    {
+                        // The frame was dropped (e.g. outbound queue full). Deltas are not cumulative,
+                        // so the next snapshot must be a full resync (which also resets SeenSnowChunks).
+                        viewer.ForceFullSnapshot = true;
+                    }
                 }
             }
         }

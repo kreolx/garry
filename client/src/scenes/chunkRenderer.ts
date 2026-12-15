@@ -12,6 +12,7 @@ import {
 import { CHUNK_SIZE_PX, CHUNK_SIZE_TILES, ROAD_END_TILE_EXCLUSIVE, ROAD_START_TILE, TILE_SIZE_PX } from '../config';
 import { CachedChunk } from '../game/chunkCache';
 import { chunkOriginPx, getBaseSnowState, hash2D, rectOrZero, tileOrZero, vec2OrZero } from '../game/math';
+import { WORLD_GROUND_DEPTH, worldDepth } from '../game/renderDepth';
 import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
 import { getOrCreateBuildingVisual } from '../art/buildings';
 import { ClientSettings } from '../settings';
@@ -46,14 +47,14 @@ export function createNpcView(
   const textureFrame = npcTextureFrame(npc.role);
   const sprite = scene.add.sprite(pos.x, pos.y, ATLAS_KEY, textureFrame)
     .setOrigin(0.5, 0.9)
-    .setDepth(pos.y);
+    .setDepth(worldDepth(pos.y));
   const label = scene.add.text(pos.x, pos.y - 48, npc.displayName, {
     fontFamily: 'system-ui, sans-serif',
     fontSize: '10px',
     color: '#fde68a',
     stroke: '#0f172a',
     strokeThickness: 3,
-  }).setOrigin(0.5, 1).setDepth(pos.y + 1);
+  }).setOrigin(0.5, 1).setDepth(worldDepth(pos.y, 1));
   void atlas;
   return { npcId: npc.npcId, descriptor: npc, sprite, label, interiorId };
 }
@@ -161,7 +162,7 @@ export class OutdoorRenderer {
 
     const groundImage = this.scene.add.image(origin.x, origin.y, groundTextureKey)
       .setOrigin(0, 0)
-      .setDepth(-1000);
+      .setDepth(WORLD_GROUND_DEPTH);
 
     const objects: Phaser.GameObjects.GameObject[] = [];
     const glows: Phaser.GameObjects.Image[] = [];
@@ -204,7 +205,7 @@ export class OutdoorRenderer {
           .setBlendMode(Phaser.BlendModes.ADD)
           .setAlpha(0.8)
           .setScale(0.85)
-          .setDepth(pos.y + 2);
+          .setDepth(worldDepth(pos.y, 2));
         glows.push(glow);
       }
     }
@@ -243,7 +244,7 @@ export class OutdoorRenderer {
       padding: { x: 4, y: 2 },
     }).setOrigin(0.5);
     container.add([glow, plaque]);
-    container.setDepth(pos.y + (door.facing === Direction.UP ? -20 : 4));
+    container.setDepth(worldDepth(pos.y, door.facing === Direction.UP ? -20 : 4));
     return container;
   }
 
@@ -253,19 +254,19 @@ export class OutdoorRenderer {
     const img = this.scene.add.image(pos.x, pos.y, ATLAS_KEY, frame).setFlipX(decor.flipX);
     switch (decor.templateId) {
       case 'lamp':
-        img.setOrigin(0.5, 0.94).setDepth(pos.y);
+        img.setOrigin(0.5, 0.94).setDepth(worldDepth(pos.y));
         break;
       case 'fir':
-        img.setOrigin(0.5, 0.96).setDepth(pos.y);
+        img.setOrigin(0.5, 0.96).setDepth(worldDepth(pos.y));
         break;
       case 'sign':
-        img.setOrigin(0.5, 0.92).setDepth(pos.y);
+        img.setOrigin(0.5, 0.92).setDepth(worldDepth(pos.y));
         break;
       case 'snowman':
-        img.setOrigin(0.5, 0.92).setDepth(pos.y);
+        img.setOrigin(0.5, 0.92).setDepth(worldDepth(pos.y));
         break;
       default:
-        img.setOrigin(0.5, 0.85).setDepth(pos.y);
+        img.setOrigin(0.5, 0.85).setDepth(worldDepth(pos.y));
         break;
     }
     return img;

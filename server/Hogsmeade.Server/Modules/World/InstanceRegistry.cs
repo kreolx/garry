@@ -28,7 +28,8 @@ public interface IInstanceRegistry
         int playerLimit,
         int maxInstancesPerDistrict,
         TimeSpan tokenTtl,
-        DateTimeOffset utcNow);
+        DateTimeOffset utcNow,
+        Vector2? targetSpawnPoint = null);
 
     WorldResult<HandoffCompleteOutcome> CompleteHandoff(
         string transferId,
@@ -197,7 +198,8 @@ public sealed class InstanceRegistry : IInstanceRegistry
         int playerLimit,
         int maxInstancesPerDistrict,
         TimeSpan tokenTtl,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        Vector2? targetSpawnPoint = null)
     {
         var limit = Math.Max(1, playerLimit);
         lock (_gate)
@@ -269,6 +271,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
                 FencingSessionId = nextFencing,
                 ExpiresAtUtc = expiresAt,
                 CreatedTargetInstance = createdTarget,
+                TargetSpawnPoint = targetSpawnPoint,
             };
             player.PendingHandoff = handoff;
             _handoffs.Add(transferId, handoff);
@@ -287,7 +290,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
                 nextFencing,
                 0,
                 0,
-                Vector2.Zero,
+                targetSpawnPoint ?? Vector2.Zero,
                 expiresAt);
 
             return WorldResult<HandoffStartOutcome>.Ok(new HandoffStartOutcome(
@@ -318,7 +321,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
                 return WorldResult<HandoffCompleteOutcome>.Fail(ErrorCode.TransferTokenInvalid, "Transfer token is invalid or already used.");
             }
 
-            var spawnPoint = targetSpawnPoint ?? ChunkGenerator.GetDistrictSpawnPoint(handoff.TargetDistrict);
+            var spawnPoint = targetSpawnPoint ?? handoff.TargetSpawnPoint ?? ChunkGenerator.GetDistrictSpawnPoint(handoff.TargetDistrict);
 
             if (!_players.TryGetValue(handoff.PlayerId, out var player) || !ReferenceEquals(player.PendingHandoff, handoff))
             {
@@ -684,6 +687,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
         public required ulong FencingSessionId { get; init; }
         public required DateTimeOffset ExpiresAtUtc { get; init; }
         public required bool CreatedTargetInstance { get; init; }
+        public Vector2? TargetSpawnPoint { get; init; }
         public bool Consumed { get; set; }
     }
 }

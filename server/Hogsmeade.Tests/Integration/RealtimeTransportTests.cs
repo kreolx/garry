@@ -150,7 +150,15 @@ public sealed class RealtimeTransportTests
         }
 
         var rateLimited = await client.WaitForAsync(MessageType.Error, Error.Parser, e => e.Code == ErrorCode.RateLimited);
-        Assert.True(rateLimited.Fatal);
+        Assert.False(rateLimited.Fatal);
+        Assert.Equal(WebSocketState.Open, client.Socket.State);
+
+        // Message rate limiting is non-fatal: once the token buckets refill, the same
+        // connection must still accept and answer commands.
+        await Task.Delay(TimeSpan.FromSeconds(1.2));
+        await client.SendAsync(MessageType.Ping, new Ping { Nonce = 99999 });
+        var pong = await client.WaitForAsync(MessageType.Pong, Pong.Parser, p => p.Nonce == 99999);
+        Assert.Equal(99999UL, pong.Nonce);
     }
 
     [Fact]

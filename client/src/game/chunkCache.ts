@@ -8,10 +8,12 @@ import {
   rectOrZero,
   resolveSnowDelta,
   tileOrZero,
+  type Vec2Like,
 } from './math';
 
 const SPATIAL_BUCKET_PX = 256;
 const PENDING_RETRY_MS = 8_000;
+export const CAMERA_SNAP_DISTANCE_PX = 768;
 
 export interface CachedChunk {
   key: string;
@@ -120,7 +122,7 @@ export class ChunkCache {
     if (existing && existing.descriptor.generatorVersion === descriptor.generatorVersion
       && existing.descriptor.worldSeed === descriptor.worldSeed
       && existing.version > 0) {
-      existing.descriptor = mergeDescriptorSnow(existing.descriptor, descriptor);
+      existing.descriptor = mergeChunkDescriptor(existing.descriptor, descriptor);
       existing.lastUsedAt = nowMs;
       this.reindexSnow(existing, serverNowMs);
       this.touch(key, existing);
@@ -260,21 +262,18 @@ export class ChunkCache {
   }
 
   updateVisibleRequests(request: VisibleChunkRequest, sendRequest: (chunkX: number, chunkY: number) => boolean | void): void {
-    const margin = request.marginChunks ?? 1;
-    const halfW = request.viewWidth / 2;
-    const halfH = request.viewHeight / 2;
-    const topLeft = chunkFromWorld(request.centerX - halfW, request.centerY - halfH);
-    const bottomRight = chunkFromWorld(request.centerX + halfW, request.centerY + halfH);
-    const minCx = topLeft.chunkX - margin;
-    const minCy = topLeft.chunkY - margin;
-    const maxCx = bottomRight.chunkX + margin;
-    const maxCy = bottomRight.chunkY + margin;
+    const bounds = computeChunkBounds(
+      { x: request.centerX, y: request.centerY },
+      request.viewWidth,
+      request.viewHeight,
+      request.marginChunks ?? 1,
+    );
     const center = chunkFromWorld(request.centerX, request.centerY);
 
     this.desiredKeys.clear();
     const missing: Array<{ cx: number; cy: number; distSq: number }> = [];
-    for (let cy = minCy; cy <= maxCy; cy += 1) {
-      for (let cx = minCx; cx <= maxCx; cx += 1) {
+    for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
+      for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
         const key = chunkKey(cx, cy);
         this.desiredKeys.add(key);
         if (this.entries.has(key)) {
@@ -397,21 +396,39 @@ function buildCachedChunk(descriptor: ChunkDescriptor, nowMs: number, serverNowM
   return entry;
 }
 
-function mergeDescriptorSnow(current: ChunkDescriptor, incoming: ChunkDescriptor): ChunkDescriptor {
-  if (incoming.snowDeltas.length === 0) {
+function mergeChunkDescriptor(current: ChunkDescriptor, incoming: ChunkDescriptor): ChunkDescriptor {
+  const hasSnow = incoming.snowDeltas.length > 0;
+  const hasInteriors = incoming.interiors.length > 0;
+  if (!hasSnow && !hasInteriors) {
     return current;
   }
-  const merged = { ...current, snowDeltas: current.snowDeltas.slice() };
-  for (const delta of incoming.snowDeltas) {
-    if (!belongsToChunk(delta, incoming.chunkX, incoming.chunkY)) continue;
-    const tile = tileOrZero(delta.tile);
-    const idx = merged.snowDeltas.findIndex((d) => {
-      const dt = tileOrZero(d.tile);
-      return dt.x === tile.x && dt.y === tile.y;
-    });
-    if (idx >= 0) merged.snowDeltas[idx] = delta;
-    else merged.snowDeltas.push(delta);
+
+  const merged: ChunkDescriptor = { ...current };
+  if (hasInteriors) {
+    const interiors = current.interiors.slice();
+    for (const interior of incoming.interiors) {
+      const idx = interiors.findIndex((existing) => existing.interiorId === interior.interiorId);
+      if (idx >= 0) interiors[idx] = interior;
+      else interiors.push(interior);
+    }
+    merged.interiors = interiors;
   }
+
+  if (hasSnow) {
+    const snowDeltas = current.snowDeltas.slice();
+    for (const delta of incoming.snowDeltas) {
+      if (!belongsToChunk(delta, incoming.chunkX, incoming.chunkY)) continue;
+      const tile = tileOrZero(delta.tile);
+      const idx = snowDeltas.findIndex((d) => {
+        const dt = tileOrZero(d.tile);
+        return dt.x === tile.x && dt.y === tile.y;
+      });
+      if (idx >= 0) snowDeltas[idx] = delta;
+      else snowDeltas.push(delta);
+    }
+    merged.snowDeltas = snowDeltas;
+  }
+
   return merged;
 }
 
@@ -432,6 +449,57 @@ function nearestChunkOffset(localTile: number, centerChunk: number, playerTile: 
     }
   }
   return bestOffset;
+}
+
+export interface ChunkBounds {
+  minChunkX: number;
+  minChunkY: number;
+  maxChunkX: number;
+  maxChunkY: number;
+}
+
+export function computeChunkBounds(
+  center: Vec2Like,
+  viewWidth: number,
+  viewHeight: number,
+  marginChunks = 1,
+): ChunkBounds {
+  const halfW = viewWidth / 2;
+  const halfH = viewHeight / 2;
+  const topLeft = chunkFromWorld(center.x - halfW, center.y - halfH);
+  const bottomRight = chunkFromWorld(center.x + halfW, center.y + halfH);
+  return {
+    minChunkX: topLeft.chunkX - marginChunks,
+    minChunkY: topLeft.chunkY - marginChunks,
+    maxChunkX: bottomRight.chunkX + marginChunks,
+    maxChunkY: bottomRight.chunkY + marginChunks,
+  };
+}
+
+export function resolveChunkRequestCenter(
+  playerPosition: Vec2Like | null | undefined,
+  cameraCenter: Vec2Like,
+  predictorInitialized: boolean,
+): Vec2Like {
+  if (predictorInitialized && playerPosition
+    && Number.isFinite(playerPosition.x) && Number.isFinite(playerPosition.y)) {
+    return { x: playerPosition.x, y: playerPosition.y };
+  }
+  return { x: cameraCenter.x, y: cameraCenter.y };
+}
+
+export function shouldSnapCamera(
+  cameraCenter: Vec2Like,
+  target: Vec2Like,
+  thresholdPx = CAMERA_SNAP_DISTANCE_PX,
+): boolean {
+  if (!Number.isFinite(cameraCenter.x) || !Number.isFinite(cameraCenter.y)
+    || !Number.isFinite(target.x) || !Number.isFinite(target.y)) {
+    return false;
+  }
+  const dx = target.x - cameraCenter.x;
+  const dy = target.y - cameraCenter.y;
+  return dx * dx + dy * dy > thresholdPx * thresholdPx;
 }
 
 export function chunkCenterWorld(chunkX: number, chunkY: number): { x: number; y: number } {

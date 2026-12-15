@@ -7,6 +7,7 @@ public sealed class RealtimeOptions
     public const string SectionName = "Realtime";
 
     public int MaxEnvelopeBytes { get; set; } = 16 * 1024;
+    public int ChunkMaxEnvelopeBytes { get; set; } = 256 * 1024;
     public float MoveSpeedPxPerSecond { get; set; } = ProtocolConstants.PlayerSpeedPxPerSecond;
     public float PlayerRadiusPx { get; set; } = 10f;
     public float AoiCellSizePx { get; set; } = 256f;
@@ -47,6 +48,7 @@ public sealed class RealtimeOptions
     public int WorldStateSyncIntervalMs { get; set; } = 500;
     public int MiniGameKeyframeIntervalTicks { get; set; } = 100;
     public int SlowConsumerQueueThreshold { get; set; } = 24;
+    public double SnapshotAckGraceSeconds { get; set; } = 2.0;
     public int SimulationStallThresholdMs { get; set; } = 2000;
     public int ColliderCellSizePx { get; set; } = 128;
     public int ChunkCacheCapacity { get; set; } = 512;

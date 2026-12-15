@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BuildingStyle, CollisionRect, InteriorDescriptor } from '../generated/game';
 import { TILE_SIZE_PX } from '../config';
 import { vec2OrZero } from '../game/math';
+import { WORLD_GROUND_DEPTH } from '../game/renderDepth';
 import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
 import { createNpcView, destroyNpcView, NpcView } from './chunkRenderer';
 import { ClientSettings } from '../settings';
@@ -40,7 +41,7 @@ export class InteriorRenderer {
     this.paintInteriorFloor(texture.context, interior, width, height, buildingStyle);
     texture.refresh();
 
-    const ground = this.scene.add.image(0, 0, this.groundKey).setOrigin(0, 0).setDepth(-500);
+    const ground = this.scene.add.image(0, 0, this.groundKey).setOrigin(0, 0).setDepth(WORLD_GROUND_DEPTH);
     this.objects.push(ground);
 
     // Walls along top, left and right edges

@@ -10,7 +10,9 @@ import {
 import { CHUNK_SIZE_PX, MAX_DPR, TILE_SIZE_PX } from '../config';
 import { ATLAS_KEY, normalizeRobeKey, WinterAtlas } from '../art/atlas';
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
+import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera } from '../game/chunkCache';
 import { resolveBarInteraction } from '../game/interactions';
+import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
 import {
@@ -92,6 +94,7 @@ interface Flake {
 
 const INTERACTION_RADIUS = 50;
 const SEAT_RADIUS = 38;
+const INTERIOR_CHUNK_RETRY_MS = 500;
 
 export class WorldScene extends Phaser.Scene {
   private atlas!: WinterAtlas;
@@ -118,6 +121,7 @@ export class WorldScene extends Phaser.Scene {
   private hasCameraTarget = false;
   private currentInteriorSize = { width: 0, height: 0 };
   private lastChunkSyncAt = 0;
+  private lastInteriorChunkRequestAt = Number.NEGATIVE_INFINITY;
   private smokeAccumulator = 0;
   private currentTarget: InteractionTarget | null = null;
   private foamUntil = 0;
@@ -177,12 +181,12 @@ export class WorldScene extends Phaser.Scene {
     this.configureSnowfall();
 
     this.aimRing = this.add.image(0, 0, ATLAS_KEY, 'fx_aim_ring')
-      .setDepth(9000)
+      .setDepth(WORLD_OVERLAY_DEPTH)
       .setVisible(false);
     this.clearTile = this.add.rectangle(0, 0, TILE_SIZE_PX - 2, TILE_SIZE_PX - 2)
       .setStrokeStyle(2, 0xfde68a, 0.8)
       .setFillStyle(0xfde68a, 0.15)
-      .setDepth(8999)
+      .setDepth(WORLD_OVERLAY_DEPTH - 1)
       .setVisible(false);
 
     this.inputController = new GameInputController(this, {
@@ -207,14 +211,13 @@ export class WorldScene extends Phaser.Scene {
         } else if (!interiorId) {
           this.exitInterior();
         } else if (interiorId) {
-          const spawn = worldStore.selfState?.position;
-          if (spawn) {
-            const { chunkX, chunkY } = chunkFromWorld(spawn.x, spawn.y);
-            realtimeClient.sendChunkRequest(chunkX, chunkY);
-          }
+          this.requestInteriorChunk();
         }
       }),
       worldStore.on('chunk', () => {
+        // Newly arrived chunk descriptors should render on the next update,
+        // not wait for the 250ms visible-chunk throttle.
+        this.lastChunkSyncAt = 0;
         if (worldStore.interiorId && this.interiorRenderer.interiorId !== worldStore.interiorId) {
           const interior = worldStore.currentInterior ?? worldStore.interiors.get(worldStore.interiorId);
           if (interior) this.enterInterior(interior);
@@ -233,6 +236,12 @@ export class WorldScene extends Phaser.Scene {
         }
         void hits;
       }),
+      worldStore.on('instance', () => {
+        // District handoff / reconnect: sync chunks on the next update instead of
+        // waiting up to 250ms while the player may already be in a new district.
+        this.lastChunkSyncAt = 0;
+        this.desiredChunkKeys.clear();
+      }),
     );
 
     this.scale.on('resize', this.onResize, this);
@@ -240,9 +249,7 @@ export class WorldScene extends Phaser.Scene {
     this.events.once('destroy', this.cleanup, this);
 
     this.onResize(this.scale.gameSize);
-    if (worldStore.interiorId && worldStore.currentInterior) {
-      this.enterInterior(worldStore.currentInterior);
-    }
+    this.syncInterior(performance.now());
     this.hooks.onReady?.(this);
   }
 
@@ -257,8 +264,8 @@ export class WorldScene extends Phaser.Scene {
         this.lastChunkSyncAt = now;
         this.syncVisibleChunks(now);
       }
-    } else if (this.interiorRenderer.interiorId !== worldStore.interiorId && worldStore.currentInterior) {
-      this.enterInterior(worldStore.currentInterior);
+    } else {
+      this.syncInterior(now);
     }
 
     this.interpolatorSample(now);
@@ -394,22 +401,39 @@ export class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const viewW = cam.worldView.width;
     const viewH = cam.worldView.height;
-    const centerX = cam.worldView.centerX;
-    const centerY = cam.worldView.centerY;
-    if (!Number.isFinite(centerX) || !Number.isFinite(centerY) || viewW <= 0 || viewH <= 0) return;
+    const cameraCenter = { x: cam.worldView.centerX, y: cam.worldView.centerY };
+    if (!Number.isFinite(cameraCenter.x) || !Number.isFinite(cameraCenter.y) || viewW <= 0 || viewH <= 0) return;
+
+    // Prioritize requests around the predicted player position: after a handoff or
+    // teleport the camera may still be lerping from the previous location.
+    const predictor = realtimeClient.predictor;
+    const requestCenter = resolveChunkRequestCenter(
+      predictor.renderPosition,
+      cameraCenter,
+      predictor.isInitialized,
+    );
 
     realtimeClient.chunkCache.updateVisibleRequests(
-      { centerX, centerY, viewWidth: viewW, viewHeight: viewH, nowMs, marginChunks: 1, maxInFlight: 6 },
+      {
+        centerX: requestCenter.x,
+        centerY: requestCenter.y,
+        viewWidth: viewW,
+        viewHeight: viewH,
+        nowMs,
+        marginChunks: 1,
+        maxInFlight: 6,
+      },
       (cx, cy) => realtimeClient.sendChunkRequest(cx, cy),
     );
 
+    // Both requests and desired render bounds follow the same player-centered
+    // point: cam.worldView is only refreshed in preRender, so right after a
+    // camera snap its center can still be the previous location for this frame.
+    const bounds = computeChunkBounds(requestCenter, viewW, viewH, 1);
     this.desiredChunkKeys.clear();
-    const margin = 1;
-    const tl = chunkFromWorld(centerX - viewW / 2, centerY - viewH / 2);
-    const br = chunkFromWorld(centerX + viewW / 2, centerY + viewH / 2);
     const entries = [];
-    for (let cy = tl.chunkY - margin; cy <= br.chunkY + margin; cy += 1) {
-      for (let cx = tl.chunkX - margin; cx <= br.chunkX + margin; cx += 1) {
+    for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
+      for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
         const entry = realtimeClient.chunkCache.peek(cx, cy);
         if (entry) {
           entries.push(entry);
@@ -541,7 +565,7 @@ export class WorldScene extends Phaser.Scene {
       this.playerViews.set(id, view);
     }
 
-    view.container.setPosition(x, y).setDepth(y);
+    view.container.setPosition(x, y).setDepth(worldDepth(y));
     if (view.nameText.text !== name) view.nameText.setText(name);
     const hitLabel = hits > 0 ? `Снежки: ${hits}` : '';
     if (view.hitsText.text !== hitLabel) view.hitsText.setText(hitLabel);
@@ -588,7 +612,7 @@ export class WorldScene extends Phaser.Scene {
       const ownerInterior = ball.ownerPlayerId === worldStore.playerId ? currentInterior : owner?.interiorId ?? '';
       const visible = ownerInterior === currentInterior;
       sprite.setVisible(visible);
-      sprite.setPosition(ball.x, ball.y - 14).setDepth(ball.y + 200);
+      sprite.setPosition(ball.x, ball.y - 14).setDepth(worldDepth(ball.y, 200));
       this.previousSnowballPositions.set(id, { x: ball.x, y: ball.y });
     }
 
@@ -602,6 +626,36 @@ export class WorldScene extends Phaser.Scene {
         this.snowballSprites.delete(id);
         this.snowballPool.release(sprite);
       }
+    }
+  }
+
+  private syncInterior(now: number): void {
+    const interiorId = worldStore.interiorId;
+    if (!interiorId) return;
+
+    const interior = worldStore.currentInterior ?? worldStore.interiors.get(interiorId);
+    if (interior) {
+      if (this.interiorRenderer.interiorId !== interiorId) {
+        this.enterInterior(interior);
+      }
+      return;
+    }
+
+    // Snapshot may have arrived before Phaser registered store listeners (e.g. on
+    // reload inside a building), or the initial request may have been dropped.
+    if (now - this.lastInteriorChunkRequestAt >= INTERIOR_CHUNK_RETRY_MS) {
+      this.requestInteriorChunk(now);
+    }
+  }
+
+  private requestInteriorChunk(now = performance.now()): void {
+    if (!worldStore.interiorId || !realtimeClient.isConnected || !realtimeClient.isWorldReady) return;
+    // Indoors selfState.position is local to the interior, so this is normally (0, 0),
+    // which the server resolves as an alias for the interior's owning building chunk.
+    const spawn = worldStore.selfState?.position;
+    const { chunkX, chunkY } = spawn ? chunkFromWorld(spawn.x, spawn.y) : { chunkX: 0, chunkY: 0 };
+    if (realtimeClient.sendChunkRequest(chunkX, chunkY)) {
+      this.lastInteriorChunkRequestAt = now;
     }
   }
 
@@ -635,6 +689,7 @@ export class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBounds(-10_000_000, -10_000_000, 20_000_000, 20_000_000);
     cam.centerOn(realtimeClient.predictor.renderPosition.x, realtimeClient.predictor.renderPosition.y);
+    this.lastChunkSyncAt = 0;
   }
 
   private findBuildingStyle(buildingId: string): BuildingStyle {
@@ -648,8 +703,10 @@ export class WorldScene extends Phaser.Scene {
 
   private updateCameraAndTarget(now: number): void {
     const cam = this.cameras.main;
-    const pos = realtimeClient.predictor.renderPosition;
+    const predictor = realtimeClient.predictor;
+    const pos = predictor.renderPosition;
     const inInterior = Boolean(worldStore.interiorId);
+    let cameraJustInitialized = false;
 
     if (inInterior && this.currentInteriorSize.width > 0) {
       const scaledW = this.currentInteriorSize.width * cam.zoom;
@@ -667,11 +724,24 @@ export class WorldScene extends Phaser.Scene {
         cam.centerOn(this.followTarget.x, this.followTarget.y);
         cam.startFollow(this.followTarget, true, 0.16, 0.16);
         this.hasCameraTarget = true;
+        cameraJustInitialized = true;
       }
-    } else if (!this.hasCameraTarget && realtimeClient.predictor.isInitialized) {
+    } else if (!this.hasCameraTarget && predictor.isInitialized) {
       cam.centerOn(pos.x, pos.y - 12);
       cam.startFollow(this.followTarget, true, 0.14, 0.14);
       this.hasCameraTarget = true;
+      cameraJustInitialized = true;
+    }
+
+    if (!cameraJustInitialized && this.hasCameraTarget && predictor.isInitialized
+      && shouldSnapCamera({ x: cam.worldView.centerX, y: cam.worldView.centerY }, this.followTarget)) {
+      // Teleport / district handoff: jump straight to the player rather than
+      // lerping across the world, and refresh visible chunks immediately.
+      cam.centerOn(this.followTarget.x, this.followTarget.y);
+      if (!inInterior) {
+        this.syncVisibleChunks(now);
+        this.lastChunkSyncAt = now;
+      }
     }
 
     const targetZoom = computeZoom(cam.width, cam.height, inInterior, this.currentInteriorSize);
@@ -820,7 +890,7 @@ export class WorldScene extends Phaser.Scene {
       const angle = Math.random() * Math.PI * 2;
       const velocity = speed * (0.4 + Math.random() * 0.8);
       particle.sprite.setTexture(ATLAS_KEY, frame);
-      particle.sprite.setPosition(x, y).setDepth(y + 500).setAlpha(1).setScale(0.8 + Math.random() * 0.6).setRotation(Math.random() * 3);
+      particle.sprite.setPosition(x, y).setDepth(worldDepth(y, 500)).setAlpha(1).setScale(0.8 + Math.random() * 0.6).setRotation(Math.random() * 3);
       particle.sprite.setTint(frame === 'fx_confetti' ? [0xec4899, 0xfbbf24, 0x60a5fa, 0x34d399][i % 4] : 0xffffff);
       particle.vx = Math.cos(angle) * velocity;
       particle.vy = Math.sin(angle) * velocity - (gravity > 0 ? 20 : 0);
@@ -863,7 +933,7 @@ export class WorldScene extends Phaser.Scene {
       flake.image.setFrame(frame);
       flake.image.setPosition(Math.random() * width, Math.random() * height);
       flake.image.setAlpha(0.35 + Math.random() * 0.55);
-      flake.image.setDepth(9500);
+      flake.image.setDepth(WORLD_FLAKE_DEPTH);
       flake.speed = 24 + Math.random() * 46;
       flake.sway = 8 + Math.random() * 18;
       flake.phase = Math.random() * Math.PI * 2;
@@ -923,7 +993,7 @@ export class WorldScene extends Phaser.Scene {
         p.sprite.setTexture(ATLAS_KEY, Math.random() > 0.5 ? 'fx_smoke_0' : 'fx_smoke_1');
         p.sprite.clearTint();
         p.sprite.setPosition(chimney.x + (Math.random() - 0.5) * 4, chimney.y - 12);
-        p.sprite.setDepth(chimney.y + 300).setAlpha(0.55).setScale(0.8);
+        p.sprite.setDepth(worldDepth(chimney.y, 300)).setAlpha(0.55).setScale(0.8);
         p.vx = 8 + Math.random() * 8;
         p.vy = -18 - Math.random() * 10;
         p.life = 2.2;

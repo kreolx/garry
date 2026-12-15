@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -29,9 +28,12 @@ public sealed class RealtimeCommandProcessor(
     IOptions<WorldOptions> worldOptions,
     ILogger<RealtimeCommandProcessor> logger)
 {
+    private const int MiniGameEntryLockStripes = 64;
+    private const float DefaultSnowballMaxTargetDistancePx = 512f;
+
     private readonly RealtimeOptions _options = options.Value;
     private readonly MiniGamesOptions _miniGames = miniGameOptions.Value;
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _miniGameEntryLocks = new();
+    private readonly SemaphoreSlim[] _miniGameEntryLocks = CreateMiniGameEntryLocks();
 
     private static readonly HashSet<MessageType> AllowedClientMessageTypes =
     [
@@ -73,7 +75,7 @@ public sealed class RealtimeCommandProcessor(
             || (session.HandshakeCompleted && !rateLimiters.TryAcquireAccountMessage(session.PlayerId)))
         {
             metrics.Errors.Add(1, new KeyValuePair<string, object?>("code", ErrorCode.RateLimited.ToString()));
-            SendFatalError(session, ErrorCode.RateLimited, "Message rate limit exceeded.", envelope.RequestId);
+            SendError(session, ErrorCode.RateLimited, "Message rate limit exceeded.", envelope.RequestId);
             return false;
         }
 
@@ -841,9 +843,12 @@ public sealed class RealtimeCommandProcessor(
 
     private async Task HandleInteractionAsync(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId, ulong sequence, CancellationToken ct)
     {
-        if (!Enum.IsDefined(request.Kind) || request.Kind == InteractionKind.Unspecified || request.TargetId.Length is 0 or > 128)
+        if (!Enum.IsDefined(request.Kind)
+            || request.Kind == InteractionKind.Unspecified
+            || request.TargetId.Length is 0 or > 128
+            || request.OptionId.Length > 128)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid target_id and interaction kind are required.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid target_id (<=128), option_id (<=128) and interaction kind are required.");
             return;
         }
 
@@ -1104,7 +1109,10 @@ public sealed class RealtimeCommandProcessor(
             }
             else
             {
-                if (toTarget.LengthSquared() > 4096f * 4096f)
+                var maxTargetDistance = _options.SnowballMaxTargetDistancePx > 0f && float.IsFinite(_options.SnowballMaxTargetDistancePx)
+                    ? _options.SnowballMaxTargetDistancePx
+                    : DefaultSnowballMaxTargetDistancePx;
+                if ((double)toTarget.LengthSquared() > (double)maxTargetDistance * maxTargetDistance)
                 {
                     SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Target position is out of range.");
                     return;
@@ -1134,8 +1142,40 @@ public sealed class RealtimeCommandProcessor(
             }
         }
 
+        var snowball = new SnowballRuntimeState
+        {
+            SnowballId = $"sb-{Guid.NewGuid():N}",
+            OwnerPlayerId = player.PlayerId,
+            InstanceId = instanceId,
+            InteriorId = interiorId,
+            Position = spawnPos,
+            Velocity = velocity,
+            SpawnedServerTick = clock.CurrentTick,
+            ExpiresAtMs = nowMs + (long)Math.Ceiling(_options.SnowballLifetimeSeconds * 1000.0),
+            Radius = _options.SnowballRadiusPx,
+        };
+
+        if (!TryAddSnowballWithPlayerAccounting(instance, player, snowball, _options.MaxSnowballsPerInstance, nowMs))
+        {
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
+            return;
+        }
+
+        metrics.SnowballsThrown.Add(1);
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snowball thrown.");
+    }
+
+    internal static bool TryAddSnowballWithPlayerAccounting(
+        InstanceSimulation instance,
+        PlayerRuntimeState player,
+        SnowballRuntimeState snowball,
+        int maxSnowballsPerInstance,
+        long nowMs)
+    {
+        long previousLastSnowballThrownAtMs;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
+            previousLastSnowballThrownAtMs = player.LastSnowballThrownAtMs;
             player.SnowballsThrown++;
             player.LastSnowballThrownAtMs = nowMs;
             player.CheckpointDirty = true;
@@ -1145,20 +1185,9 @@ public sealed class RealtimeCommandProcessor(
         var added = false;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            if (instance.Snowballs.Count < _options.MaxSnowballsPerInstance)
+            if (instance.Snowballs.Count < maxSnowballsPerInstance)
             {
-                instance.Snowballs.Add(new SnowballRuntimeState
-                {
-                    SnowballId = $"sb-{Guid.NewGuid():N}",
-                    OwnerPlayerId = player.PlayerId,
-                    InstanceId = instanceId,
-                    InteriorId = interiorId,
-                    Position = spawnPos,
-                    Velocity = velocity,
-                    SpawnedServerTick = clock.CurrentTick,
-                    ExpiresAtMs = nowMs + (long)Math.Ceiling(_options.SnowballLifetimeSeconds * 1000.0),
-                    Radius = _options.SnowballRadiusPx,
-                });
+                instance.Snowballs.Add(snowball);
                 added = true;
             }
         }
@@ -1168,15 +1197,11 @@ public sealed class RealtimeCommandProcessor(
             using (LockOrderGuard.EnterPlayer(player.Gate))
             {
                 player.SnowballsThrown--;
-                player.LastSnowballThrownAtMs = -1;
+                player.LastSnowballThrownAtMs = previousLastSnowballThrownAtMs;
             }
-
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
-            return;
         }
 
-        metrics.SnowballsThrown.Add(1);
-        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snowball thrown.");
+        return added;
     }
 
     private void HandleClearSnow(RealtimeSession session, PlayerRuntimeState player, ClearSnow request, string requestId)
@@ -1267,7 +1292,7 @@ public sealed class RealtimeCommandProcessor(
         else
         {
             var (playerCx, playerCy) = WorldMath.ChunkFromWorld(position.X, position.Y);
-            if (Math.Abs(request.ChunkX - playerCx) > 8 || Math.Abs(request.ChunkY - playerCy) > 8)
+            if (Math.Abs((long)request.ChunkX - playerCx) > 8L || Math.Abs((long)request.ChunkY - playerCy) > 8L)
             {
                 SendError(session, ErrorCode.PermissionDenied, "Chunk request is too far from the player.", requestId);
                 return;
@@ -1277,7 +1302,7 @@ public sealed class RealtimeCommandProcessor(
         if (!simulation.HasOccupiedSeats(instanceId))
         {
             var cachedPayload = await chunkCache.GetChunkPayloadAsync(targetChunkX, targetChunkY, ct).ConfigureAwait(false);
-            session.EnqueuePreSerialized(MessageType.ChunkDescriptor, cachedPayload, requestId);
+            session.EnqueuePreSerialized(MessageType.ChunkDescriptor, cachedPayload, requestId, maxBytes: _options.ChunkMaxEnvelopeBytes);
             return;
         }
 
@@ -1299,7 +1324,7 @@ public sealed class RealtimeCommandProcessor(
             }
         }
 
-        session.Enqueue(MessageType.ChunkDescriptor, chunk, requestId);
+        session.Enqueue(MessageType.ChunkDescriptor, chunk, requestId, maxBytes: _options.ChunkMaxEnvelopeBytes);
     }
 
     private async Task HandlePurchaseAsync(RealtimeSession session, PlayerRuntimeState player, PurchaseRequest request, string requestId, CancellationToken ct)
@@ -1363,7 +1388,7 @@ public sealed class RealtimeCommandProcessor(
         var spendKey = BuildEntrySpendKey(player.PlayerId, request.GameKind, request.IdempotencyKey);
         var refundKey = BuildEntryRefundKey(spendKey);
 
-        var entryLock = _miniGameEntryLocks.GetOrAdd(player.AccountId, static _ => new SemaphoreSlim(1, 1));
+        var entryLock = _miniGameEntryLocks[GetMiniGameEntryLockStripe(player.AccountId)];
         await entryLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -1579,6 +1604,33 @@ public sealed class RealtimeCommandProcessor(
     }
 
     private static string BuildEntryRefundKey(string spendKey) => $"refund:{spendKey}";
+
+    private static SemaphoreSlim[] CreateMiniGameEntryLocks()
+    {
+        var locks = new SemaphoreSlim[MiniGameEntryLockStripes];
+        for (var i = 0; i < locks.Length; i++)
+        {
+            locks[i] = new SemaphoreSlim(1, 1);
+        }
+
+        return locks;
+    }
+
+    internal static int GetMiniGameEntryLockStripe(Guid accountId)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        accountId.TryWriteBytes(bytes);
+        // FNV-1a over the 16 GUID bytes is deterministic across processes (unlike Guid.GetHashCode)
+        // and maps every account to a fixed stripe, bounding lock memory to 64 semaphores.
+        uint hash = 2166136261u;
+        foreach (var b in bytes)
+        {
+            hash ^= b;
+            hash *= 16777619u;
+        }
+
+        return (int)(hash % MiniGameEntryLockStripes);
+    }
 
     private static string? ReadPhase(string stateJson)
     {
