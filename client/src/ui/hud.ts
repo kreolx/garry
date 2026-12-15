@@ -36,6 +36,14 @@ export class Hud {
   private promptButton?: HTMLButtonElement;
   private lastEffectSignature = '';
   private isTouchMode = false;
+  private lastStatusDotClass = '';
+  private lastStatusText = '';
+  private lastLatencyText = '— ms';
+  private lastInstanceChipText = '';
+  private lastInstanceNoticeText = '';
+  private lastInstanceNoticeHidden: boolean | null = null;
+  private lastGalleonsText = '';
+  private lastTicketsText = '';
 
   constructor(root: HTMLElement, audio: AudioManager, actions: HudActions) {
     this.root = root;
@@ -213,7 +221,11 @@ export class Hud {
       }
     }
     if (worldStore.status === 'connected' && worldStore.latencyMs > 0) {
-      this.latencyChip.textContent = `${worldStore.latencyMs} ms`;
+      const latencyText = `${worldStore.latencyMs} ms`;
+      if (latencyText !== this.lastLatencyText) {
+        this.lastLatencyText = latencyText;
+        this.latencyChip.textContent = latencyText;
+      }
     }
   }
 
@@ -221,30 +233,57 @@ export class Hud {
     const { status, statusMessage } = worldStore;
     const ok = status === 'connected';
     const warn = status === 'reconnecting' || status === 'connecting' || status === 'joining' || status === 'transferring';
-    this.statusDot.className = `status-dot ${ok ? 'status-dot--ok' : warn ? 'status-dot--warn' : 'status-dot--err'}`;
+    const dotClass = `status-dot ${ok ? 'status-dot--ok' : warn ? 'status-dot--warn' : 'status-dot--err'}`;
+    if (dotClass !== this.lastStatusDotClass) {
+      this.lastStatusDotClass = dotClass;
+      this.statusDot.className = dotClass;
+    }
     const label = ok
       ? `В сети · ${worldStore.connectedPlayers || 1} игр.`
       : statusMessage || 'Нет соединения';
-    this.statusText.textContent = label;
+    if (label !== this.lastStatusText) {
+      this.lastStatusText = label;
+      this.statusText.textContent = label;
+    }
   }
 
   private refreshInstance(): void {
     const inst = worldStore.instance;
-    this.instanceChip.textContent = inst ? `📍 ${inst.instanceId}` : '📍 Нет экземпляра';
+    const chipText = inst ? `📍 ${inst.instanceId}` : '📍 Нет экземпляра';
+    if (chipText !== this.lastInstanceChipText) {
+      this.lastInstanceChipText = chipText;
+      this.instanceChip.textContent = chipText;
+    }
+    let noticeText = '';
+    let noticeHidden = true;
     if (worldStore.instanceNotice) {
-      this.instanceNotice.hidden = false;
-      this.instanceNotice.textContent = worldStore.instanceNotice;
+      noticeHidden = false;
+      noticeText = worldStore.instanceNotice;
     } else if (worldStore.preferredInstanceId && inst && inst.instanceId !== worldStore.preferredInstanceId) {
-      this.instanceNotice.hidden = false;
-      this.instanceNotice.textContent = `Запрошенный экземпляр «${worldStore.preferredInstanceId}» недоступен или отличается от назначенного «${inst.instanceId}».`;
-    } else {
-      this.instanceNotice.hidden = true;
+      noticeHidden = false;
+      noticeText = `Запрошенный экземпляр «${worldStore.preferredInstanceId}» недоступен или отличается от назначенного «${inst.instanceId}».`;
+    }
+    if (noticeHidden !== this.lastInstanceNoticeHidden) {
+      this.lastInstanceNoticeHidden = noticeHidden;
+      this.instanceNotice.hidden = noticeHidden;
+    }
+    if (!noticeHidden && noticeText !== this.lastInstanceNoticeText) {
+      this.lastInstanceNoticeText = noticeText;
+      this.instanceNotice.textContent = noticeText;
     }
   }
 
   private refreshWallet(): void {
-    this.galleonsText.textContent = worldStore.wallet ? formatNumber(worldStore.wallet.galleons) : '—';
-    this.ticketsText.textContent = worldStore.wallet ? formatNumber(worldStore.wallet.tickets) : '—';
+    const galleons = worldStore.wallet ? formatNumber(worldStore.wallet.galleons) : '—';
+    if (galleons !== this.lastGalleonsText) {
+      this.lastGalleonsText = galleons;
+      this.galleonsText.textContent = galleons;
+    }
+    const tickets = worldStore.wallet ? formatNumber(worldStore.wallet.tickets) : '—';
+    if (tickets !== this.lastTicketsText) {
+      this.lastTicketsText = tickets;
+      this.ticketsText.textContent = tickets;
+    }
   }
 
   private async showInstanceInfo(): Promise<void> {

@@ -27,7 +27,7 @@ import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr, resolveLocalRobeColor } from '../settings';
-import { createNpcView, destroyNpcView, NpcView, OutdoorRenderer } from './chunkRenderer';
+import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer } from './chunkRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 
 export interface InteractionTarget {
@@ -59,6 +59,11 @@ export interface RendererInfo {
   probeReason: string;
   probeMaxTextureSize: number | null;
   fallback: boolean;
+}
+
+interface DesiredOutdoorNpc {
+  descriptor: NpcDescriptor;
+  chunkKey: string;
 }
 
 interface PlayerView {
@@ -97,6 +102,8 @@ const SEAT_RADIUS = 38;
 const INTERIOR_CHUNK_RETRY_MS = 500;
 const CHUNK_SYNC_INTERVAL_MS = 100;
 const CHUNK_SYNC_MOVE_DISTANCE_PX = 64;
+const OUTDOOR_NPC_CACHE_LIMIT = 48;
+const OUTDOOR_NPC_FRAME_BUDGET_MS = 1.5;
 
 export class WorldScene extends Phaser.Scene {
   private atlas!: WinterAtlas;
@@ -110,6 +117,10 @@ export class WorldScene extends Phaser.Scene {
 
   private readonly playerViews = new Map<string, PlayerView>();
   private readonly outdoorNpcs = new Map<string, NpcView>();
+  private readonly outdoorNpcLastUsedAt = new Map<string, number>();
+  private readonly desiredOutdoorNpcs = new Map<string, DesiredOutdoorNpc>();
+  private readonly pendingOutdoorNpcs = new Set<string>();
+  private outdoorNpcLruCounter = 0;
   private readonly snowballSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly previousSnowballPositions = new Map<string, { x: number; y: number }>();
 
@@ -252,6 +263,12 @@ export class WorldScene extends Phaser.Scene {
         // update so placeholders appear immediately at the new location, while
         // the renderer retains and lazily evicts old views.
         this.desiredChunkKeys.clear();
+        this.desiredOutdoorNpcs.clear();
+        this.pendingOutdoorNpcs.clear();
+        for (const view of this.outdoorNpcs.values()) {
+          view.sprite.setVisible(false);
+          view.label.setVisible(false);
+        }
         this.lastChunkSyncAt = 0;
       }),
     );
@@ -292,6 +309,7 @@ export class WorldScene extends Phaser.Scene {
     }
 
     this.interpolatorSample(now);
+    this.syncOutdoorNpcsProgress(now);
     this.renderPlayers(dt, now);
     this.renderSnowballs();
     this.updateParticles(dt);
@@ -483,24 +501,147 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncOutdoorNpcs(entries: readonly CachedChunk[]): void {
-    const active = new Set<string>();
+    const nextDesired = new Map<string, DesiredOutdoorNpc>();
     for (const entry of entries) {
+      if (!this.desiredChunkKeys.has(entry.key)) continue;
       for (const npc of entry.descriptor.npcs) {
-        active.add(npc.npcId);
-        if (!this.outdoorNpcs.has(npc.npcId)) {
-          this.outdoorNpcs.set(npc.npcId, createNpcView(this, npc, this.atlas, ''));
+        nextDesired.set(npc.npcId, { descriptor: npc, chunkKey: entry.key });
+      }
+    }
+
+    this.desiredOutdoorNpcs.clear();
+    this.pendingOutdoorNpcs.clear();
+    for (const [npcId, desired] of nextDesired) {
+      this.desiredOutdoorNpcs.set(npcId, desired);
+      this.outdoorNpcLastUsedAt.set(npcId, ++this.outdoorNpcLruCounter);
+
+      const existing = this.outdoorNpcs.get(npcId);
+      if (!existing) {
+        this.pendingOutdoorNpcs.add(npcId);
+        continue;
+      }
+      if (!isSameNpcDescriptor(existing.descriptor, desired.descriptor)) {
+        // Hide stale views immediately; refresh happens in the budgeted progress step.
+        existing.sprite.setVisible(false);
+        existing.label.setVisible(false);
+        this.pendingOutdoorNpcs.add(npcId);
+      } else {
+        existing.descriptor = desired.descriptor;
+      }
+    }
+
+    this.updateOutdoorNpcVisibility();
+  }
+
+  private syncOutdoorNpcsProgress(now: number): void {
+    void now;
+    const deadline = performance.now() + OUTDOOR_NPC_FRAME_BUDGET_MS;
+    this.updateOutdoorNpcVisibility();
+
+    if (!worldStore.interiorId && this.pendingOutdoorNpcs.size > 0) {
+      const predictor = realtimeClient.predictor;
+      const cam = this.cameras.main;
+      const focus = resolveChunkRequestCenter(
+        predictor.renderPosition,
+        { x: cam.worldView.centerX, y: cam.worldView.centerY },
+        predictor.isInitialized,
+      );
+
+      let bestId: string | null = null;
+      let bestDescriptor: NpcDescriptor | null = null;
+      let bestDistSq = Number.POSITIVE_INFINITY;
+
+      for (const npcId of this.pendingOutdoorNpcs) {
+        const desired = this.desiredOutdoorNpcs.get(npcId);
+        if (!desired || !this.isOutdoorChunkReady(desired.chunkKey)) continue;
+        const pos = vec2OrZero(desired.descriptor.position);
+        const dx = pos.x - focus.x;
+        const dy = pos.y - focus.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestId = npcId;
+          bestDescriptor = desired.descriptor;
         }
       }
-    }
-    for (const [id, view] of this.outdoorNpcs) {
-      if (!active.has(id)) {
-        destroyNpcView(this, view);
-        this.outdoorNpcs.delete(id);
-      } else {
-        view.sprite.setVisible(!worldStore.interiorId);
-        view.label.setVisible(!worldStore.interiorId);
+
+      // Create or refresh at most one NPC per frame so canvas/texture work stays off the hot path.
+      if (bestId !== null && bestDescriptor && performance.now() <= deadline) {
+        const existing = this.outdoorNpcs.get(bestId);
+        if (existing) {
+          this.updateNpcViewInPlace(existing, bestDescriptor);
+          existing.sprite.setVisible(true);
+          existing.label.setVisible(true);
+        } else {
+          this.outdoorNpcs.set(bestId, createNpcView(this, bestDescriptor, this.atlas, ''));
+        }
+        this.outdoorNpcLastUsedAt.set(bestId, ++this.outdoorNpcLruCounter);
+        this.pendingOutdoorNpcs.delete(bestId);
       }
     }
+
+    if (this.outdoorNpcs.size > OUTDOOR_NPC_CACHE_LIMIT && performance.now() <= deadline) {
+      this.evictOldestHiddenNpcView();
+    }
+  }
+
+  private updateOutdoorNpcVisibility(): void {
+    const indoors = Boolean(worldStore.interiorId);
+    for (const [npcId, view] of this.outdoorNpcs) {
+      const desired = this.desiredOutdoorNpcs.get(npcId);
+      const show = !indoors
+        && !this.pendingOutdoorNpcs.has(npcId)
+        && desired !== undefined
+        && this.isOutdoorChunkReady(desired.chunkKey);
+      if (view.sprite.visible !== show) view.sprite.setVisible(show);
+      if (view.label.visible !== show) view.label.setVisible(show);
+    }
+  }
+
+  private isOutdoorChunkReady(key: string): boolean {
+    const chunk = this.outdoor.activeViews.get(key);
+    return Boolean(
+      chunk
+      && chunk.active
+      && chunk.descriptor
+      && chunk.groundComplete
+      && chunk.decorCursor >= chunk.decorTasks.length,
+    );
+  }
+
+  private updateNpcViewInPlace(view: NpcView, npc: NpcDescriptor): void {
+    const pos = vec2OrZero(npc.position);
+    view.descriptor = npc;
+    view.interiorId = '';
+    view.sprite.setPosition(pos.x, pos.y).setDepth(worldDepth(pos.y));
+    const frame = npcTextureFrame(npc.role);
+    if (view.sprite.frame.name !== frame) {
+      view.sprite.setFrame(frame);
+    }
+    view.label.setPosition(pos.x, pos.y - 48).setDepth(worldDepth(pos.y, 1));
+    if (view.label.text !== npc.displayName) {
+      view.label.setText(npc.displayName);
+    }
+  }
+
+  private evictOldestHiddenNpcView(): void {
+    let oldestId: string | null = null;
+    let oldestUsedAt = Number.POSITIVE_INFINITY;
+
+    for (const [npcId, view] of this.outdoorNpcs) {
+      if (this.desiredOutdoorNpcs.has(npcId) || view.sprite.visible || view.label.visible) continue;
+      const usedAt = this.outdoorNpcLastUsedAt.get(npcId) ?? 0;
+      if (usedAt < oldestUsedAt) {
+        oldestUsedAt = usedAt;
+        oldestId = npcId;
+      }
+    }
+
+    if (!oldestId) return;
+    const view = this.outdoorNpcs.get(oldestId);
+    if (view) destroyNpcView(this, view);
+    this.outdoorNpcs.delete(oldestId);
+    this.outdoorNpcLastUsedAt.delete(oldestId);
   }
 
   private interpolatorSample(now: number): void {
@@ -719,10 +860,7 @@ export class WorldScene extends Phaser.Scene {
     this.interiorRenderer.hide();
     this.currentInteriorSize = { width: 0, height: 0 };
     this.outdoor.setVisible(true);
-    for (const npc of this.outdoorNpcs.values()) {
-      npc.sprite.setVisible(true);
-      npc.label.setVisible(true);
-    }
+    this.updateOutdoorNpcVisibility();
     const cam = this.cameras.main;
     cam.setBounds(-10_000_000, -10_000_000, 20_000_000, 20_000_000);
     cam.centerOn(realtimeClient.predictor.renderPosition.x, realtimeClient.predictor.renderPosition.y);
@@ -902,6 +1040,7 @@ export class WorldScene extends Phaser.Scene {
     }
 
     for (const view of this.outdoorNpcs.values()) {
+      if (!view.sprite.visible || !view.label.visible) continue;
       const np = vec2OrZero(view.descriptor.position);
       const dist = Math.hypot(np.x - pos.x, np.y - pos.y);
       if (dist < bestNpcDist) {
@@ -1065,7 +1204,19 @@ export class WorldScene extends Phaser.Scene {
     this.playerViews.clear();
     for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
     this.outdoorNpcs.clear();
+    this.outdoorNpcLastUsedAt.clear();
+    this.desiredOutdoorNpcs.clear();
+    this.pendingOutdoorNpcs.clear();
   }
+}
+
+function isSameNpcDescriptor(current: NpcDescriptor, next: NpcDescriptor): boolean {
+  const currentPos = vec2OrZero(current.position);
+  const nextPos = vec2OrZero(next.position);
+  return currentPos.x === nextPos.x
+    && currentPos.y === nextPos.y
+    && current.displayName === next.displayName
+    && current.role === next.role;
 }
 
 function directionToName(direction: Direction): 'down' | 'left' | 'right' | 'up' {
