@@ -171,7 +171,7 @@ export class GameInputController {
   }
 
   update(_time: number, deltaMs: number): void {
-    if (!this.enabled || !realtimeClient.isConnected) {
+    if (!this.enabled || !realtimeClient.isConnected || !realtimeClient.isWorldReady) {
       this.accumulatorMs = 0;
       this.clearTargetWorldPos = null;
       return;

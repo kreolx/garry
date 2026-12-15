@@ -63,6 +63,11 @@ export class LocalPredictor {
     this.initialized = true;
   }
 
+  resetSequence(): void {
+    this.nextSeq = 1n;
+    this.pending.length = 0;
+  }
+
   recordInput(moveX: number, moveY: number, facing: Direction, dtSeconds: number, clientTick: bigint): PendingInput {
     const input: PendingInput = {
       seq: this.nextSeq,

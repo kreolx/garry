@@ -96,4 +96,46 @@ describe('LocalPredictor', () => {
     expect(predictor.pendingCount).toBe(0);
     expect(predictor.predictedPosition).toEqual({ x: 100, y: 50 });
   });
+
+  it('resetSequence restarts numbering at 1 and drops pending inputs without touching position', () => {
+    const predictor = new LocalPredictor();
+    predictor.speed = 100;
+    const provider = fixedProvider([]);
+    predictor.reset(10, 20);
+    const a = predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    predictor.advanceLocal(a, provider);
+    predictor.updateVisual(0);
+    predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 2n);
+    expect(predictor.pendingCount).toBe(2);
+    expect(predictor.lastIssuedSeq).toBe(2n);
+
+    // New connection (initial/reattach/handoff): sequence and queue reset,
+    // position stays until the authoritative snapshot re-initializes it.
+    predictor.resetSequence();
+    expect(predictor.pendingCount).toBe(0);
+    expect(predictor.lastIssuedSeq).toBe(0n);
+    expect(predictor.isInitialized).toBe(true);
+    expect(predictor.predictedPosition).toEqual({ x: 20, y: 20 });
+    expect(predictor.renderPosition).toEqual({ x: 20, y: 20 });
+
+    const fresh = predictor.recordInput(0, 1, Direction.DOWN, 0.1, 3n);
+    expect(fresh.seq).toBe(1n);
+    expect(predictor.lastIssuedSeq).toBe(1n);
+  });
+
+  it('reset(x, y) keeps the input sequence for interior transitions', () => {
+    const predictor = new LocalPredictor();
+    const provider = fixedProvider([]);
+    predictor.reset(0, 0);
+    const a = predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    predictor.advanceLocal(a, provider);
+
+    predictor.reset(300, 400);
+    expect(predictor.predictedPosition).toEqual({ x: 300, y: 400 });
+    expect(predictor.pendingCount).toBe(0);
+
+    const b = predictor.recordInput(0, 1, Direction.DOWN, 0.1, 2n);
+    expect(b.seq).toBe(2n);
+    expect(predictor.lastIssuedSeq).toBe(2n);
+  });
 });

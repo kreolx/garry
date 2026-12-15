@@ -97,9 +97,10 @@ public sealed class RealtimeSession : IAsyncDisposable
     public ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
         _socket.ReceiveAsync(buffer, cancellationToken);
 
-    public void MarkReplaced()
+    public void MarkReplaced(string closeDescription)
     {
         Replaced = true;
+        InitiateClose(WebSocketCloseStatus.NormalClosure, closeDescription);
         _lifetimeCts.Cancel();
     }
 
@@ -276,10 +277,10 @@ public sealed class RealtimeSession : IAsyncDisposable
 
     public void InitiateClose(WebSocketCloseStatus status, string description)
     {
-        _closeStatus = status;
-        _closeDescription = description;
         if (Interlocked.Exchange(ref _closed, 1) == 0)
         {
+            _closeStatus = status;
+            _closeDescription = description;
             _outbound.Writer.TryComplete();
             _inboundCommands.Writer.TryComplete();
         }

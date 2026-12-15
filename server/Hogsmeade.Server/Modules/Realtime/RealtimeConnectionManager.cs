@@ -5,6 +5,8 @@ namespace Hogsmeade.Server.Modules.Realtime;
 
 public sealed class RealtimeConnectionManager(ILogger<RealtimeConnectionManager> logger)
 {
+    public const string ReplacedCloseDescription = "Replaced by a newer connection";
+
     private readonly ConcurrentDictionary<string, RealtimeSession> _sessionsByPlayer = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RealtimeSession> _sessionsById = new(StringComparer.Ordinal);
     private readonly object _attachGate = new();
@@ -30,13 +32,16 @@ public sealed class RealtimeConnectionManager(ILogger<RealtimeConnectionManager>
 
         if (previous is not null)
         {
-            previous.MarkReplaced();
+            // MarkReplaced задаёт close reason до отмены lifetime: иначе DisposeAsync
+            // сессии успевает перезаписать reason на "Session disposed" и клиент не
+            // узнает, что соединение заменено (старая вкладка начнёт reconnect).
+            previous.MarkReplaced(ReplacedCloseDescription);
             logger.LogInformation(
                 "Player {PlayerId} reconnected: connection {OldConnectionId} replaced by {NewConnectionId}",
                 session.PlayerId,
                 previous.ConnectionId,
                 session.ConnectionId);
-            _ = previous.CloseAsync(WebSocketCloseStatus.NormalClosure, "Replaced by a newer connection");
+            _ = previous.CloseAsync(WebSocketCloseStatus.NormalClosure, ReplacedCloseDescription);
         }
 
         return previous;

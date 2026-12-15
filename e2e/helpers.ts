@@ -109,6 +109,14 @@ export interface Diagnostics {
   } | null;
   lastError: { code: number; message: string; fatal: boolean; at: number } | null;
   scene: {
+    renderer: {
+      type: string;
+      maxTextureSize: number | null;
+      probeMaxTextureSize: number | null;
+      requested: string;
+      probe: { ok: boolean; reason: string } | null;
+      fallback: boolean;
+    } | null;
     camera: { scrollX: number; scrollY: number; zoom: number; width: number; height: number };
     pointer: { x: number; y: number; worldX: number; worldY: number } | null;
     aim: { worldX: number; worldY: number; active: boolean } | null;
@@ -184,7 +192,14 @@ export async function getDiag(page: Page): Promise<Diagnostics> {
 export async function openPlayer(
   browser: Browser,
   guard: ConsoleGuard,
-  options: { name: string; instanceId?: string; contextOptions?: Parameters<Browser['newContext']>[0]; viewport?: { width: number; height: number } },
+  options: {
+    name: string;
+    instanceId?: string;
+    renderer?: string;
+    initScript?: Parameters<Page['addInitScript']>[0];
+    contextOptions?: Parameters<Browser['newContext']>[0];
+    viewport?: { width: number; height: number };
+  },
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     viewport: options.viewport ?? { width: 1280, height: 800 },
@@ -192,10 +207,13 @@ export async function openPlayer(
     ...options.contextOptions,
   });
   const page = await context.newPage();
+  if (options.initScript) {
+    await page.addInitScript(options.initScript);
+  }
   const uniqueName = `${options.name.slice(0, 40)}-${runId}-${++playerSequence}`;
   guard.watch(page, options.name);
   try {
-    await loginPlayer(page, uniqueName, options.instanceId);
+    await loginPlayer(page, uniqueName, options.instanceId, options.renderer);
   } catch (error) {
     await context.close();
     throw error;
@@ -203,9 +221,10 @@ export async function openPlayer(
   return { context, page };
 }
 
-export async function loginPlayer(page: Page, name: string, instanceId?: string): Promise<void> {
+export async function loginPlayer(page: Page, name: string, instanceId?: string, renderer?: string): Promise<void> {
   await page.bringToFront();
-  await page.goto('/');
+  const url = renderer ? `/?renderer=${encodeURIComponent(renderer)}` : '/';
+  await page.goto(url);
   await expect(page.getByTestId('auth-name')).toBeVisible();
   await page.getByTestId('auth-name').fill(name);
   if (instanceId !== undefined) {

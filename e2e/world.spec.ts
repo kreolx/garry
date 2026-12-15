@@ -1,4 +1,4 @@
-import { test, expect, openPlayer, getDiag, walkTo, grantViaUi, saveScreenshot, findDeepSnowTile } from './helpers';
+import { test, expect, openPlayer, getDiag, walkTo, grantViaUi, saveScreenshot, findDeepSnowTile, loginPlayer } from './helpers';
 
 test.describe('Живой мир: два браузерных контекста и реальный /ws', () => {
   test('01: вход двух игроков, взаимное движение, граница чанка, дескриптор и общий вход в таверну', async ({ browser, consoleGuard }) => {
@@ -254,6 +254,96 @@ test.describe('Живой мир: два браузерных контекста
     } finally {
       await a.context.close();
       await b.context.close();
+    }
+  });
+
+  test('04: page.reload в reconnect grace — сервер принимает движение с seq=1, очередь входов ограничена', async ({ browser, consoleGuard }) => {
+    const a = await openPlayer(browser, consoleGuard, { name: 'РелоадА' });
+    try {
+      // Набираем input seq >> 1, чтобы reload начинал нумерацию с единицы «под» старым серверным счётчиком.
+      await walkTo(a.page, { x: 848, y: 1000 }, 'yx');
+      const before = await getDiag(a.page);
+      expect(before.status).toBe('connected');
+      const playerId = before.playerId;
+
+      await a.page.reload();
+
+      // Приложение само входит по cookie и reattach-ит сессию в пределах reconnect grace.
+      await a.page.waitForFunction(() => {
+        const h = window.__hogsmeade;
+        if (!h) return false;
+        const d = h.getDiagnostics();
+        return d.status === 'connected' && d.instance !== null && h.realtimeClient.predictor.isInitialized;
+      }, undefined, { timeout: 30_000 });
+
+      const after = await getDiag(a.page);
+      expect(after.playerId).toBe(playerId);
+      expect(after.instance?.instanceId).toBe(before.instance?.instanceId);
+
+      // Движение после reload: серверная позиция обязана меняться сразу, а не ждать,
+      // пока seq перешагнёт старое значение (регрессия «движение зависло после reload»).
+      const startX = after.self.predictedPosition.x;
+      const serverStartX = after.self.serverPosition.x;
+      await a.page.bringToFront();
+      await a.page.keyboard.down('a');
+      await a.page.waitForTimeout(800);
+      await a.page.keyboard.up('a');
+
+      await expect.poll(async () => (await getDiag(a.page)).self.predictedPosition.x).toBeLessThan(startX - 40);
+      await expect.poll(async () => (await getDiag(a.page)).self.serverPosition.x, { timeout: 5_000 })
+        .toBeLessThan(serverStartX - 30);
+
+      // Входы подтверждаются сервером: очередь нераспознанных входов после остановки ограничена.
+      await a.page.waitForTimeout(400);
+      await expect.poll(async () => (await getDiag(a.page)).self.pendingInputs).toBeLessThanOrEqual(2);
+      expect((await getDiag(a.page)).lastError).toBeNull();
+      await saveScreenshot(a.page, '08-desktop-reload-movement-resumed');
+    } finally {
+      await a.context.close();
+    }
+  });
+
+  test('05: вторая вкладка с тем же аккаунтом заменяет первую без ping-pong reconnect', async ({ browser, consoleGuard }) => {
+    const name = `ОбщийАкк-${Date.now().toString(36)}`;
+    const contextA = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' });
+    const pageA = await contextA.newPage();
+    consoleGuard.watch(pageA, 'TabA');
+    const contextB = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' });
+    const pageB = await contextB.newPage();
+    consoleGuard.watch(pageB, 'TabB');
+    try {
+      await loginPlayer(pageA, name);
+      const diagA = await getDiag(pageA);
+      expect(diagA.status).toBe('connected');
+
+      // Тот же аккаунт во второй вкладке: сервер закрывает первое соединение
+      // code=1000 reason='Replaced by a newer connection'.
+      await loginPlayer(pageB, name);
+      const diagB = await getDiag(pageB);
+      expect(diagB.status).toBe('connected');
+      expect(diagB.playerId).toBe(diagA.playerId);
+
+      // Первая вкладка показывает понятную ошибку и не пытается переподключиться.
+      await expect.poll(async () => (await getDiag(pageA)).status, { timeout: 10_000 }).toBe('error');
+      const replacedA = await getDiag(pageA);
+      expect(replacedA.statusMessage).toContain('другой вкладки');
+      await saveScreenshot(pageA, '09-desktop-replaced-by-newer-tab');
+
+      // Ping-pong нет: auto-reconnect старой вкладки не выбивает новую сессию.
+      await pageB.waitForTimeout(4_000);
+      expect((await getDiag(pageB)).status).toBe('connected');
+      expect((await getDiag(pageA)).status).toBe('error');
+
+      // Новая вкладка полноценно играет: сервер принимает её движение.
+      await pageB.bringToFront();
+      const serverStartX = (await getDiag(pageB)).self.serverPosition.x;
+      await pageB.keyboard.down('a');
+      await pageB.waitForTimeout(600);
+      await pageB.keyboard.up('a');
+      await expect.poll(async () => (await getDiag(pageB)).self.serverPosition.x).toBeLessThan(serverStartX - 20);
+    } finally {
+      await contextA.close();
+      await contextB.close();
     }
   });
 });

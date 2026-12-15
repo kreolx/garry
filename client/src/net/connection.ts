@@ -92,6 +92,7 @@ interface PendingMiniGameJoin {
 }
 
 const REQUEST_TIMEOUT_MS = 12_000;
+const REPLACED_CLOSE_REASON = 'Replaced by a newer connection';
 
 export class RealtimeClient {
   readonly chunkCache = new ChunkCache();
@@ -111,6 +112,7 @@ export class RealtimeClient {
   private readonly pendingMiniGameJoins = new Map<string, PendingMiniGameJoin>();
   private connectOptions: ConnectOptions = {};
   private welcomed = false;
+  private worldReady = false;
   private lastSnapshotAckTick = 0n;
   private worldResetPending = false;
   private pendingTransferComplete: { transferId: string; fencingSessionId: bigint } | null = null;
@@ -127,6 +129,14 @@ export class RealtimeClient {
 
   get isConnected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN && this.welcomed;
+  }
+
+  // Готовность мира к вводу: true только после InstanceAssigned текущего сокета.
+  // worldStore.instance недостаточен — он переживает reconnect со старой сессии,
+  // а между Welcome и InstanceAssigned предиктор ещё держит sequence от прошлой
+  // сессии, которая уже сброшена сервером (reattach/handoff seq reset).
+  get isWorldReady(): boolean {
+    return this.worldReady;
   }
 
   get readyState(): number {
@@ -149,6 +159,7 @@ export class RealtimeClient {
     this.manuallyClosed = true;
     this.clearReconnectTimer();
     this.stopHeartbeat();
+    this.worldReady = false;
     this.rejectAllPending(new RealtimeError(ErrorCode.UNAUTHENTICATED, 'Соединение закрыто клиентом.'));
     if (this.socket) {
       try {
@@ -167,6 +178,7 @@ export class RealtimeClient {
   private openSocket(): void {
     const url = this.resolveEndpoint(this.connectOptions.endpointUrl);
     this.welcomed = false;
+    this.worldReady = false;
     worldStore.setStatus(
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
       this.reconnectAttempt > 0
@@ -232,9 +244,19 @@ export class RealtimeClient {
       if (this.socket !== socket) return;
       this.stopHeartbeat();
       this.welcomed = false;
+      this.worldReady = false;
       this.rejectAllPending(new RealtimeError(ErrorCode.INTERNAL, 'Соединение с сервером прервано.', false, true));
       if (this.manuallyClosed) {
         worldStore.setStatus('idle', 'Соединение закрыто.');
+        return;
+      }
+      if (event.code === 1000 && event.reason === REPLACED_CLOSE_REASON) {
+        this.manuallyClosed = true;
+        worldStore.setStatus(
+          'error',
+          'Этот аккаунт подключился из другой вкладки. Чтобы вернуться в игру, обновите страницу.',
+        );
+        this.emitFatal(ErrorCode.CONFLICT, 'Сессия заменена подключением из другой вкладки.', true);
         return;
       }
       if (event.code === 4401 || event.code === 4001) {
@@ -404,11 +426,16 @@ export class RealtimeClient {
       this.interpolator.reset();
       worldStore.players.clear();
       worldStore.snowballs.clear();
-      this.predictor.reset(0, 0);
-      this.worldResetPending = true;
     }
 
+    // Любое InstanceAssigned (первый вход, reattach после reload, district handoff) —
+    // новое соединение с сервером: сервер сбрасывает input sequence, поэтому клиент
+    // обязан начать нумерацию заново. Позицию заново задаёт авторитетный снапшот.
+    this.predictor.resetSequence();
+    this.worldResetPending = true;
+
     worldStore.setInstance(info);
+    this.worldReady = true;
     this.reconnectAttempt = 0;
     this.pendingTransferComplete = null;
     this.connectOptions.preferredInstanceId = '';

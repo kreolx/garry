@@ -1350,6 +1350,9 @@ public sealed class SimulationBackgroundService(
             player.Velocity = Vector2.Zero;
             player.Moving = false;
             player.FencingSessionId = worldPlayer.FencingSessionId;
+            player.LastReceivedInputSeq = 0;
+            player.LastProcessedInputSeq = 0;
+            player.PendingInput = null;
             player.NeedsWorldSync = true;
             session = player.ActiveSession;
             session?.NegotiatedFencingSessionId = worldPlayer.FencingSessionId;

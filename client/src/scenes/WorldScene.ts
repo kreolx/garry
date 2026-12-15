@@ -13,6 +13,14 @@ import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { resolveBarInteraction } from '../game/interactions';
 import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
+import {
+  createBrowserProbeHost,
+  parseRendererOverride,
+  probeWebGLTextureSupport,
+  resolveRendererDecision,
+  SKIPPED_PROBE,
+  type RendererDecision,
+} from '../game/renderer';
 import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
@@ -38,6 +46,17 @@ export interface WorldSceneHooks {
   onEscape: () => void;
   onToggleMenu: () => void;
   onToggleInventory: () => void;
+}
+
+export const RENDERER_INFO_REGISTRY_KEY = 'rendererInfo';
+
+export interface RendererInfo {
+  requested: RendererDecision['override'];
+  decision: RendererDecision['type'];
+  probeOk: boolean;
+  probeReason: string;
+  probeMaxTextureSize: number | null;
+  fallback: boolean;
 }
 
 interface PlayerView {
@@ -259,7 +278,32 @@ export class WorldScene extends Phaser.Scene {
   getSceneDiagnostics(): Record<string, unknown> {
     const cam = this.cameras?.main;
     const pointer = this.input?.activePointer;
+    const rendererInfo = this.registry?.get(RENDERER_INFO_REGISTRY_KEY) as RendererInfo | undefined;
+    const renderer = this.game?.renderer;
+    const liveRendererType = renderer?.type;
+    const rendererType = liveRendererType === Phaser.WEBGL
+      ? 'webgl'
+      : liveRendererType === Phaser.CANVAS
+        ? 'canvas'
+        : `unknown-${liveRendererType ?? 'none'}`;
+    let liveMaxTextureSize: number | null = null;
+    if (renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
+      try {
+        const measured = renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE);
+        liveMaxTextureSize = typeof measured === 'number' && Number.isFinite(measured) ? measured : null;
+      } catch {
+        liveMaxTextureSize = null;
+      }
+    }
     return {
+      renderer: {
+        type: rendererType,
+        maxTextureSize: rendererType === 'webgl' ? liveMaxTextureSize : null,
+        probeMaxTextureSize: rendererInfo?.probeMaxTextureSize ?? null,
+        requested: rendererInfo?.requested ?? 'auto',
+        probe: rendererInfo ? { ok: rendererInfo.probeOk, reason: rendererInfo.probeReason } : null,
+        fallback: rendererInfo?.fallback ?? false,
+      },
       camera: {
         scrollX: cam?.scrollX ?? 0,
         scrollY: cam?.scrollY ?? 0,
@@ -944,8 +988,27 @@ export function createPhaserGameConfig(
   scene: Phaser.Scene[],
 ): Phaser.Types.Core.GameConfig {
   const dpr = getEffectiveDpr(settings.quality);
+  const rendererOverride = parseRendererOverride(
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('renderer') : null,
+  );
+  const rendererProbe = rendererOverride === 'auto'
+    ? probeWebGLTextureSupport(CHUNK_SIZE_PX, createBrowserProbeHost())
+    : SKIPPED_PROBE;
+  const rendererDecision = resolveRendererDecision(rendererOverride, rendererProbe);
+  const rendererInfo: RendererInfo = {
+    requested: rendererDecision.override,
+    decision: rendererDecision.type,
+    probeOk: rendererDecision.probe.ok,
+    probeReason: rendererDecision.probe.reason,
+    probeMaxTextureSize: rendererDecision.probe.maxTextureSize,
+    fallback: rendererDecision.fallback,
+  };
   return {
-    type: Phaser.AUTO,
+    type: rendererDecision.type === 'canvas'
+      ? Phaser.CANVAS
+      : rendererDecision.type === 'webgl'
+        ? Phaser.WEBGL
+        : Phaser.AUTO,
     parent,
     width: parent.clientWidth || window.innerWidth,
     height: parent.clientHeight || window.innerHeight,
@@ -976,6 +1039,7 @@ export function createPhaserGameConfig(
     scene,
     callbacks: {
       postBoot: (game) => {
+        game.registry.set(RENDERER_INFO_REGISTRY_KEY, rendererInfo);
         game.canvas.style.imageRendering = 'pixelated';
         game.canvas.style.touchAction = 'none';
         game.canvas.setAttribute('aria-label', 'Игровое поле Зимнего Хогсмида');

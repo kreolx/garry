@@ -560,6 +560,9 @@ public sealed class RealtimeCommandProcessor(
             player.InstanceId = worldPlayer.InstanceId;
             player.InteriorId = worldPlayer.InteriorId ?? string.Empty;
             player.Position = worldPlayer.Position;
+            player.LastReceivedInputSeq = 0;
+            player.LastProcessedInputSeq = 0;
+            player.PendingInput = null;
             player.NeedsWorldSync = true;
             session.NegotiatedFencingSessionId = worldPlayer.FencingSessionId;
         }
@@ -662,6 +665,13 @@ public sealed class RealtimeCommandProcessor(
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
+            // Команды неактивной (заменённой новым подключением) сессии не должны
+            // двигать игрока или портить сброшенный сервером input sequence.
+            if (!ReferenceEquals(player.ActiveSession, session))
+            {
+                return;
+            }
+
             if (player.IsInTransit)
             {
                 SendError(session, ErrorCode.Conflict, "District handoff is in progress.", requestId);
