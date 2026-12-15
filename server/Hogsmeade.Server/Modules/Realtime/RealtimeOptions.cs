@@ -32,7 +32,7 @@ public sealed class RealtimeOptions
     public int SnowballCooldownMs { get; set; } = 500;
     public float SnowballMaxTargetDistancePx { get; set; } = 512f;
     public int MaxSnowballsPerInstance { get; set; } = 64;
-    public float SnowClearHoldSeconds { get; set; } = 1.2f;
+    public float SnowClearHoldSeconds { get; set; } = 0.5f;
     public float SnowClearRangePx { get; set; } = 96f;
     public long SnowClearRewardTickets { get; set; } = 1;
     public double SnowClearRewardCooldownSeconds { get; set; } = 5.0;

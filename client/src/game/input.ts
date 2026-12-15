@@ -20,6 +20,7 @@ export interface InputCallbacks {
 }
 
 const CLEAR_REPEAT_MS = 120;
+const CLEAR_RANGE_PX = 96; // Matches server RealtimeOptions.SnowClearRangePx default
 const MIN_INPUT_INTERVAL_MS = 1000 / MAX_INPUT_HZ + 1;
 const IDLE_INPUT_REFRESH_MS = 500;
 
@@ -40,7 +41,11 @@ export class GameInputController {
   private mouseThrowHeld = false;
   private throwPointerId: number | null = null;
   private interactQueued = false;
+  private touchClearHeld = false;
+  private mouseClearHeld = false;
+  private clearPointerId: number | null = null;
   private clearHeld = false;
+  private clearTargetWorldPos: { x: number; y: number } | null = null;
   private lastClearSentAt = 0;
   private lastClearTile = '';
   private accumulatorMs = 0;
@@ -62,6 +67,11 @@ export class GameInputController {
     return this.clearHeld;
   }
 
+  get clearTargetWorld(): { x: number; y: number } | null {
+    if (!this.clearHeld || worldStore.interiorId !== '' || !this.clearTargetWorldPos) return null;
+    return { ...this.clearTargetWorldPos };
+  }
+
   getDiagnostics(): Record<string, unknown> {
     const down: string[] = [];
     for (const [name, key] of Object.entries(this.keys)) {
@@ -70,6 +80,7 @@ export class GameInputController {
     return {
       enabled: this.enabled,
       clearHeld: this.clearHeld,
+      mouseClearHeld: this.mouseClearHeld,
       interactQueued: this.interactQueued,
       throwQueued: this.throwQueued,
       mouseThrowHeld: this.mouseThrowHeld,
@@ -95,7 +106,6 @@ export class GameInputController {
         LEFT: Phaser.Input.Keyboard.KeyCodes.LEFT,
         RIGHT: Phaser.Input.Keyboard.KeyCodes.RIGHT,
         E: Phaser.Input.Keyboard.KeyCodes.E,
-        SPACE: Phaser.Input.Keyboard.KeyCodes.SPACE,
         ESC: Phaser.Input.Keyboard.KeyCodes.ESC,
         M: Phaser.Input.Keyboard.KeyCodes.M,
         I: Phaser.Input.Keyboard.KeyCodes.I,
@@ -122,7 +132,7 @@ export class GameInputController {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
-      this.setClearHeld(false);
+      this.resetClearHeld();
       this.joystickX = 0;
       this.joystickY = 0;
       this.mouseThrowHeld = false;
@@ -156,19 +166,18 @@ export class GameInputController {
   }
 
   setClearHeld(held: boolean): void {
-    this.clearHeld = held && this.enabled;
-    if (!held) {
-      this.flushClearCancel();
-    }
+    this.touchClearHeld = held && this.enabled;
+    this.syncClearHeld();
   }
 
   update(_time: number, deltaMs: number): void {
     if (!this.enabled || !realtimeClient.isConnected) {
       this.accumulatorMs = 0;
+      this.clearTargetWorldPos = null;
       return;
     }
     if (isTypingTarget(document.activeElement)) {
-      this.setClearHeld(false);
+      this.resetClearHeld();
       return;
     }
 
@@ -176,10 +185,6 @@ export class GameInputController {
       - (this.keys.A?.isDown || this.keys.LEFT?.isDown ? 1 : 0);
     const keyboardY = (this.keys.S?.isDown || this.keys.DOWN?.isDown ? 1 : 0)
       - (this.keys.W?.isDown || this.keys.UP?.isDown ? 1 : 0);
-    const spaceDown = this.keys.SPACE?.isDown ?? false;
-    if (spaceDown !== this.clearHeld) {
-      this.setClearHeld(spaceDown);
-    }
 
     let moveX = keyboardX !== 0 || keyboardY !== 0 ? keyboardX : this.joystickX;
     let moveY = keyboardX !== 0 || keyboardY !== 0 ? keyboardY : this.joystickY;
@@ -235,6 +240,11 @@ export class GameInputController {
       this.mouseThrowHeld = false;
       this.throwPointerId = null;
     }
+    if (this.mouseClearHeld && pointer && !pointer.wasTouch && !pointer.rightButtonDown()) {
+      this.mouseClearHeld = false;
+      this.clearPointerId = null;
+      this.syncClearHeld();
+    }
 
     const nowMs = performance.now();
     if (this.throwQueued && nowMs - this.throwQueuedAtMs > SNOWBALL_CLICK_BUFFER_MS) {
@@ -248,6 +258,8 @@ export class GameInputController {
 
     if (this.clearHeld && !seated && worldStore.interiorId === '') {
       this.updateClearSnow(_time, selfPos.x, selfPos.y);
+    } else {
+      this.clearTargetWorldPos = null;
     }
 
     this.accumulatorMs = Math.min(250, this.accumulatorMs + Math.min(100, Math.max(0, deltaMs)));
@@ -299,10 +311,21 @@ export class GameInputController {
     const dirVec = directionVector(this.facing);
     let targetX = selfX + dirVec.x * (TILE_SIZE_PX * 0.8);
     let targetY = selfY + dirVec.y * (TILE_SIZE_PX * 0.8);
-    if (this.aimStickActive && Math.hypot(this.aimStickX, this.aimStickY) > 0.3) {
+    if (this.mouseClearHeld) {
+      targetX = this.mouseWorldX;
+      targetY = this.mouseWorldY;
+    } else if (this.aimStickActive && Math.hypot(this.aimStickX, this.aimStickY) > 0.3) {
       const len = Math.hypot(this.aimStickX, this.aimStickY);
       targetX = selfX + (this.aimStickX / len) * TILE_SIZE_PX;
       targetY = selfY + (this.aimStickY / len) * TILE_SIZE_PX;
+    }
+    this.clearTargetWorldPos = {
+      x: Math.floor(targetX / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2,
+      y: Math.floor(targetY / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2,
+    };
+    if (Math.hypot(this.clearTargetWorldPos.x - selfX, this.clearTargetWorldPos.y - selfY) > CLEAR_RANGE_PX) {
+      if (this.lastClearTile) this.flushClearCancel();
+      return;
     }
     const tileInfo = localTileFromWorld(targetX, targetY);
     const key = `${tileInfo.chunkX},${tileInfo.chunkY}:${tileInfo.localX},${tileInfo.localY}`;
@@ -322,6 +345,24 @@ export class GameInputController {
       tileInfo.localY,
       true,
     );
+  }
+
+  private resetClearHeld(): void {
+    this.touchClearHeld = false;
+    this.mouseClearHeld = false;
+    this.clearPointerId = null;
+    this.clearTargetWorldPos = null;
+    this.setClearHeld(false);
+  }
+
+  private syncClearHeld(): void {
+    const nextClearHeld = this.enabled && (this.touchClearHeld || this.mouseClearHeld);
+    if (nextClearHeld === this.clearHeld) return;
+    this.clearHeld = nextClearHeld;
+    if (!this.clearHeld) {
+      this.clearTargetWorldPos = null;
+      this.flushClearCancel();
+    }
   }
 
   private flushClearCancel(): void {
@@ -348,12 +389,23 @@ export class GameInputController {
       this.throwPointerId = pointer.id;
       this.queueThrow();
     }
+    if (this.enabled && !pointer.wasTouch && pointer.rightButtonDown()) {
+      this.hasMouseAim = true;
+      this.mouseClearHeld = true;
+      this.clearPointerId = pointer.id;
+      this.syncClearHeld();
+    }
   }
 
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
     if (this.throwPointerId === null || pointer.id === this.throwPointerId) {
       this.mouseThrowHeld = false;
       this.throwPointerId = null;
+    }
+    if (this.clearPointerId === null || pointer.id === this.clearPointerId || (!pointer.wasTouch && !pointer.rightButtonDown())) {
+      this.mouseClearHeld = false;
+      this.clearPointerId = null;
+      this.syncClearHeld();
     }
   }
 
@@ -369,9 +421,11 @@ export class GameInputController {
   }
 
   destroy(): void {
+    this.resetClearHeld();
     this.flushClearCancel();
     this.unsubscribeActions();
     this.mouseThrowHeld = false;
+    this.throwPointerId = null;
     this.throwQueued = false;
     this.scene.input.off('pointermove', this.onPointerMove, this);
     this.scene.input.off('pointerdown', this.onPointerDown, this);

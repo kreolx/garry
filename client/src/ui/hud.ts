@@ -174,7 +174,7 @@ export class Hud {
     this.promptLabel.textContent = target.label;
     this.promptKey.hidden = this.isTouchMode || informational;
     if (this.promptButton) this.promptButton.hidden = !this.isTouchMode || informational;
-    this.promptKey.textContent = target.type === 'seat' && worldStore.seatId ? 'E / Space' : 'E';
+    this.promptKey.textContent = 'E';
   }
 
   toast(message: string, tone: 'info' | 'success' | 'warning' | 'error' = 'info', durationMs = 4200): void {

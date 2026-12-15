@@ -651,12 +651,17 @@ export class WorldScene extends Phaser.Scene {
     const clearing = this.inputController.isClearing && !worldStore.interiorId;
     this.clearTile.setVisible(clearing);
     if (clearing) {
-      const dir = worldStore.selfState?.direction ?? Direction.DOWN;
-      const ox = dir === Direction.LEFT ? -1 : dir === Direction.RIGHT ? 1 : 0;
-      const oy = dir === Direction.UP ? -1 : dir === Direction.DOWN ? 1 : 0;
-      const tx = Math.floor((pos.x + ox * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
-      const ty = Math.floor((pos.y + oy * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
-      this.clearTile.setPosition(tx, ty);
+      const clearTarget = this.inputController.clearTargetWorld;
+      if (clearTarget) {
+        this.clearTile.setPosition(clearTarget.x, clearTarget.y);
+      } else {
+        const dir = worldStore.selfState?.direction ?? Direction.DOWN;
+        const ox = dir === Direction.LEFT ? -1 : dir === Direction.RIGHT ? 1 : 0;
+        const oy = dir === Direction.UP ? -1 : dir === Direction.DOWN ? 1 : 0;
+        const tx = Math.floor((pos.x + ox * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+        const ty = Math.floor((pos.y + oy * 24) / TILE_SIZE_PX) * TILE_SIZE_PX + TILE_SIZE_PX / 2;
+        this.clearTile.setPosition(tx, ty);
+      }
     }
   }
 

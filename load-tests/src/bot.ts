@@ -1667,7 +1667,7 @@ export class HeadlessBot {
       localX: tile.localX,
       localY: tile.localY,
       inputSeq: seq,
-      releaseAt: performance.now() + 1350,
+      releaseAt: performance.now() + 750,
     };
     this.send(MessageType.CLEAR_SNOW, ClearSnow.create({
       inputSeq: seq,
