@@ -67,9 +67,7 @@ export class MinigamesHub {
         if (session.matchId !== this.rematchOfferedFor && session.state?.stateJson.includes('"phase":"active"')) {
           this.rematchOfferedFor = '';
         }
-        if (!this.backdrop) {
-          this.open();
-        }
+        if (!this.backdrop) return;
         this.showMatch(session.matchId, session.gameKind);
         const parsed = parseState(session.state?.stateJson);
         if (parsed && this.view) {
