@@ -10,7 +10,7 @@
   "scripts": {
     "proto": "node scripts/generate-proto.mjs",
     "build": "npm run proto && tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "npm run proto && tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test dist/*.test.js",
     "start": "node dist/cli.js",
     "self-test": "node dist/cli.js --mode self-test",
