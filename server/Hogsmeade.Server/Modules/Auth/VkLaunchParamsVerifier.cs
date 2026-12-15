@@ -24,7 +24,7 @@ public sealed class VkLaunchParamsVerifier(TimeProvider timeProvider)
     {
         if (string.IsNullOrWhiteSpace(rawQuery) || rawQuery.Length > MaxLaunchParamsLength)
         {
-            return Invalid("Launch parameters are missing or too long.");
+            return Invalid("Параметры запуска отсутствуют или превышают допустимую длину.");
         }
 
         var query = rawQuery[0] == '?' ? rawQuery[1..] : rawQuery;
@@ -38,13 +38,13 @@ public sealed class VkLaunchParamsVerifier(TimeProvider timeProvider)
             var value = Decode(rawValue);
             if (!parameters.TryAdd(key, value))
             {
-                return Invalid($"Duplicate launch parameter '{key}'.");
+                return Invalid($"Повторяющийся параметр запуска '{key}'.");
             }
         }
 
         if (!parameters.TryGetValue("sign", out var providedSign) || string.IsNullOrWhiteSpace(providedSign))
         {
-            return Invalid("Launch parameter 'sign' is missing.");
+            return Invalid("Параметр запуска 'sign' отсутствует.");
         }
 
         var signedParameters = parameters
@@ -53,48 +53,48 @@ public sealed class VkLaunchParamsVerifier(TimeProvider timeProvider)
             .ToArray();
         if (signedParameters.Length == 0)
         {
-            return Invalid("No 'vk_' launch parameters were provided.");
+            return Invalid("Не переданы параметры запуска с префиксом 'vk_'.");
         }
 
         var canonicalQuery = string.Join("&", signedParameters.Select(x => $"{Encode(x.Key)}={Encode(x.Value)}"));
         var expectedSign = ComputeSign(canonicalQuery, secret);
         if (!VkIdCorrelationStore.FixedTimeEquals(expectedSign, providedSign))
         {
-            return Invalid("Launch parameters signature mismatch.");
+            return Invalid("Подпись параметров запуска не совпадает.");
         }
 
         if (!long.TryParse(Get(parameters, "vk_user_id"), NumberStyles.None, CultureInfo.InvariantCulture, out var userId) || userId <= 0)
         {
-            return Invalid("Launch parameter 'vk_user_id' is invalid.");
+            return Invalid("Параметр запуска 'vk_user_id' некорректен.");
         }
 
         if (!long.TryParse(Get(parameters, "vk_app_id"), NumberStyles.None, CultureInfo.InvariantCulture, out var appId) || appId <= 0)
         {
-            return Invalid("Launch parameter 'vk_app_id' is invalid.");
+            return Invalid("Параметр запуска 'vk_app_id' некорректен.");
         }
 
         if (!long.TryParse(expectedAppId, NumberStyles.None, CultureInfo.InvariantCulture, out var expectedAppIdValue) || appId != expectedAppIdValue)
         {
-            return Invalid("Launch parameter 'vk_app_id' does not match the configured application.");
+            return Invalid("Параметр запуска 'vk_app_id' не соответствует настроенному приложению.");
         }
 
         var now = timeProvider.GetUtcNow();
         if (!parameters.TryGetValue("vk_ts", out var rawTimestamp) || string.IsNullOrWhiteSpace(rawTimestamp))
         {
-            return Invalid("Launch parameter 'vk_ts' is required.");
+            return Invalid("Параметр запуска 'vk_ts' обязателен.");
         }
 
         if (!long.TryParse(rawTimestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var unixSeconds)
             || unixSeconds <= 0
             || unixSeconds > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
         {
-            return Invalid("Launch parameter 'vk_ts' is invalid.");
+            return Invalid("Параметр запуска 'vk_ts' некорректен.");
         }
 
         var timestamp = DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
         if (timestamp - now > MaxClockSkew || now - timestamp > maxAge)
         {
-            return Invalid("Launch parameters timestamp is expired or too far in the future.");
+            return Invalid("Временная метка параметров запуска истекла или находится слишком далеко в будущем.");
         }
 
         return new VkLaunchParamsResult(true, userId, appId, Get(parameters, "vk_platform"));

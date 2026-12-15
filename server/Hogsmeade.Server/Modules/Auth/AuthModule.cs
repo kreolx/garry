@@ -49,10 +49,8 @@ public static class AuthModule
             {
                 options.Cookie.Name = SessionCookieName;
                 options.Cookie.HttpOnly = true;
-                options.Cookie.SameSite = !environment.IsDevelopment() && miniAppEnabled
-                    ? SameSiteMode.None
-                    : SameSiteMode.Lax;
-                options.Cookie.SecurePolicy = environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+                options.Cookie.SameSite = miniAppEnabled ? SameSiteMode.None : SameSiteMode.Lax;
+                options.Cookie.SecurePolicy = miniAppEnabled || !environment.IsDevelopment() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
                 options.ExpireTimeSpan = TimeSpan.FromDays(7);
                 options.SlidingExpiration = true;
                 options.Events.OnRedirectToLogin = context =>

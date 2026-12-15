@@ -41,7 +41,9 @@ public sealed class VkMiniAppAuthTests
         var result = verifier.Verify(OfficialDocQueryWithoutTs, OfficialAppId, OfficialSecret, TimeSpan.FromHours(24));
 
         Assert.False(result.IsValid);
-        Assert.Contains("vk_ts", result.ErrorMessage);
+        Assert.NotNull(result.ErrorMessage);
+        Assert.Contains("vk_ts", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.True(ContainsCyrillic(result.ErrorMessage), $"Expected Russian error message, got: {result.ErrorMessage}");
 
         var unsignedTs = OfficialLaunchQueryWithoutSign("494075", null);
         Assert.False(verifier.Verify(unsignedTs, OfficialAppId, OfficialSecret, TimeSpan.FromHours(24)).IsValid);
@@ -92,8 +94,103 @@ public sealed class VkMiniAppAuthTests
     [Fact]
     public async Task MiniAppSessionEndpoint_IssuesSession_AndWebSocketRejectsForeignOrigin()
     {
+        using var server = CreateTestServer("Production");
+        using var client = server.CreateClient();
+
+        var disabledLogin = await client.GetAsync("/api/auth/vk/login");
+        Assert.Equal(HttpStatusCode.NotFound, disabledLogin.StatusCode);
+
+        var tampered = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery().Replace("494075", "494076", StringComparison.Ordinal),
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, tampered.StatusCode);
+
+        var valid = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new { launchParams = CreateFreshLaunchQuery() });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        var cookie = valid.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal)).Split(';')[0];
+        Assert.Contains("samesite=none", valid.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal)), StringComparison.OrdinalIgnoreCase);
+
+        using var evilWs = new HttpRequestMessage(HttpMethod.Get, "/ws");
+        evilWs.Headers.Add("Cookie", cookie);
+        evilWs.Headers.Add("Origin", "https://evil.example.com");
+        var evilResponse = await client.SendAsync(evilWs);
+        Assert.Equal(HttpStatusCode.Unauthorized, evilResponse.StatusCode);
+
+        using var selfWs = new HttpRequestMessage(HttpMethod.Get, "/ws");
+        selfWs.Headers.Add("Cookie", cookie);
+        selfWs.Headers.Add("Origin", "http://localhost");
+        var selfResponse = await client.SendAsync(selfWs);
+        Assert.Equal(HttpStatusCode.OK, selfResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task MiniAppSessionEndpoint_InDevelopment_IssuesSameSiteNoneSecureCookie_AndAuthenticatesSession()
+    {
+        using var server = CreateTestServer("Development");
+        using var client = server.CreateClient();
+
+        var tampered = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
+        {
+            launchParams = CreateFreshLaunchQuery().Replace("494075", "494076", StringComparison.Ordinal),
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, tampered.StatusCode);
+        var tamperedError = await tampered.Content.ReadFromJsonAsync<InvalidLaunchParamsDto>();
+        Assert.NotNull(tamperedError);
+        Assert.Equal("invalid_launch_params", tamperedError.Error);
+        Assert.True(ContainsCyrillic(tamperedError.Message), $"Expected Russian error message, got: {tamperedError.Message}");
+
+        var missingTs = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new { launchParams = OfficialDocQueryWithoutTs });
+        Assert.Equal(HttpStatusCode.BadRequest, missingTs.StatusCode);
+        var missingTsError = await missingTs.Content.ReadFromJsonAsync<InvalidLaunchParamsDto>();
+        Assert.NotNull(missingTsError);
+        Assert.Equal("invalid_launch_params", missingTsError.Error);
+        Assert.Contains("vk_ts", missingTsError.Message, StringComparison.Ordinal);
+        Assert.True(ContainsCyrillic(missingTsError.Message), $"Expected Russian error message, got: {missingTsError.Message}");
+
+        var valid = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new { launchParams = CreateFreshLaunchQuery() });
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        var setCookie = valid.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal));
+        Assert.Contains("samesite=none", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
+
+        var cookie = setCookie.Split(';')[0];
+        using var sessionRequest = new HttpRequestMessage(HttpMethod.Get, "/api/auth/session");
+        sessionRequest.Headers.Add("Cookie", cookie);
+        using var sessionResponse = await client.SendAsync(sessionRequest);
+        Assert.Equal(HttpStatusCode.OK, sessionResponse.StatusCode);
+
+        var session = await sessionResponse.Content.ReadFromJsonAsync<SessionDto>();
+        Assert.NotNull(session);
+        Assert.NotEqual(Guid.Empty, session.AccountId);
+        Assert.Equal("vk_mini_app", session.Provider);
+        Assert.True(session.VkMiniApp);
+    }
+
+    internal static string CreateFreshLaunchQuery(string userId = "494075") =>
+        OfficialLaunchQueryWithoutSign(userId, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+
+    private static string OfficialLaunchQueryWithoutSign(string userId, long? unixTs)
+    {
+        var tsPart = unixTs.HasValue
+            ? $"&vk_ts={unixTs.Value}"
+            : string.Empty;
+        var canonical = $"vk_app_id={OfficialAppId}{tsPart}&vk_user_id={userId}";
+        var sign = VkLaunchParamsVerifier.ComputeSign(canonical, OfficialSecret);
+        return $"vk_user_id={userId}&vk_app_id={OfficialAppId}{tsPart}&sign={sign}";
+    }
+
+    private static string WithTimestamp(DateTimeOffset timestamp)
+    {
+        var canonical = $"vk_app_id={OfficialAppId}&vk_ts={timestamp.ToUnixTimeSeconds()}&vk_user_id=494075";
+        return $"vk_user_id=494075&vk_app_id={OfficialAppId}&vk_ts={timestamp.ToUnixTimeSeconds()}&sign={VkLaunchParamsVerifier.ComputeSign(canonical, OfficialSecret)}";
+    }
+
+    private static TestServer CreateTestServer(string environment)
+    {
         var host = new HostBuilder()
-            .UseEnvironment("Production")
+            .UseEnvironment(environment)
             .ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -130,54 +227,14 @@ public sealed class VkMiniAppAuthTests
                     });
             })
             .Start();
-        using var server = host.GetTestServer();
-        using var client = server.CreateClient();
 
-        var disabledLogin = await client.GetAsync("/api/auth/vk/login");
-        Assert.Equal(HttpStatusCode.NotFound, disabledLogin.StatusCode);
-
-        var tampered = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new
-        {
-            launchParams = CreateFreshLaunchQuery().Replace("494075", "494076", StringComparison.Ordinal),
-        });
-        Assert.Equal(HttpStatusCode.BadRequest, tampered.StatusCode);
-
-        var valid = await client.PostAsJsonAsync("/api/auth/vk-mini-app/session", new { launchParams = CreateFreshLaunchQuery() });
-        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
-        var cookie = valid.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal)).Split(';')[0];
-        Assert.Contains("samesite=none", valid.Headers.GetValues("Set-Cookie").First(x => x.StartsWith("hogsmeade_session=", StringComparison.Ordinal)), StringComparison.OrdinalIgnoreCase);
-
-        using var evilWs = new HttpRequestMessage(HttpMethod.Get, "/ws");
-        evilWs.Headers.Add("Cookie", cookie);
-        evilWs.Headers.Add("Origin", "https://evil.example.com");
-        var evilResponse = await client.SendAsync(evilWs);
-        Assert.Equal(HttpStatusCode.Unauthorized, evilResponse.StatusCode);
-
-        using var selfWs = new HttpRequestMessage(HttpMethod.Get, "/ws");
-        selfWs.Headers.Add("Cookie", cookie);
-        selfWs.Headers.Add("Origin", "http://localhost");
-        var selfResponse = await client.SendAsync(selfWs);
-        Assert.Equal(HttpStatusCode.OK, selfResponse.StatusCode);
+        return host.GetTestServer();
     }
 
-    internal static string CreateFreshLaunchQuery(string userId = "494075") =>
-        OfficialLaunchQueryWithoutSign(userId, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    private static bool ContainsCyrillic(string text) => text.Any(c => c is >= 'А' and <= 'я' or 'Ё' or 'ё');
 
-    private static string OfficialLaunchQueryWithoutSign(string userId, long? unixTs)
-    {
-        var tsPart = unixTs.HasValue
-            ? $"&vk_ts={unixTs.Value}"
-            : string.Empty;
-        var canonical = $"vk_app_id={OfficialAppId}{tsPart}&vk_user_id={userId}";
-        var sign = VkLaunchParamsVerifier.ComputeSign(canonical, OfficialSecret);
-        return $"vk_user_id={userId}&vk_app_id={OfficialAppId}{tsPart}&sign={sign}";
-    }
-
-    private static string WithTimestamp(DateTimeOffset timestamp)
-    {
-        var canonical = $"vk_app_id={OfficialAppId}&vk_ts={timestamp.ToUnixTimeSeconds()}&vk_user_id=494075";
-        return $"vk_user_id=494075&vk_app_id={OfficialAppId}&vk_ts={timestamp.ToUnixTimeSeconds()}&sign={VkLaunchParamsVerifier.ComputeSign(canonical, OfficialSecret)}";
-    }
+    private sealed record InvalidLaunchParamsDto(string Error, string Message);
+    private sealed record SessionDto(Guid AccountId, string DisplayName, string Provider, bool VkMiniApp);
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {

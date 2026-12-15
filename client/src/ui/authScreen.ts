@@ -1,5 +1,5 @@
 import { api, ApiError, AuthConfigDto, SessionInfo } from '../net/http';
-import { hasVkLaunchParams } from '../net/vkMiniApp';
+import { getVkLaunchParams } from '../net/vkMiniApp';
 import { AudioManager } from '../audio/audio';
 import { button, clear, el } from './dom';
 
@@ -101,21 +101,49 @@ export class AuthScreen {
       return;
     }
 
-    if (hasVkLaunchParams() && config.vkMiniAppEnabled && !this.session) {
+    const launchParams = getVkLaunchParams();
+
+    if (launchParams && config.vkMiniAppEnabled === false) {
+      statusDot.className = 'status-dot status-dot--err';
+      statusText.textContent = 'VK Mini App не настроен на сервере';
+      errorBox.hidden = false;
+      errorBox.textContent = 'VK Mini App не настроен на сервере. Администратору нужно включить VkMiniApp:Enabled, AppId и Secret.';
+      if (!this.session) {
+        return;
+      }
+    }
+
+    if (launchParams && config.vkMiniAppEnabled === true) {
+      if (this.session?.vkMiniApp === true) {
+        const preferredInstanceId = instanceInput.value.trim();
+        localStorage.setItem(NAME_KEY, this.session.displayName);
+        localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
+        this.onLogin({ displayName: this.session.displayName, preferredInstanceId });
+        return;
+      }
+
       statusDot.className = 'status-dot status-dot--warn';
       statusText.textContent = 'Вход через VK Mini App…';
       instanceField.hidden = true;
       disclaimer.hidden = true;
       try {
-        const miniAppSession = await api.loginVkMiniApp(window.location.search);
-        localStorage.setItem(INSTANCE_KEY, instanceInput.value.trim());
-        this.onLogin({ displayName: miniAppSession.displayName, preferredInstanceId: instanceInput.value.trim() });
+        const miniAppSession = await api.loginVkMiniApp(launchParams);
+        const preferredInstanceId = instanceInput.value.trim();
+        localStorage.setItem(NAME_KEY, miniAppSession.displayName);
+        localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
+        this.onLogin({ displayName: miniAppSession.displayName, preferredInstanceId });
         return;
       } catch (error) {
         statusDot.className = 'status-dot status-dot--err';
         statusText.textContent = 'Ошибка входа VK Mini App';
         errorBox.hidden = false;
-        errorBox.textContent = error instanceof Error ? error.message : 'Не удалось подтвердить параметры запуска VK Mini App.';
+        if (error instanceof ApiError && error.status === 404) {
+          errorBox.textContent = 'VK Mini App отключён на сервере (VkMiniApp:Enabled/AppId/Secret).';
+        } else if (error instanceof Error) {
+          errorBox.textContent = `Ошибка входа VK Mini App: ${error.message}`;
+        } else {
+          errorBox.textContent = 'Ошибка входа VK Mini App: Не удалось подтвердить параметры запуска VK Mini App.';
+        }
         instanceField.hidden = false;
         disclaimer.hidden = false;
       }
