@@ -497,7 +497,7 @@ public sealed class SimulationBackgroundService(
                 }
             }
 
-            SendActionResult(player, string.Empty, hold.InputSeq, false, ErrorCode.Conflict, "Snow clearing interrupted.");
+            SendActionResult(player, string.Empty, hold.InputSeq, false, ErrorCode.Conflict, "Расчистка снега прервана.");
             return;
         }
 
@@ -531,7 +531,7 @@ public sealed class SimulationBackgroundService(
         EnqueueIo(async ct =>
         {
             var wallet = await economy.GetWalletAsync(player.AccountId, ct).ConfigureAwait(false);
-            string message = "Snow cleared.";
+            string message = "Снег расчищен.";
             var tileKey = (hold.ChunkX, hold.ChunkY, hold.LocalX * WorldMath.ChunkSizeTiles + hold.LocalY);
             bool alreadyRewarded;
             long lastRewardAtMs;
@@ -565,12 +565,12 @@ public sealed class SimulationBackgroundService(
                     }
 
                     wallet = award.Wallet;
-                    message = $"Snow cleared (+{award.TicketsAwarded} ticket).";
+                    message = $"Снег расчищен (+{award.TicketsAwarded} {FormatTicketsWord(award.TicketsAwarded)}).";
                 }
             }
             else if (cooldownActive && !alreadyRewarded)
             {
-                message = "Snow cleared (reward cooldown active).";
+                message = "Снег расчищен (награда на перезарядке).";
             }
 
             SendActionResult(player, string.Empty, hold.InputSeq, true, ErrorCode.Unspecified, message, wallet.ToProto(tick));
@@ -1503,6 +1503,22 @@ public sealed class SimulationBackgroundService(
         instance.MarkMembershipDirty();
     }
 
+    private static string FormatTicketsWord(long count)
+    {
+        var mod100 = count % 100;
+        if (mod100 is >= 11 and <= 14)
+        {
+            return "билетов";
+        }
+
+        return (count % 10) switch
+        {
+            1 => "билет",
+            2 or 3 or 4 => "билета",
+            _ => "билетов",
+        };
+    }
+
     public bool TryOccupySeat(PlayerRuntimeState player, string seatId, out ErrorCode errorCode, out string message)
     {
         errorCode = ErrorCode.Unspecified;
@@ -1510,7 +1526,7 @@ public sealed class SimulationBackgroundService(
         if (!TryGetInstance(player.InstanceId, out var instance))
         {
             errorCode = ErrorCode.NotFound;
-            message = "Instance not found.";
+            message = "Экземпляр не найден.";
             return false;
         }
 
@@ -1519,7 +1535,7 @@ public sealed class SimulationBackgroundService(
             if (!instance.Members.ContainsKey(player.PlayerId))
             {
                 errorCode = ErrorCode.NotFound;
-                message = "Player is not in this instance.";
+                message = "Игрок не находится в этом экземпляре.";
                 return false;
             }
 
@@ -1530,7 +1546,7 @@ public sealed class SimulationBackgroundService(
                 && instance.Members.ContainsKey(occupant))
             {
                 errorCode = ErrorCode.Conflict;
-                message = "Seat is already occupied.";
+                message = "Место уже занято.";
                 return false;
             }
 

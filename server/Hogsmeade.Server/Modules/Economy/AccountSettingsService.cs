@@ -50,7 +50,7 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
     {
         if (playerId == Guid.Empty)
         {
-            return new AccountSettingsResultDto(false, ErrorCode.Unauthenticated, null, "Player is not authenticated.");
+            return new AccountSettingsResultDto(false, ErrorCode.Unauthenticated, null, "Игрок не авторизован.");
         }
 
         var snapshot = await store.GetAsync(playerId, cancellationToken);
@@ -64,30 +64,30 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
     {
         if (playerId == Guid.Empty)
         {
-            return new AccountSettingsResultDto(false, ErrorCode.Unauthenticated, null, "Player is not authenticated.");
+            return new AccountSettingsResultDto(false, ErrorCode.Unauthenticated, null, "Игрок не авторизован.");
         }
 
         if (request.Mute.HasValue && request.Muted.HasValue && request.Mute.Value != request.Muted.Value)
         {
-            return Invalid("Conflicting 'mute' and 'muted' values.");
+            return Invalid("Противоречивые значения 'mute' и 'muted'.");
         }
 
         var mute = request.Mute ?? request.Muted;
         if (request.Quality is null || request.ReducedMotion is null || mute is null || request.Volume is null)
         {
-            return Invalid("quality, reducedMotion, mute and volume are required.");
+            return Invalid("Требуются quality, reducedMotion, mute и volume.");
         }
 
         var quality = request.Quality.Trim().ToLowerInvariant();
         if (quality is not ("high" or "low"))
         {
-            return Invalid("quality must be 'high' or 'low'.");
+            return Invalid("Параметр quality должен быть 'high' или 'low'.");
         }
 
         var volume = request.Volume.Value;
         if (!double.IsFinite(volume) || volume < 0 || volume > 1)
         {
-            return Invalid("volume must be a finite number between 0 and 1.");
+            return Invalid("Параметр volume должен быть конечным числом от 0 до 1.");
         }
 
         var existing = ParseSnapshot(await store.GetAsync(playerId, cancellationToken));
@@ -104,7 +104,7 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
         {
             if (request.EquippedCosmetics.Count > MaxEquippedSlots)
             {
-                return Invalid($"At most {MaxEquippedSlots} equipped cosmetic slots are allowed.");
+                return Invalid($"Допускается не более {MaxEquippedSlots} слотов косметики.");
             }
 
             foreach (var (rawSlot, rawItemId) in request.EquippedCosmetics)
@@ -112,7 +112,7 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
                 var slot = rawSlot?.Trim() ?? string.Empty;
                 if (!ServerShopCatalog.CosmeticSlots.Contains(slot))
                 {
-                    return Invalid($"Unknown cosmetic slot '{rawSlot}'.");
+                    return Invalid($"Неизвестный слот косметики '{rawSlot}'.");
                 }
 
                 var itemId = rawItemId?.Trim() ?? string.Empty;
@@ -123,17 +123,17 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
 
                 if (itemId.Length > 64 || itemId.Any(char.IsControl))
                 {
-                    return Invalid($"Invalid cosmetic item id for slot '{slot}'.");
+                    return Invalid($"Некорректный идентификатор косметики для слота '{slot}'.");
                 }
 
                 if (!catalog.TryGet(itemId, out var item))
                 {
-                    return new AccountSettingsResultDto(false, ErrorCode.NotFound, null, $"Unknown cosmetic item '{itemId}'.");
+                    return new AccountSettingsResultDto(false, ErrorCode.NotFound, null, $"Косметика '{itemId}' не найдена.");
                 }
 
                 if (!ServerShopCatalog.TryGetCosmeticAppearance(item, out var itemSlot, out _) || itemSlot != slot)
                 {
-                    return Invalid($"Cosmetic '{itemId}' cannot be equipped in slot '{slot}'.");
+                    return Invalid($"Косметику '{itemId}' нельзя надеть в слот '{slot}'.");
                 }
 
                 equipped[slot] = itemId;
@@ -147,7 +147,7 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
 
         if (sanitizedSettings.Length > MaxSettingsJsonLength || sanitizedEquipped.Length > MaxEquippedCosmeticsJsonLength)
         {
-            return Invalid("Settings payload exceeds size limits.");
+            return Invalid("Настройки превышают допустимый размер.");
         }
 
         var writeResult = await store.UpdateAsync(
@@ -163,7 +163,7 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
                 false,
                 ErrorCode.PermissionDenied,
                 null,
-                $"Cosmetic '{writeResult.UnownedItemId}' is not owned by the player.");
+                $"Косметика '{writeResult.UnownedItemId}' не принадлежит игроку.");
         }
 
         return new AccountSettingsResultDto(true, ErrorCode.Unspecified, ParseSnapshot(writeResult.Snapshot));

@@ -427,7 +427,10 @@ function reasonLabel(reason: string, itemId?: string | null): string {
     case 'minigame_entry': return 'Взнос в мини-игру';
     case 'minigame_entry_refund': return 'Возврат взноса мини-игры';
     case 'minigame_reward': return 'Награда за мини-игру';
-    default: return reason;
+    case 'snow_clear': return 'Награда за расчистку снега';
+    case 'payment_refund': return 'Возврат платежа';
+    case 'grant': return 'Начисление';
+    default: return 'Операция';
   }
 }
 

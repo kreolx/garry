@@ -264,7 +264,7 @@ public sealed class RealtimeWorldSimulationTests
         });
         var second = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.InputSeq == 4 && r.Wallet is not null, TimeSpan.FromSeconds(4));
         Assert.Equal(1L, second.Wallet.Tickets);
-        Assert.Contains("cooldown", second.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("перезаряд", second.Message);
     }
 
     [Fact]

@@ -1043,7 +1043,7 @@ export class HeadlessBot {
       pending = this.resolvePending(key, command, receivedAt);
     }
 
-    if (result.inputSeq > 0n && result.message.startsWith('Snow cleared')) {
+    if (result.inputSeq > 0n && result.message.startsWith('Снег расчищен')) {
       const holdSentAt = this.recentClearHolds.get(result.inputSeq);
       this.recentClearHolds.delete(result.inputSeq);
       command = 'ws.clear_snow_complete';
@@ -1051,7 +1051,7 @@ export class HeadlessBot {
       this.metrics.inc('snow_clear_completed');
       pending = { command, sentAt: holdSentAt ?? receivedAt, timer: setTimeout(() => undefined, 0), settled: true };
       resolvedKey = `clear:${result.inputSeq}`;
-      if (result.success && result.wallet && result.message.includes('+1 ticket')) {
+      if (result.success && result.wallet && result.message.includes('+1 билет')) {
         const prevT = this.expectedTickets ?? this.wallet.tickets;
         if (Number(result.wallet.tickets) !== prevT + 1) {
           this.metrics.inc('balance_mismatches');
@@ -1083,14 +1083,14 @@ export class HeadlessBot {
     }
 
     if (!result.success) {
-      const snowballCapped = command === 'ws.throw_snowball' && result.message.includes('Snowball limit reached');
+      const snowballCapped = command === 'ws.throw_snowball' && result.message.includes('лимит снежков');
       if (snowballCapped) {
         this.nextSnowballAt = performance.now() + 6000 + this.rand() * 6000;
         this.metrics.inc('snowball_instance_cap_backoffs');
       }
       const snowballCooldown = command === 'ws.throw_snowball' && result.errorCode === ErrorCode.RATE_LIMITED;
       const expectedConflict = (result.errorCode === ErrorCode.CONFLICT
-        && (result.message.includes('already cleared') || result.message.includes('already occupied') || result.message.includes('interrupted') || snowballCapped))
+        && (result.message.includes('уже расчищен') || result.message.includes('уже занято') || result.message.includes('прервана') || snowballCapped))
         || snowballCooldown;
       if (resolvedKey) {
         this.metrics.recordCommandFailure(command, result.errorCode, result.message, this.index, this.playerId, resolvedKey, expectedConflict);

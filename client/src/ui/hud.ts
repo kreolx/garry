@@ -142,13 +142,15 @@ export class Hud {
         }
       }),
       worldStore.on('action', (result) => {
-        const isSnowballFeedback = result.message === 'Snowball thrown.'
-          || (result.errorCode === ErrorCode.RATE_LIMITED && result.message.toLowerCase().includes('snowball'));
-        if (isSnowballFeedback) return;
-        if (!result.success && result.message) {
-          this.toast(result.message, 'warning');
-        } else if (result.success && result.message) {
-          this.toast(result.message, 'success');
+        const message = result.message.trim();
+        if (!message) return;
+        if (!/[А-Яа-яЁё]/.test(message)) return;
+        const isSnowballRateLimit = result.errorCode === ErrorCode.RATE_LIMITED && /снеж/i.test(message);
+        if (isSnowballRateLimit) return;
+        if (!result.success) {
+          this.toast(message, 'warning');
+        } else {
+          this.toast(message, 'success');
         }
       }),
     );

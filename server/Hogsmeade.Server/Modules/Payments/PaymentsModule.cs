@@ -141,7 +141,7 @@ public static class PaymentsModule
 
             if (!string.Equals(order.Provider, MockPaymentProvider.ProviderName, StringComparison.Ordinal))
             {
-                return Results.BadRequest(new { error = "Order does not belong to the mock provider." });
+                return Results.BadRequest(new { error = "Заказ не относится к mock-провайдеру." });
             }
 
             if (order.Status == PaymentOrderStatus.Completed && order.ProviderPaymentId is not null)
@@ -155,7 +155,7 @@ public static class PaymentsModule
 
             if (order.Status != PaymentOrderStatus.Pending || order.ProviderPaymentId is null)
             {
-                return Results.Conflict(new { error = "Mock order is not pending confirmation." });
+                return Results.Conflict(new { error = "Mock-заказ не ожидает подтверждения." });
             }
 
             var result = await payments.ProcessVerifiedCallbackAsync(

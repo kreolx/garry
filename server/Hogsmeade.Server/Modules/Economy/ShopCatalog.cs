@@ -19,48 +19,48 @@ public sealed class ServerShopCatalog : IShopCatalog
     [
         new ShopItemDto(
             ButterbeerItemId,
-            "Butterbeer",
-            "Warm frothy butterbeer from the Three Broomsticks. Purely cosmetic foam moustache.",
+            "Сливочное пиво",
+            "Тёплое пенистое сливочное пиво из «Трёх метёл». Чисто косметические пенные усы.",
             ShopItemKind.Consumable,
             5,
             "butterbeer",
             """{"shop":"three_broomsticks","flavor":"butterscotch"}""",
-            new ConsumeEffectDto("butterbeer_foam_moustache", "A frothy foam moustache appears for a moment.", 30)),
+            new ConsumeEffectDto("butterbeer_foam_moustache", "На мгновение появляются пенные усы.", 30)),
 
         new ShopItemDto(
             "hot_cocoa",
-            "Winter Hot Cocoa",
-            "Rich hot chocolate with marshmallows. Adds a brief cosmetic steam sparkle.",
+            "Зимнее горячее какао",
+            "Густой горячий шоколад с маршмеллоу. Добавляет краткое косметическое облачко пара.",
             ShopItemKind.Consumable,
             8,
             "hot_cocoa",
             """{"shop":"three_broomsticks","flavor":"chocolate"}""",
-            new ConsumeEffectDto("cocoa_steam_sparkle", "A swirl of sweet cocoa steam sparkles around you.", 20)),
+            new ConsumeEffectDto("cocoa_steam_sparkle", "Вокруг вас сверкает сладкий шоколадный пар.", 20)),
 
         new ShopItemDto(
             "gingerbread_cookie",
-            "Gingerbread Cookie",
-            "A crisp gingerbread biscuit from Honeydukes with a harmless crumbly trail effect.",
+            "Имбирный пряник",
+            "Хрустящее имбирное печенье из «Сладкого королевства» с безобидным следом крошек.",
             ShopItemKind.Consumable,
             4,
             "gingerbread_cookie",
             """{"shop":"honeydukes","flavor":"gingerbread"}""",
-            new ConsumeEffectDto("gingerbread_crumb_trail", "A few harmless gingerbread crumbs tumble down.", 15)),
+            new ConsumeEffectDto("gingerbread_crumb_trail", "Сверху осыпается несколько безобидных имбирных крошек.", 15)),
 
         new ShopItemDto(
             "honeydukes_gift",
-            "Honeydukes Gift Box",
-            "A wrapped winter gift box that bursts into cosmetic confetti when opened.",
+            "Подарочная коробка «Мёд и дюки»",
+            "Завёрнутая зимняя подарочная коробка, которая при открытии рассыпается косметическим конфетти.",
             ShopItemKind.Consumable,
             20,
             "honeydukes_gift",
             """{"shop":"honeydukes","gift":true}""",
-            new ConsumeEffectDto("gift_confetti_burst", "A burst of colorful winter confetti surrounds you.", 10)),
+            new ConsumeEffectDto("gift_confetti_burst", "Вокруг вас разлетается разноцветное зимнее конфетти.", 10)),
 
         new ShopItemDto(
             "festive_robe",
-            "Festive Burgundy Robe",
-            "A cozy winter robe cosmetic for your wizard appearance.",
+            "Праздничная бордовая мантия",
+            "Уютная зимняя мантия для вашего волшебного образа.",
             ShopItemKind.Cosmetic,
             60,
             "festive_robe",
@@ -68,8 +68,8 @@ public sealed class ServerShopCatalog : IShopCatalog
 
         new ShopItemDto(
             "wand_trail_starlight",
-            "Starlight Wand Trail",
-            "A cosmetic starlight shimmer that follows your wand tip.",
+            "Звёздный след волшебной палочки",
+            "Косметическое звёздное мерцание, следующее за кончиком палочки.",
             ShopItemKind.Cosmetic,
             35,
             "wand_trail_starlight",
@@ -77,8 +77,8 @@ public sealed class ServerShopCatalog : IShopCatalog
 
         new ShopItemDto(
             "scarf_frost_knit",
-            "Frost-Knit Scarf",
-            "A prize-only cozy scarf knitted with enchanted frost patterns. Purely cosmetic.",
+            "Морозный вязаный шарф",
+            "Уютный шарф только за призовые билеты, связанный с чарами морозных узоров. Чисто косметический.",
             ShopItemKind.Cosmetic,
             0,
             "scarf_frost_knit",
@@ -87,8 +87,8 @@ public sealed class ServerShopCatalog : IShopCatalog
 
         new ShopItemDto(
             "robe_midnight_snow",
-            "Midnight Snow Robe",
-            "A prize-only deep indigo robe dusted with shimmering snowflakes. Purely cosmetic.",
+            "Мантия полуночного снега",
+            "Глубокая индиговая мантия только за призовые билеты, припорошённая мерцающими снежинками. Чисто косметическая.",
             ShopItemKind.Cosmetic,
             0,
             "robe_midnight_snow",

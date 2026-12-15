@@ -65,7 +65,7 @@ internal static class EconomyDomain
                     quantity,
                     snapshot.Wallet,
                     existing.Id,
-                    "Idempotency key was already used with a different request.",
+                    "Ключ идемпотентности уже использован с другим запросом.",
                     IsReplay: false),
                 null,
                 0,
@@ -74,7 +74,7 @@ internal static class EconomyDomain
 
         if (item.PriceTickets is > 0 || item.PriceGalleons <= 0)
         {
-            return Failure(ErrorCode.InvalidPayload, "Item is not purchasable with galleons.");
+            return Failure(ErrorCode.InvalidPayload, "Товар нельзя купить за галлеоны.");
         }
 
         long totalPrice;
@@ -84,17 +84,17 @@ internal static class EconomyDomain
         }
         catch (OverflowException)
         {
-            return Failure(ErrorCode.InvalidPayload, "Purchase total exceeds supported range.");
+            return Failure(ErrorCode.InvalidPayload, "Итоговая стоимость покупки превышает допустимый диапазон.");
         }
 
         if (totalPrice <= 0)
         {
-            return Failure(ErrorCode.InvalidPayload, "Invalid item price.");
+            return Failure(ErrorCode.InvalidPayload, "Некорректная цена товара.");
         }
 
         if (snapshot.Wallet.Galleons < totalPrice)
         {
-            return Failure(ErrorCode.InsufficientFunds, "Insufficient galleons.");
+            return Failure(ErrorCode.InsufficientFunds, "Недостаточно галлеонов.");
         }
 
         WalletDto updated;
@@ -109,7 +109,7 @@ internal static class EconomyDomain
         }
         catch (OverflowException)
         {
-            return Failure(ErrorCode.Conflict, "Wallet version overflow.");
+            return Failure(ErrorCode.Conflict, "Переполнение версии кошелька.");
         }
 
         var entry = new LedgerEntry
@@ -170,18 +170,18 @@ internal static class EconomyDomain
                     null);
             }
 
-            return Failure(ErrorCode.IdempotencyConflict, "Idempotency key was already used with a different request.", existing.Id);
+            return Failure(ErrorCode.IdempotencyConflict, "Ключ идемпотентности уже использован с другим запросом.", existing.Id);
         }
 
         if (item.Kind != ShopItemKind.Cosmetic || item.PriceTickets is not > 0)
         {
-            return Failure(ErrorCode.InvalidPayload, "Item cannot be redeemed with tickets.");
+            return Failure(ErrorCode.InvalidPayload, "Товар нельзя приобрести за билеты.");
         }
 
         var price = item.PriceTickets.Value;
         if (snapshot.Wallet.Tickets < price)
         {
-            return Failure(ErrorCode.InsufficientFunds, "Insufficient tickets.");
+            return Failure(ErrorCode.InsufficientFunds, "Недостаточно билетов.");
         }
 
         WalletDto updated;
@@ -196,7 +196,7 @@ internal static class EconomyDomain
         }
         catch (OverflowException)
         {
-            return Failure(ErrorCode.Conflict, "Wallet version overflow.");
+            return Failure(ErrorCode.Conflict, "Переполнение версии кошелька.");
         }
 
         var entry = new LedgerEntry
@@ -268,7 +268,7 @@ internal static class EconomyDomain
                     null,
                     snapshot.Wallet,
                     existing.Id,
-                    "Idempotency key was already used with a different request.",
+                    "Ключ идемпотентности уже использован с другим запросом.",
                     IsReplay: false),
                 null,
                 0,
@@ -277,12 +277,12 @@ internal static class EconomyDomain
 
         if (item.Kind != ShopItemKind.Consumable || item.ConsumeEffect is null)
         {
-            return Failure(ErrorCode.InvalidPayload, "Item is not consumable.");
+            return Failure(ErrorCode.InvalidPayload, "Товар нельзя использовать.");
         }
 
         if (quantity == 0 || quantity > checked((uint)int.MaxValue) || snapshot.CurrentInventoryQuantity < (long)quantity)
         {
-            return Failure(ErrorCode.Conflict, "Insufficient inventory quantity.");
+            return Failure(ErrorCode.Conflict, "Недостаточно товара в инвентаре.");
         }
 
         var remaining = snapshot.CurrentInventoryQuantity - (int)quantity;
@@ -339,7 +339,7 @@ internal static class EconomyDomain
     {
         if (request.AmountGalleons <= 0)
         {
-            return Failure(ErrorCode.InvalidPayload, "Spend amount must be positive.");
+            return Failure(ErrorCode.InvalidPayload, "Сумма списания должна быть положительной.");
         }
 
         if (snapshot.ExistingEntry is { } existing)
@@ -364,12 +364,12 @@ internal static class EconomyDomain
                     null);
             }
 
-            return Failure(ErrorCode.IdempotencyConflict, "Idempotency key was already used with a different request.", existing.Id);
+            return Failure(ErrorCode.IdempotencyConflict, "Ключ идемпотентности уже использован с другим запросом.", existing.Id);
         }
 
         if (snapshot.Wallet.Galleons < request.AmountGalleons)
         {
-            return Failure(ErrorCode.InsufficientFunds, "Insufficient galleons.");
+            return Failure(ErrorCode.InsufficientFunds, "Недостаточно галлеонов.");
         }
 
         WalletDto updated;
@@ -384,7 +384,7 @@ internal static class EconomyDomain
         }
         catch (OverflowException)
         {
-            return Failure(ErrorCode.Conflict, "Wallet version overflow.");
+            return Failure(ErrorCode.Conflict, "Переполнение версии кошелька.");
         }
 
         var entry = new LedgerEntry
@@ -451,7 +451,7 @@ internal static class EconomyDomain
         }
         catch (OverflowException)
         {
-            return Failure(ErrorCode.Conflict, "Ticket balance or wallet version overflow.");
+            return Failure(ErrorCode.Conflict, "Переполнение баланса билетов или версии кошелька.");
         }
 
         var entry = new LedgerEntry
@@ -473,7 +473,7 @@ internal static class EconomyDomain
             entry);
 
         EconomyDecision<AwardTicketsResultDto> Conflict() =>
-            Failure(ErrorCode.IdempotencyConflict, "Idempotency key was already used with a different request.", existingId: snapshot.ExistingEntry?.Id);
+            Failure(ErrorCode.IdempotencyConflict, "Ключ идемпотентности уже использован с другим запросом.", existingId: snapshot.ExistingEntry?.Id);
 
         EconomyDecision<AwardTicketsResultDto> Failure(ErrorCode code, string message, Guid? existingId = null) =>
             new(new AwardTicketsResultDto(false, code, 0, snapshot.Wallet, existingId, message), null, 0, null);
@@ -512,7 +512,7 @@ internal static class EconomyDomain
                     0,
                     snapshot.Wallet,
                     existing.Id,
-                    "Idempotency key was already used with a different request.",
+                    "Ключ идемпотентности уже использован с другим запросом.",
                     IsReplay: false),
                 null,
                 0,
@@ -533,7 +533,7 @@ internal static class EconomyDomain
         catch (OverflowException)
         {
             return new EconomyDecision<AwardTicketsResultDto>(
-                new AwardTicketsResultDto(false, ErrorCode.Conflict, 0, snapshot.Wallet, null, "Wallet balance or version overflow."),
+                new AwardTicketsResultDto(false, ErrorCode.Conflict, 0, snapshot.Wallet, null, "Переполнение баланса кошелька или его версии."),
                 null,
                 0,
                 null);

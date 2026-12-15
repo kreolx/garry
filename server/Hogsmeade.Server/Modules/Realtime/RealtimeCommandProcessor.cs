@@ -707,7 +707,7 @@ public sealed class RealtimeCommandProcessor(
     {
         if (request.DoorId.Length is 0 or > 128)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid door_id is required.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Укажите корректный идентификатор двери.");
             return;
         }
 
@@ -717,7 +717,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (!string.IsNullOrEmpty(player.InteriorId))
             {
-                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Exit the current interior first.");
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Сначала выйдите из помещения.");
                 return;
             }
 
@@ -728,14 +728,14 @@ public sealed class RealtimeCommandProcessor(
         var door = chunkCache.FindOutdoorDoor(district, request.DoorId);
         if (door is null || string.IsNullOrEmpty(door.TargetInteriorId))
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Door not found in the current district.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Дверь не найдена в текущем районе.");
             return;
         }
 
         var interior = chunkCache.FindInterior(district, door.TargetInteriorId);
         if (interior is null)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Target interior not found.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Помещение за дверью не найдено.");
             return;
         }
 
@@ -745,7 +745,7 @@ public sealed class RealtimeCommandProcessor(
         if (Vector2.Distance(position, doorPos) > _options.DoorRangePx
             && Vector2.Distance(position, approachPos) > _options.DoorRangePx)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to the door.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к двери.");
             return;
         }
 
@@ -772,13 +772,13 @@ public sealed class RealtimeCommandProcessor(
 
         if (!entered)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player state changed before entering the door.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Состояние игрока изменилось до входа в дверь. Попробуйте ещё раз.");
             return;
         }
 
         simulation.MarkPlayerSpaceChanged(player);
         simulation.SyncWorldState(player, updateSafeState: true);
-        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Entered interior.");
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, string.Empty);
         simulation.BroadcastFullSnapshotNow(player);
         await Task.CompletedTask.ConfigureAwait(false);
     }
@@ -792,7 +792,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (string.IsNullOrEmpty(player.InteriorId))
             {
-                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player is already outdoors.");
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вы уже на улице.");
                 return;
             }
 
@@ -804,7 +804,7 @@ public sealed class RealtimeCommandProcessor(
         var interior = chunkCache.FindInterior(district, interiorId);
         if (interior is null)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Interior not found in current district.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Помещение не найдено в текущем районе.");
             return;
         }
 
@@ -812,7 +812,7 @@ public sealed class RealtimeCommandProcessor(
             Vector2.Distance(position, new Vector2(exit.Position.X, exit.Position.Y)) <= _options.DoorRangePx);
         if (!nearExit)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to the exit door.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к выходу.");
             return;
         }
 
@@ -829,7 +829,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (!string.Equals(player.InteriorId, interiorId, StringComparison.Ordinal))
             {
-                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player is no longer in this interior.");
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вы уже не в этом помещении.");
                 return;
             }
 
@@ -848,7 +848,7 @@ public sealed class RealtimeCommandProcessor(
 
         simulation.MarkPlayerSpaceChanged(player);
         simulation.SyncWorldState(player, updateSafeState: true);
-        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Returned outdoors.");
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, string.Empty);
         simulation.BroadcastFullSnapshotNow(player);
         await Task.CompletedTask.ConfigureAwait(false);
     }
@@ -860,7 +860,7 @@ public sealed class RealtimeCommandProcessor(
             || request.TargetId.Length is 0 or > 128
             || request.OptionId.Length > 128)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Valid target_id (<=128), option_id (<=128) and interaction kind are required.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Укажите корректные target_id (<=128), option_id (<=128) и тип взаимодействия.");
             return;
         }
 
@@ -875,7 +875,7 @@ public sealed class RealtimeCommandProcessor(
             case InteractionKind.StandUp:
                 simulation.ReleaseSeat(player);
                 simulation.SyncWorldState(player, updateSafeState: true);
-                SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Stood up.");
+                SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, string.Empty);
                 break;
             case InteractionKind.BuyDrink:
                 await HandleBuyDrinkAsync(session, player, request, requestId, sequence, ct).ConfigureAwait(false);
@@ -884,7 +884,7 @@ public sealed class RealtimeCommandProcessor(
                 HandleUseObject(session, player, request, requestId);
                 break;
             default:
-                SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Unsupported interaction kind.");
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Неподдерживаемый тип взаимодействия.");
                 break;
         }
     }
@@ -918,7 +918,7 @@ public sealed class RealtimeCommandProcessor(
 
         if (npc is null)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "NPC not found nearby.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "НПС не найден рядом.");
             return;
         }
 
@@ -926,18 +926,11 @@ public sealed class RealtimeCommandProcessor(
         if (Vector2.Distance(position, npcPos) > _options.InteractionRangePx
             || WorldCollision.IsSegmentBlocked(position, npcPos, 4f, colliders))
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to talk to this NPC.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе, чтобы поговорить.");
             return;
         }
 
-        var line = npc.Role switch
-        {
-            "barkeeper" => $"Welcome to {npc.DisplayName}'s bar! Try a warm butterbeer.",
-            "shopkeeper" => $"Greetings! {npc.DisplayName} has fine winter goods for sale.",
-            "patron" => "Cold night, warm fire. Mind the snowdrifts outside!",
-            _ => $"Good evening! {npc.DisplayName} wishes you a pleasant stay in Hogsmeade.",
-        };
-        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, line);
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, string.Empty);
     }
 
     private void HandleSit(RealtimeSession session, PlayerRuntimeState player, string seatId, string requestId)
@@ -949,7 +942,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (string.IsNullOrEmpty(player.InteriorId))
             {
-                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Seats are inside buildings.");
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Садиться можно только в помещении.");
                 return;
             }
 
@@ -962,14 +955,14 @@ public sealed class RealtimeCommandProcessor(
         var seat = interior?.Seats.FirstOrDefault(s => s.SeatId == seatId);
         if (seat is null)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Seat not found in this interior.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Сиденье не найдено в этом помещении.");
             return;
         }
 
         var seatPos = new Vector2(seat.Position.X, seat.Position.Y);
         if (Vector2.Distance(position, seatPos) > _options.InteractionRangePx)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to sit down.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе, чтобы сесть.");
             return;
         }
 
@@ -998,19 +991,19 @@ public sealed class RealtimeCommandProcessor(
         if (!seated)
         {
             simulation.ReleaseSeat(player);
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Player state changed before sitting.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Состояние игрока изменилось до того, как вы сели. Попробуйте ещё раз.");
             return;
         }
 
         simulation.SyncWorldState(player, updateSafeState: true);
-        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Seated.");
+        SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, string.Empty);
     }
 
     private async Task HandleBuyDrinkAsync(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId, ulong sequence, CancellationToken ct)
     {
         if (!IsNearNpcWithRole(player, request.TargetId, "barkeeper", "shopkeeper"))
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to a barkeeper or shopkeeper.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к бармену или торговцу.");
             return;
         }
 
@@ -1027,7 +1020,7 @@ public sealed class RealtimeCommandProcessor(
             0,
             result.Success,
             result.ErrorCode,
-            result.Success ? "Enjoy your drink!" : result.Message ?? "Purchase failed.",
+            result.Success ? "Сливочное пиво куплено!" : result.Message ?? "Не удалось купить напиток.",
             result.Wallet.ToProto(clock.CurrentTick));
     }
 
@@ -1067,13 +1060,13 @@ public sealed class RealtimeCommandProcessor(
 
         if (template is null)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Interactive object not found.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Интерактивный объект не найден.");
             return;
         }
 
         if (Vector2.Distance(position, pos) > _options.InteractionRangePx + 16f)
         {
-            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Move closer to use this object.");
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к объекту.");
             return;
         }
 
@@ -1094,7 +1087,7 @@ public sealed class RealtimeCommandProcessor(
             || !float.IsFinite(request.TargetPosition.Y)
             || !Enum.IsDefined(request.Direction))
         {
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Invalid snowball target.");
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Некорректная цель снежка.");
             return;
         }
 
@@ -1108,7 +1101,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (player.LastSnowballThrownAtMs >= 0 && nowMs - player.LastSnowballThrownAtMs < _options.SnowballCooldownMs)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Snowball is on cooldown (max 2/s).");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Снежок ещё перезаряжается (не чаще 2 раз в секунду).");
                 return;
             }
 
@@ -1126,7 +1119,7 @@ public sealed class RealtimeCommandProcessor(
                     : DefaultSnowballMaxTargetDistancePx;
                 if ((double)toTarget.LengthSquared() > (double)maxTargetDistance * maxTargetDistance)
                 {
-                    SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Target position is out of range.");
+                    SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Цель слишком далеко.");
                     return;
                 }
 
@@ -1141,7 +1134,7 @@ public sealed class RealtimeCommandProcessor(
 
         if (!simulation.TryGetInstance(instanceId, out var instance))
         {
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.NotFound, "Instance not found.");
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.NotFound, "Экземпляр не найден.");
             return;
         }
 
@@ -1149,7 +1142,7 @@ public sealed class RealtimeCommandProcessor(
         {
             if (instance.Snowballs.Count >= _options.MaxSnowballsPerInstance)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Достигнут лимит снежков для этого экземпляра.");
                 return;
             }
         }
@@ -1169,12 +1162,12 @@ public sealed class RealtimeCommandProcessor(
 
         if (!TryAddSnowballWithPlayerAccounting(instance, player, snowball, _options.MaxSnowballsPerInstance, nowMs))
         {
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snowball limit reached for this instance.");
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Достигнут лимит снежков для этого экземпляра.");
             return;
         }
 
         metrics.SnowballsThrown.Add(1);
-        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snowball thrown.");
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
     }
 
     internal static bool TryAddSnowballWithPlayerAccounting(
@@ -1224,40 +1217,40 @@ public sealed class RealtimeCommandProcessor(
             if (!request.Active)
             {
                 player.ActiveClearSnow = null;
-                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Snow clearing cancelled.");
+                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
                 return;
             }
 
             if (!string.IsNullOrEmpty(player.InteriorId))
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Cannot clear snow indoors.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Нельзя расчищать снег в помещении.");
                 return;
             }
 
             if (!WorldMath.IsInsideChunkLocal(request.Tile.X, request.Tile.Y)
                 || WorldMath.DistrictFromChunk(request.ChunkX, request.ChunkY) != player.District)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Tile must be inside the current district.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Плитка должна находиться в текущем районе.");
                 return;
             }
 
             var chunk = chunkCache.GetBaseChunk(request.ChunkX, request.ChunkY);
             if (!SnowRules.IsSnowEligibleTile(chunk, request.Tile.X, request.Tile.Y))
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "This tile cannot be cleared.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Эту плитку нельзя расчистить.");
                 return;
             }
 
             if (chunkCache.ResolveSnowState(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y, nowMs) != SnowTileState.Deep)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Snow is already cleared on this tile.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "Снег на этой плитке уже расчищен.");
                 return;
             }
 
             var center = SimulationBackgroundService.GetTileCenter(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y);
             if (Vector2.Distance(player.Position, center) > _options.SnowClearRangePx)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Move closer to the snow tile.");
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Подойдите ближе к сугробу.");
                 return;
             }
 
@@ -1267,14 +1260,14 @@ public sealed class RealtimeCommandProcessor(
                 && existing.LocalX == request.Tile.X
                 && existing.LocalY == request.Tile.Y)
             {
-                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Clearing snow...");
+                SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
                 return;
             }
 
             player.ActiveClearSnow = new ClearSnowHold(request.ChunkX, request.ChunkY, request.Tile.X, request.Tile.Y, nowMs, request.InputSeq);
         }
 
-        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, "Clearing snow...");
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
     }
 
     private async Task HandleChunkRequestAsync(RealtimeSession session, PlayerRuntimeState player, ChunkRequest request, string requestId, CancellationToken ct)

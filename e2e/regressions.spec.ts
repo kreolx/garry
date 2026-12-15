@@ -59,7 +59,7 @@ test.describe('Регрессии аудита клиента (запуск по
       await a.page.getByTestId('hud-shop').click();
       await a.page.getByTestId('shop-qty-butterbeer').fill('2');
       await a.page.getByTestId('shop-buy-butterbeer').click();
-      await expect(a.page.getByTestId('toast').filter({ hasText: 'Куплено: Butterbeer ×2' }).first()).toBeVisible();
+      await expect(a.page.getByTestId('toast').filter({ hasText: 'Куплено: Сливочное пиво ×2' }).first()).toBeVisible();
       await expect.poll(async () => (await getDiag(a.page)).wallet?.galleons).toBe('20');
       await expect(a.page.getByTestId('toast').filter({ hasText: 'идемпотентности' })).toHaveCount(0);
     } finally {

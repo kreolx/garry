@@ -34,28 +34,28 @@ public sealed class PaymentService(
     {
         if (playerId == Guid.Empty)
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidUser, null, "Player is not authenticated.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidUser, null, "Игрок не авторизован.");
         }
 
         if (!EconomyValidation.IsValidIdempotencyKey(request.IdempotencyKey))
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "A valid idempotency key (1..128 printable characters) is required.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "Требуется корректный ключ идемпотентности (1..128 печатных символов).");
         }
 
         if (!catalog.TryGet(request.PackageId, out var package))
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "Unknown payment package.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidPayload, null, "Платёжный пакет не найден.");
         }
 
         var provider = providers.Find(request.Provider);
         if (provider is null)
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Unknown payment provider '{request.Provider}'.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Неизвестный платёжный провайдер '{request.Provider}'.");
         }
 
         if (!provider.IsEnabled)
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Payment provider '{provider.Name}' is not configured or disabled.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, $"Платёжный провайдер '{provider.Name}' не настроен или отключён.");
         }
 
         var createResult = await store.CreatePendingOrderAsync(playerId, package, provider.Name, request.IdempotencyKey, cancellationToken);
@@ -67,7 +67,7 @@ public sealed class PaymentService(
         var order = createResult.Order;
         if (order.Status != PaymentOrderStatus.Pending)
         {
-            return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(order, package), "Payment order was already processed.");
+            return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(order, package), "Платёжный заказ уже обработан.");
         }
 
         if (order.ProviderPaymentId is not null)
@@ -117,7 +117,7 @@ public sealed class PaymentService(
         var attached = await store.AttachProviderPaymentIdAsync(order.OrderId, providerResult.ProviderPaymentId!, cancellationToken);
         if (attached is null)
         {
-            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidProviderPaymentId, null, "Provider payment id is already bound to another order.");
+            return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidProviderPaymentId, null, "Идентификатор платежа провайдера уже привязан к другому заказу.");
         }
 
         return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(attached, package, providerResult.ConfirmationUrl, createResult.Order.IsReplay));
@@ -142,7 +142,7 @@ public sealed class PaymentService(
         var provider = providers.Find(providerName);
         if (provider is null || !string.Equals(provider.Name, providerName, StringComparison.OrdinalIgnoreCase))
         {
-            return new PaymentCallbackResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, null, null, false, $"Unknown payment provider '{providerName}'.");
+            return new PaymentCallbackResultDto(false, PaymentErrorCode.ProviderNotConfigured, null, null, null, false, $"Неизвестный платёжный провайдер '{providerName}'.");
         }
 
         var verification = await provider.VerifyCallbackAsync(context, cancellationToken);
@@ -177,7 +177,7 @@ public sealed class PaymentService(
                 null,
                 null,
                 false,
-                "Callback requires a valid orderId, providerPaymentId, positive amountMinorUnits and currency."));
+                "Для callback требуются корректные orderId, providerPaymentId, положительный amountMinorUnits и currency."));
         }
 
         return store.CompleteOrderAsync(provider, callback, cancellationToken);
@@ -197,7 +197,7 @@ public sealed class PaymentService(
                 null,
                 null,
                 false,
-                "Refund requires a valid orderId and providerPaymentId."));
+                "Для возврата требуются корректные orderId и providerPaymentId."));
         }
 
         return store.RefundOrderAsync(provider, callback, cancellationToken);

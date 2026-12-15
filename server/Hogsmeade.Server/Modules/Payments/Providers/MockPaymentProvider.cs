@@ -19,7 +19,7 @@ public sealed class MockPaymentProvider(
         {
             return Task.FromResult(new ProviderCreateOrderResult(
                 PaymentProviderStatus.NotConfigured,
-                Message: "Mock payments require the Development environment and MockPayments:Enabled=true."));
+                Message: "Mock-платежи требуют окружения Development и MockPayments:Enabled=true."));
         }
 
         return Task.FromResult(new ProviderCreateOrderResult(
@@ -34,7 +34,7 @@ public sealed class MockPaymentProvider(
         {
             return new ProviderCallbackResult(
                 PaymentProviderStatus.NotConfigured,
-                Message: "Mock payments require the Development environment and MockPayments:Enabled=true.");
+                Message: "Mock-платежи требуют окружения Development и MockPayments:Enabled=true.");
         }
 
         var configuredSecret = options.Value.MockSharedSecret;
@@ -43,7 +43,7 @@ public sealed class MockPaymentProvider(
             var providedSecret = context.Request.Headers["X-Mock-Secret"].ToString();
             if (!string.Equals(providedSecret, configuredSecret, StringComparison.Ordinal))
             {
-                return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Invalid mock callback secret.");
+                return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Неверный секрет mock-callback.");
             }
         }
 
@@ -54,7 +54,7 @@ public sealed class MockPaymentProvider(
         }
         catch (Exception ex) when (ex is BadHttpRequestException or System.Text.Json.JsonException or NotSupportedException)
         {
-            return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Malformed mock callback payload.");
+            return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Некорректный формат данных mock-callback.");
         }
 
         if (payload is null
@@ -63,7 +63,7 @@ public sealed class MockPaymentProvider(
             || payload.AmountMinorUnits <= 0
             || string.IsNullOrWhiteSpace(payload.Currency))
         {
-            return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Mock callback requires orderId, providerPaymentId, positive amountMinorUnits and currency.");
+            return new ProviderCallbackResult(PaymentProviderStatus.InvalidRequest, Message: "Для mock-callback требуются orderId, providerPaymentId, положительный amountMinorUnits и currency.");
         }
 
         return new ProviderCallbackResult(
