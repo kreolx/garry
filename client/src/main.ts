@@ -50,6 +50,8 @@ class HogsmeadeApp {
   private minigames: MinigamesHub | null = null;
   private authScreen: AuthScreen | null = null;
   private hudTimer = 0;
+  private splashHideTimer = 0;
+  private unsubscribeFirstChunk: (() => void) | null = null;
   private touchRoot: HTMLElement | null = null;
   private readonly isTouch = detectTouchDevice();
 
@@ -99,7 +101,7 @@ class HogsmeadeApp {
     clear(this.uiRoot);
     const authRoot = document.createElement('div');
     this.uiRoot.append(authRoot);
-    this.splash.classList.add('is-hidden');
+    this.hideBootSplash();
     this.authScreen = new AuthScreen(authRoot, this.audio, (result) => {
       void this.enterGame(result);
     });
@@ -157,7 +159,19 @@ class HogsmeadeApp {
         if (this.isTouch) {
           this.enableTouchControls();
         }
-        this.splash.classList.add('is-hidden');
+        this.clearSplashWait();
+        if (realtimeClient.chunkCache.size > 0) {
+          this.hideBootSplash();
+        } else {
+          // Keep the splash over the canvas until the first world chunk arrives
+          // (with a fallback timeout so connection failures never trap the UI).
+          this.unsubscribeFirstChunk = worldStore.on('chunk', () => {
+            this.hideBootSplash();
+          });
+          this.splashHideTimer = window.setTimeout(() => {
+            this.hideBootSplash();
+          }, 1200);
+        }
       },
       onInteractionTarget: (target) => {
         worldStore.interactionTarget = target ? { type: target.type, id: target.id, label: target.label } : null;
@@ -258,8 +272,25 @@ class HogsmeadeApp {
     }
   };
 
+  private clearSplashWait(): void {
+    if (this.splashHideTimer) {
+      window.clearTimeout(this.splashHideTimer);
+      this.splashHideTimer = 0;
+    }
+    if (this.unsubscribeFirstChunk) {
+      this.unsubscribeFirstChunk();
+      this.unsubscribeFirstChunk = null;
+    }
+  }
+
+  private hideBootSplash(): void {
+    this.clearSplashWait();
+    this.splash.classList.add('is-hidden');
+  }
+
   private teardownGame(): void {
     registerSceneDiagnosticsProvider(null);
+    this.clearSplashWait();
     if (this.hudTimer) {
       clearInterval(this.hudTimer);
       this.hudTimer = 0;

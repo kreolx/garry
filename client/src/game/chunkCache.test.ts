@@ -469,6 +469,148 @@ describe('ChunkCache', () => {
     expect(cache.pendingCount).toBe(2);
   });
 
+  it('reports changed chunk keys and per-chunk tile refs across multiple chunks', () => {
+    const cache = new ChunkCache(16);
+    cache.put(makeChunk(0, 0), 1_000);
+    cache.put(makeChunk(1, 0), 1_000);
+
+    const firstTile: SnowDelta = {
+      tile: { x: 10, y: 10 },
+      state: SnowTileState.CLEARED,
+      clearedPermyriad: 10_000,
+      updatedServerTick: 1n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 0,
+      chunkY: 0,
+    };
+    const secondTile: SnowDelta = {
+      tile: { x: 12, y: 14 },
+      state: SnowTileState.TRAMPLED,
+      clearedPermyriad: 4_000,
+      updatedServerTick: 2n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 0,
+      chunkY: 0,
+    };
+    const eastTile: SnowDelta = {
+      tile: { x: 5, y: 6 },
+      state: SnowTileState.CLEARED,
+      clearedPermyriad: 8_000,
+      updatedServerTick: 3n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 1,
+      chunkY: 0,
+    };
+
+    const result = cache.applySnowUpdatesDetailed(
+      [firstTile, secondTile, eastTile],
+      Date.now(),
+      { x: 336, y: 336 },
+    );
+
+    expect(result.chunkKeys).toEqual(['0,0', '1,0']);
+    expect(result.changes).toEqual([
+      {
+        key: '0,0',
+        chunkX: 0,
+        chunkY: 0,
+        tiles: [{ localX: 10, localY: 10 }, { localX: 12, localY: 14 }],
+      },
+      {
+        key: '1,0',
+        chunkX: 1,
+        chunkY: 0,
+        tiles: [{ localX: 5, localY: 6 }],
+      },
+    ]);
+  });
+
+  it('dedupes repeated tile updates within one batch per chunk', () => {
+    const cache = new ChunkCache(16);
+    cache.put(makeChunk(0, 0), 1_000);
+
+    const first: SnowDelta = {
+      tile: { x: 10, y: 10 },
+      state: SnowTileState.TRAMPLED,
+      clearedPermyriad: 2_000,
+      updatedServerTick: 1n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 0,
+      chunkY: 0,
+    };
+    const second: SnowDelta = {
+      tile: { x: 10, y: 10 },
+      state: SnowTileState.CLEARED,
+      clearedPermyriad: 10_000,
+      updatedServerTick: 2n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 0,
+      chunkY: 0,
+    };
+
+    const result = cache.applySnowUpdatesDetailed([first, second], Date.now(), { x: 336, y: 336 });
+
+    expect(result.chunkKeys).toEqual(['0,0']);
+    expect(result.changes).toEqual([
+      {
+        key: '0,0',
+        chunkX: 0,
+        chunkY: 0,
+        tiles: [{ localX: 10, localY: 10 }],
+      },
+    ]);
+  });
+
+  it('reports a tile again when an expired restoration delta is removed', () => {
+    const cache = new ChunkCache(16);
+    cache.put(makeChunk(0, 0), 1_000);
+    const now = Date.now();
+    const temporary: SnowDelta = {
+      tile: { x: 10, y: 10 },
+      state: SnowTileState.CLEARED,
+      clearedPermyriad: 10_000,
+      updatedServerTick: 2n,
+      restoreAfterUnixMs: BigInt(now + 1_000),
+      chunkX: 0,
+      chunkY: 0,
+    };
+    const applied = cache.applySnowUpdatesDetailed([temporary], now, { x: 336, y: 336 });
+    expect(applied.chunkKeys).toEqual(['0,0']);
+    expect(applied.changes[0]?.tiles).toEqual([{ localX: 10, localY: 10 }]);
+
+    const expired = cache.applySnowUpdatesDetailed([temporary], now + 1_000, { x: 336, y: 336 });
+    expect(expired.chunkKeys).toEqual(['0,0']);
+    expect(expired.changes).toEqual([
+      {
+        key: '0,0',
+        chunkX: 0,
+        chunkY: 0,
+        tiles: [{ localX: 10, localY: 10 }],
+      },
+    ]);
+    expect(cache.peek(0, 0)?.snowByTile.has(snowTileIndex(10, 10))).toBe(false);
+  });
+
+  it('does not report unchanged duplicate updates', () => {
+    const cache = new ChunkCache(16);
+    cache.put(makeChunk(0, 0), 1_000);
+    const update: SnowDelta = {
+      tile: { x: 10, y: 10 },
+      state: SnowTileState.CLEARED,
+      clearedPermyriad: 10_000,
+      updatedServerTick: 2n,
+      restoreAfterUnixMs: 0n,
+      chunkX: 0,
+      chunkY: 0,
+    };
+    const now = Date.now();
+    const first = cache.applySnowUpdatesDetailed([update], now, { x: 336, y: 336 });
+    expect(first.chunkKeys).toEqual(['0,0']);
+
+    const second = cache.applySnowUpdatesDetailed([update], now, { x: 336, y: 336 });
+    expect(second).toEqual({ chunkKeys: [], changes: [] });
+  });
+
   it('clear resets entries, pending requests and desired keys', () => {
     const cache = new ChunkCache(4);
     const initial: string[] = [];

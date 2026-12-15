@@ -612,9 +612,9 @@ export class RealtimeClient {
 
     if (snapshot.snowUpdates.length > 0) {
       const pos = self ? vec2OrZero(self.position) : undefined;
-      const dirtyKeys = this.chunkCache.applySnowUpdates(snapshot.snowUpdates, this.interpolator.estimateServerUnixMs(now), pos);
-      if (dirtyKeys.length > 0) {
-        worldStore.emit('snow', { chunkKeys: dirtyKeys });
+      const snowResult = this.chunkCache.applySnowUpdatesDetailed(snapshot.snowUpdates, this.interpolator.estimateServerUnixMs(now), pos);
+      if (snowResult.chunkKeys.length > 0) {
+        worldStore.emit('snow', { chunkKeys: snowResult.chunkKeys, changes: snowResult.changes });
       }
     }
 

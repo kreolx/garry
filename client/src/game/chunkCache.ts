@@ -43,6 +43,23 @@ export interface ChunkCacheStats {
   evictions: number;
 }
 
+export interface SnowTileRef {
+  localX: number;
+  localY: number;
+}
+
+export interface SnowChunkChange {
+  key: string;
+  chunkX: number;
+  chunkY: number;
+  tiles: SnowTileRef[];
+}
+
+export interface SnowUpdateResult {
+  chunkKeys: string[];
+  changes: SnowChunkChange[];
+}
+
 function bucketCoord(value: number): number {
   return Math.floor(value / SPATIAL_BUCKET_PX);
 }
@@ -152,10 +169,38 @@ export class ChunkCache {
     nowUnixMs: number,
     localPlayerWorld?: { x: number; y: number },
   ): string[] {
+    return this.applySnowUpdatesDetailed(updates, nowUnixMs, localPlayerWorld).chunkKeys;
+  }
+
+  applySnowUpdatesDetailed(
+    updates: readonly SnowDelta[],
+    nowUnixMs: number,
+    localPlayerWorld?: { x: number; y: number },
+  ): SnowUpdateResult {
     if (updates.length === 0) {
-      return [];
+      return { chunkKeys: [], changes: [] };
     }
-    const dirty = new Set<string>();
+    const changesByKey = new Map<string, { change: SnowChunkChange; seenTiles: Set<number> }>();
+    const recordChange = (
+      key: string,
+      chunkX: number,
+      chunkY: number,
+      localX: number,
+      localY: number,
+    ): void => {
+      let tracked = changesByKey.get(key);
+      if (!tracked) {
+        tracked = {
+          change: { key, chunkX, chunkY, tiles: [] },
+          seenTiles: new Set<number>(),
+        };
+        changesByKey.set(key, tracked);
+      }
+      const idx = tileIndex(localX, localY);
+      if (tracked.seenTiles.has(idx)) return;
+      tracked.seenTiles.add(idx);
+      tracked.change.tiles.push({ localX, localY });
+    };
     const playerTileX = localPlayerWorld ? Math.floor(localPlayerWorld.x / TILE_SIZE_PX) : 0;
     const playerTileY = localPlayerWorld ? Math.floor(localPlayerWorld.y / TILE_SIZE_PX) : 0;
     const playerChunkX = Math.floor(playerTileX / CHUNK_SIZE_TILES);
@@ -199,7 +244,7 @@ export class ChunkCache {
       const idx = tileIndex(lx, ly);
       if (update.restoreAfterUnixMs > 0n && BigInt(Math.floor(nowUnixMs)) >= update.restoreAfterUnixMs) {
         if (entry.snowByTile.delete(idx)) {
-          dirty.add(key);
+          recordChange(key, targetChunkX, targetChunkY, lx, ly);
           entry.version += 1;
         }
         continue;
@@ -210,11 +255,15 @@ export class ChunkCache {
         || previous.updatedServerTick !== update.updatedServerTick
         || previous.restoreAfterUnixMs !== update.restoreAfterUnixMs) {
         entry.snowByTile.set(idx, update);
-        dirty.add(key);
+        recordChange(key, targetChunkX, targetChunkY, lx, ly);
         entry.version += 1;
       }
     }
-    return Array.from(dirty);
+    const changes = Array.from(changesByKey.values(), (tracked) => tracked.change);
+    return {
+      chunkKeys: changes.map((change) => change.key),
+      changes,
+    };
   }
 
   getCollidersNear(worldX: number, worldY: number, radius: number, out: CollisionRect[] = [], interiorId = ''): CollisionRect[] {

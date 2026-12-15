@@ -11,7 +11,7 @@ import {
   WalletBalance,
 } from '../generated/game';
 import { InterpolatedPlayer, InterpolatedSnowball } from './interpolation';
-import { CachedChunk } from './chunkCache';
+import { CachedChunk, type SnowChunkChange } from './chunkCache';
 
 export type ConnectionStatus =
   | 'idle'
@@ -64,7 +64,7 @@ export interface WorldEvents {
   welcome: { playerId: string; displayName: string };
   instance: InstanceInfo;
   snapshot: { serverTick: bigint; isFull: boolean };
-  snow: { chunkKeys: string[] };
+  snow: { chunkKeys: string[]; changes?: SnowChunkChange[] };
   chunk: CachedChunk;
   wallet: WalletState;
   catalog: ShopItem[];

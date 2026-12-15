@@ -10,7 +10,7 @@ import {
 import { CHUNK_SIZE_PX, MAX_DPR, TILE_SIZE_PX } from '../config';
 import { ATLAS_KEY, normalizeRobeKey, WinterAtlas } from '../art/atlas';
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
-import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera } from '../game/chunkCache';
+import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
 import { resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
@@ -95,6 +95,8 @@ interface Flake {
 const INTERACTION_RADIUS = 50;
 const SEAT_RADIUS = 38;
 const INTERIOR_CHUNK_RETRY_MS = 500;
+const CHUNK_SYNC_INTERVAL_MS = 100;
+const CHUNK_SYNC_MOVE_DISTANCE_PX = 64;
 
 export class WorldScene extends Phaser.Scene {
   private atlas!: WinterAtlas;
@@ -121,6 +123,8 @@ export class WorldScene extends Phaser.Scene {
   private hasCameraTarget = false;
   private currentInteriorSize = { width: 0, height: 0 };
   private lastChunkSyncAt = 0;
+  private lastChunkSyncX = Number.NaN;
+  private lastChunkSyncY = Number.NaN;
   private lastInteriorChunkRequestAt = Number.NEGATIVE_INFINITY;
   private smokeAccumulator = 0;
   private currentTarget: InteractionTarget | null = null;
@@ -140,7 +144,7 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.atlas = this.registry.get('winterAtlas') as WinterAtlas;
-    this.cameras.main.setBackgroundColor('#0b1424');
+    this.cameras.main.setBackgroundColor('#d9e6f4');
     this.cameras.main.setRoundPixels(true);
 
     this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
@@ -197,12 +201,19 @@ export class WorldScene extends Phaser.Scene {
     });
 
     this.unsubscribers.push(
-      worldStore.on('snow', ({ chunkKeys }) => {
+      worldStore.on('snow', ({ chunkKeys, changes }) => {
         const now = realtimeClient.interpolator.estimateServerUnixMs();
+        let tilesByKey: Map<string, readonly SnowTileRef[]> | null = null;
+        if (changes) {
+          tilesByKey = new Map();
+          for (const change of changes) {
+            tilesByKey.set(change.key, change.tiles);
+          }
+        }
         for (const key of chunkKeys) {
           const comma = key.indexOf(',');
           const entry = realtimeClient.chunkCache.peek(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
-          if (entry) this.outdoor.refreshChunkSnow(entry, now);
+          if (entry) this.outdoor.refreshChunkSnow(entry, now, tilesByKey?.get(key));
         }
       }),
       worldStore.on('interior', ({ interiorId, interior }) => {
@@ -216,7 +227,7 @@ export class WorldScene extends Phaser.Scene {
       }),
       worldStore.on('chunk', () => {
         // Newly arrived chunk descriptors should render on the next update,
-        // not wait for the 250ms visible-chunk throttle.
+        // not wait for the 100ms visible-chunk throttle.
         this.lastChunkSyncAt = 0;
         if (worldStore.interiorId && this.interiorRenderer.interiorId !== worldStore.interiorId) {
           const interior = worldStore.currentInterior ?? worldStore.interiors.get(worldStore.interiorId);
@@ -237,10 +248,11 @@ export class WorldScene extends Phaser.Scene {
         void hits;
       }),
       worldStore.on('instance', () => {
-        // District handoff / reconnect: sync chunks on the next update instead of
-        // waiting up to 250ms while the player may already be in a new district.
-        this.lastChunkSyncAt = 0;
+        // District handoff / reconnect: drop desired bounds and sync on the next
+        // update so placeholders appear immediately at the new location, while
+        // the renderer retains and lazily evicts old views.
         this.desiredChunkKeys.clear();
+        this.lastChunkSyncAt = 0;
       }),
     );
 
@@ -260,7 +272,18 @@ export class WorldScene extends Phaser.Scene {
     this.inputController.update(time, deltaMs);
 
     if (!worldStore.interiorId) {
-      if (now - this.lastChunkSyncAt > 250) {
+      const predictor = realtimeClient.predictor;
+      const cam = this.cameras.main;
+      const center = resolveChunkRequestCenter(
+        predictor.renderPosition,
+        { x: cam.worldView.centerX, y: cam.worldView.centerY },
+        predictor.isInitialized,
+      );
+      const dx = center.x - this.lastChunkSyncX;
+      const dy = center.y - this.lastChunkSyncY;
+      const moved = realtimeClient.isConnected && (!Number.isFinite(dx) || !Number.isFinite(dy)
+        || dx * dx + dy * dy > CHUNK_SYNC_MOVE_DISTANCE_PX * CHUNK_SYNC_MOVE_DISTANCE_PX);
+      if (moved || now - this.lastChunkSyncAt > CHUNK_SYNC_INTERVAL_MS) {
         this.lastChunkSyncAt = now;
         this.syncVisibleChunks(now);
       }
@@ -276,6 +299,15 @@ export class WorldScene extends Phaser.Scene {
     this.updateCosmeticEffects(dt, now);
     this.updateCameraAndTarget(now);
     this.updateAmbientSmoke(dt);
+
+    const predictor = realtimeClient.predictor;
+    const cam = this.cameras.main;
+    const focus = resolveChunkRequestCenter(
+      predictor.renderPosition,
+      { x: cam.worldView.centerX, y: cam.worldView.centerY },
+      predictor.isInitialized,
+    );
+    this.outdoor.update(now, focus.x, focus.y);
   }
 
   getInputController(): GameInputController {
@@ -420,8 +452,8 @@ export class WorldScene extends Phaser.Scene {
         viewWidth: viewW,
         viewHeight: viewH,
         nowMs,
-        marginChunks: 1,
-        maxInFlight: 6,
+        marginChunks: 2,
+        maxInFlight: 8,
       },
       (cx, cy) => realtimeClient.sendChunkRequest(cx, cy),
     );
@@ -429,15 +461,20 @@ export class WorldScene extends Phaser.Scene {
     // Both requests and desired render bounds follow the same player-centered
     // point: cam.worldView is only refreshed in preRender, so right after a
     // camera snap its center can still be the previous location for this frame.
+    // Render bounds include every desired key (even uncached) so the renderer
+    // can show lightweight placeholders while descriptors are in flight.
     const bounds = computeChunkBounds(requestCenter, viewW, viewH, 1);
+    this.lastChunkSyncX = requestCenter.x;
+    this.lastChunkSyncY = requestCenter.y;
     this.desiredChunkKeys.clear();
-    const entries = [];
+    const entries: CachedChunk[] = [];
     for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
       for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
+        const key = chunkKey(cx, cy);
+        this.desiredChunkKeys.add(key);
         const entry = realtimeClient.chunkCache.peek(cx, cy);
         if (entry) {
           entries.push(entry);
-          this.desiredChunkKeys.add(chunkKey(cx, cy));
         }
       }
     }
@@ -445,7 +482,7 @@ export class WorldScene extends Phaser.Scene {
     this.syncOutdoorNpcs(entries);
   }
 
-  private syncOutdoorNpcs(entries: readonly import('../game/chunkCache').CachedChunk[]): void {
+  private syncOutdoorNpcs(entries: readonly CachedChunk[]): void {
     const active = new Set<string>();
     for (const entry of entries) {
       for (const npc of entry.descriptor.npcs) {
@@ -987,6 +1024,7 @@ export class WorldScene extends Phaser.Scene {
     const viewLeft = cam.worldView.left;
     const viewRight = cam.worldView.right;
     for (const view of this.outdoor.activeViews.values()) {
+      if (!view.active) continue;
       for (const chimney of view.chimneys) {
         if (chimney.x < viewLeft - 40 || chimney.x > viewRight + 40) continue;
         const p = this.particles.acquire();
@@ -1082,7 +1120,7 @@ export function createPhaserGameConfig(
     parent,
     width: parent.clientWidth || window.innerWidth,
     height: parent.clientHeight || window.innerHeight,
-    backgroundColor: '#0b1424',
+    backgroundColor: '#d9e6f4',
     pixelArt: true,
     roundPixels: true,
     antialias: false,
