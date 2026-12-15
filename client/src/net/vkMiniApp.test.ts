@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getVkLaunchParams } from './vkMiniApp';
+import { getVkLaunchParams, initVkMiniApp } from './vkMiniApp';
 
 describe('getVkLaunchParams', () => {
   it('returns query params without leading ? when required params are present', () => {
@@ -23,5 +23,11 @@ describe('getVkLaunchParams', () => {
     const search = '?vk_user_id=1&vk_app_id=2&sign=query-sign';
     const hash = '#vk_user_id=9&vk_app_id=8&sign=hash-sign';
     expect(getVkLaunchParams(search, hash)).toBe('vk_user_id=1&vk_app_id=2&sign=query-sign');
+  });
+});
+
+describe('initVkMiniApp', () => {
+  it('resolves without loading bridge when launch params are absent', async () => {
+    await expect(initVkMiniApp()).resolves.toBeUndefined();
   });
 });

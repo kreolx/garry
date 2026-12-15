@@ -7,6 +7,7 @@ import { realtimeClient } from './net/connection';
 import { api } from './net/http';
 import type { AuthConfigDto, SessionInfo } from './net/http';
 import { SettingsSync } from './net/settingsSync';
+import { initVkMiniApp } from './net/vkMiniApp';
 import { BootScene } from './scenes/BootScene';
 import { createPhaserGameConfig, WorldScene } from './scenes/WorldScene';
 import { loadSettings, saveSettings } from './settings';
@@ -318,6 +319,8 @@ class HogsmeadeApp {
   realtimeClient,
   getDiagnostics,
 };
+
+void initVkMiniApp();
 
 new HogsmeadeApp().start().catch((error) => {
   console.error('[hogsmeade] fatal boot error', error);

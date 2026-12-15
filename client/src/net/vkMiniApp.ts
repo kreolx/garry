@@ -30,10 +30,34 @@ export function getVkLaunchParams(
   return '';
 }
 
+type VkBridge = (typeof import('@vkontakte/vk-bridge'))['default'];
+
+let bridgePromise: Promise<VkBridge> | null = null;
+let vkInitPromise: Promise<void> | null = null;
+
+function loadVkBridge(): Promise<VkBridge> {
+  bridgePromise ??= import('@vkontakte/vk-bridge').then((module) => module.default);
+  return bridgePromise;
+}
+
+export function initVkMiniApp(): Promise<void> {
+  if (typeof window === 'undefined' || !getVkLaunchParams()) {
+    return Promise.resolve();
+  }
+  vkInitPromise ??= loadVkBridge()
+    .then((bridge) => bridge.send('VKWebAppInit'))
+    .then(() => undefined)
+    .catch((error) => {
+      console.warn('[vk] VKWebAppInit failed', error);
+    });
+  return vkInitPromise;
+}
+
 export async function showVkOrderBox(item: string): Promise<void> {
   if (!item || item.length > 64) {
     throw new Error('Некорректный идентификатор товара VK Votes.');
   }
-  const { default: bridge } = await import('@vkontakte/vk-bridge');
+  await initVkMiniApp();
+  const bridge = await loadVkBridge();
   await bridge.send('VKWebAppShowOrderBox', { type: 'item', item });
 }
