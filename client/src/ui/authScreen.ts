@@ -179,7 +179,7 @@ export class AuthScreen {
     }
 
     statusDot.className = 'status-dot status-dot--warn';
-    statusText.textContent = config.vkIdEnabled || config.passwordAuthEnabled || config.devAuthEnabled
+    statusText.textContent = config.vkIdEnabled || config.devAuthEnabled
       ? 'Сервер доступен. Требуется вход.'
       : 'Сервер доступен, но способы входа не настроены.';
     this.renderLoginMethods(card, disclaimer, config, errorBox);
@@ -200,72 +200,6 @@ export class AuthScreen {
       vkBtn.style.width = '100%';
       vkBtn.style.marginTop = '8px';
       card.insertBefore(vkBtn, disclaimer);
-    }
-
-    if (config.passwordAuthEnabled) {
-      const passwordAuth = el('div', 'password-auth');
-
-      const loginField = el('div', 'field');
-      const loginLabel = el('label', 'field__label', 'Логин');
-      const loginInput = el('input', 'input') as HTMLInputElement;
-      loginInput.type = 'text';
-      loginInput.maxLength = 128;
-      loginInput.autocomplete = 'username';
-      loginInput.dataset.testid = 'auth-password-login';
-      loginField.append(loginLabel, loginInput);
-
-      const passwordField = el('div', 'field');
-      const passwordLabel = el('label', 'field__label', 'Пароль');
-      const passwordInput = el('input', 'input') as HTMLInputElement;
-      passwordInput.type = 'password';
-      passwordInput.maxLength = 256;
-      passwordInput.autocomplete = 'current-password';
-      passwordInput.dataset.testid = 'auth-password-password';
-      passwordField.append(passwordLabel, passwordInput);
-
-      const submitBtn = button('Войти по логину', 'btn btn--primary', () => void submitPassword());
-      submitBtn.dataset.testid = 'auth-password-submit';
-      submitBtn.style.width = '100%';
-      submitBtn.style.marginTop = '8px';
-
-      const submitPassword = async (): Promise<void> => {
-        if (this.busy) return;
-        this.audio.unlock();
-        this.audio.play('ui');
-        errorBox.hidden = true;
-        this.busy = true;
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Вход…';
-        try {
-          const result = await api.loginWithPassword(loginInput.value, passwordInput.value);
-          const preferredInstanceId = storedPreferredInstanceId();
-          localStorage.setItem(NAME_KEY, result.displayName);
-          this.onLogin({ displayName: result.displayName, preferredInstanceId });
-          return;
-        } catch (error) {
-          errorBox.hidden = false;
-          if (error instanceof ApiError && error.status === 404) {
-            errorBox.textContent = 'Вход по логину и паролю отключён на сервере.';
-          } else if (error instanceof ApiError) {
-            errorBox.textContent = error.message || 'Неверный логин или пароль.';
-          } else {
-            errorBox.textContent = error instanceof Error && error.message
-              ? error.message
-              : 'Не удалось войти.';
-          }
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Войти по логину';
-        } finally {
-          this.busy = false;
-        }
-      };
-
-      passwordInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') void submitPassword();
-      });
-
-      passwordAuth.append(loginField, passwordField, submitBtn);
-      card.insertBefore(passwordAuth, disclaimer);
     }
 
     if (config.devAuthEnabled) {
@@ -292,7 +226,7 @@ export class AuthScreen {
       card.insertBefore(loginBtn, disclaimer);
     }
 
-    if (!config.vkIdEnabled && !config.passwordAuthEnabled && !config.devAuthEnabled && !config.vkMiniAppEnabled) {
+    if (!config.vkIdEnabled && !config.devAuthEnabled && !config.vkMiniAppEnabled) {
       const hint = el('div', 'hint', 'Вход через VK ID не настроен на сервере. Откройте приложение внутри VK Mini App или включите Dev Auth в режиме разработки.');
       card.insertBefore(hint, disclaimer);
     }

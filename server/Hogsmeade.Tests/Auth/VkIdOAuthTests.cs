@@ -87,7 +87,27 @@ public sealed class VkIdOAuthTests
             client.ExchangeCodeAsync("bad-code", "verifier-123", "device-1", "state", CancellationToken.None));
 
         Assert.Equal("vk_error", ex.SafeCode);
+        Assert.Equal("invalid_grant:http_400", ex.DiagnosticCode);
         Assert.DoesNotContain("should_not_leak", ex.Message);
+    }
+
+    [Fact]
+    public async Task ExchangeCode_NonJsonError_ReportsSafeDiagnosticCode()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.Enqueue((_, _) => new HttpResponseMessage(HttpStatusCode.BadGateway)
+        {
+            Content = new StringContent("<html>bad gateway secret-body</html>", Encoding.UTF8, "text/html"),
+        });
+        var client = CreateClient(handler);
+
+        var ex = await Assert.ThrowsAsync<VkIdOAuthException>(() =>
+            client.ExchangeCodeAsync("bad-code", "verifier-123", "device-1", "state", CancellationToken.None));
+
+        Assert.Equal("invalid_response", ex.SafeCode);
+        Assert.Equal("non_json:http_502", ex.DiagnosticCode);
+        Assert.DoesNotContain("secret-body", ex.Message);
+        Assert.DoesNotContain("secret-body", ex.DiagnosticCode);
     }
 
     [Fact]

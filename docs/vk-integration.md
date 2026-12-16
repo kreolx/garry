@@ -123,11 +123,10 @@
 - **`net/http.ts`**: типы `AuthConfigDto`, `PaymentCapabilitiesDto`, `votesAmount`, `appOrderId`, `externalItemId`, `isTestMode`, статус `refunded`, методы `getAuthConfig`, `loginVkMiniApp`, `getPaymentCapabilities`.
 - **`net/vkMiniApp.ts`**: определение launch-параметров `vk_user_id`/`vk_app_id`/`sign` и ленивый `import('@vkontakte/vk-bridge')` (официальный пакет `@vkontakte/vk-bridge@3.1.0`, вызов `bridge.send('VKWebAppShowOrderBox', { type: 'item', item })`).
 - **`ui/authScreen.ts` + `ui/styles.css`**:
-  - Экран входа больше не рендерит блок входа по номеру телефона и капчу; флаг `phoneAuthEnabled` из `/api/auth/config` клиентским UI игнорируется.
-  - Кнопка «Войти через VK ID» — основной самостоятельный способ входа, показывается при `vkIdEnabled=true` из `/api/auth/config`; перед переходом сохраняется только `preferredInstanceId`.
-  - Форма входа по логину и паролю рендерится напрямую (без вкладок) при `passwordAuthEnabled=true`.
+  - Экран входа рендерит единственный самостоятельный способ входа — кнопку «Войти через VK ID», показывается при `vkIdEnabled=true` из `/api/auth/config`; перед переходом сохраняется только `preferredInstanceId`.
+  - Блок входа по номеру телефона с капчей и форма входа по логину и паролю больше не рендерятся; флаги `phoneAuthEnabled` и `passwordAuthEnabled` из `/api/auth/config` клиентским UI игнорируются.
   - При открытии внутри VK Mini App (`vkMiniAppEnabled=true` и наличии `sign`) выполняется автоматический вход через `/api/auth/vk-mini-app/session`.
-  - Dev Auth-форма показывается только при `devAuthEnabled=true`.
+  - Dev Auth-форма показывается только при `devAuthEnabled=true` (Dev Auth остаётся только для разработки).
   - При активной сессии кнопка «Продолжить как …» входит в игру напрямую, без повторного `dev-login`.
   - Токены VK в `localStorage`/`sessionStorage` не записываются.
 - **`ui/vkVotesModal.ts`, `ui/hud.ts`, `main.ts`**:
@@ -173,17 +172,20 @@
 
 1. Войти в кабинет VK ID через **VK Бизнес ID**, создать/подтвердить профиль бизнеса (иначе приложение блокируется через 60 дней).
 2. Создать приложение платформы **Web**:
-   - указать боевой базовый домен и доверенный `Redirect URI`, например `https://<host>/api/auth/vk/callback`;
+   - указать боевой **«Базовый домен»** и **«Доверенный redirect URL»**, которые должны **точно** совпадать с сайтом (регистрозависимо, без якорей/фрагментов), например: базовый домен `garry.white-games.ru`, доверенный redirect URL `https://garry.white-games.ru/api/auth/vk/callback`;
    - выбрать уровень конфиденциальности **«Конфиденциальное»** и внести публичный IP-адрес (или CIDR) бэкенда в «Ключи доступа → IP-адрес сервера»;
    - оставить базовый доступ `vkid.personal_info`.
+   - **Важно:** при несовпадении домена или redirect URL страница авторизации VK ID возвращает ошибку `invalid_request: redirect_uri is missing or invalid`. Это ошибка настройки VK ID Web-приложения, а **не** следствие модерации VK Mini App: модерация Mini App влияет на публикацию и платежи Mini App, тогда как VK ID Web-вход требует корректно настроенного VK ID Web-приложения и подтверждённого профиля **VK Бизнес ID** (неверифицированное или заблокированное приложение может отключить вход).
+   - **Правило localhost в VK ID** (по официальной документации): для локальной разработки допустимы только `http://localhost` (порт 80) или `https://localhost` (порт 443); другие порты (например, `5173`) настройками VK ID-приложения не поддерживаются.
 3. Задать переменные окружения (в `.env` для Compose или user-secrets/secret-store). `VK_ID_ENABLED=true` уже включён в конфигурации проекта, но без непустых `VK_ID_CLIENT_ID` и `VK_ID_SERVICE_TOKEN` провайдер остаётся неактивным (`IsConfigured=false`):
    ```dotenv
    VK_ID_ENABLED=true
    VK_ID_CLIENT_ID=<ID приложения>
    VK_ID_SERVICE_TOKEN=<Сервисный ключ доступа>
-   # локальная разработка (Vite на 5173 проксирует /api на сервер):
-   VK_ID_REDIRECT_URI=http://localhost:5173/api/auth/vk/callback
-   # production (обязательно HTTPS):
+   # локальная разработка: по документации VK ID допустимы только http://localhost (80) или https://localhost (443);
+   # порт 5173 в настройках доверенного redirect URL VK ID не поддерживается
+   VK_ID_REDIRECT_URI=http://localhost/api/auth/vk/callback
+   # production (обязательно HTTPS, значение должно совпадать с «Доверенный redirect URL» в кабинете VK ID):
    # VK_ID_REDIRECT_URI=https://<host>/api/auth/vk/callback
    ```
 4. Для нескольких реплик или пересоздания контейнеров настроить общее хранилище ключей **ASP.NET Core Data Protection**: в Docker Compose (`deploy/compose.yaml`) ключи хранятся в Redis (`DataProtection__UseRedis=true`, персистентный volume `redis-data` с AOF), опционально — на файловой системе через `DataProtection:KeysPath`. Это сохраняет как `hogsmeade_session`, так и короткоживущие correlation-cookie VK (`hogsmeade_vk_correlation`) после redeploy контейнеров и делает их общими для нескольких реплик. Также нужны sticky sessions / распределённый кэш для кэша использованных `state`.

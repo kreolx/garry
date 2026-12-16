@@ -13,9 +13,11 @@ public sealed record VkIdUserProfile(
     long UserId,
     string DisplayName);
 
-public sealed class VkIdOAuthException(string safeCode, string message) : Exception(message)
+public sealed class VkIdOAuthException(string safeCode, string message, string? diagnosticCode = null) : Exception(message)
 {
     public string SafeCode { get; } = safeCode;
+
+    public string? DiagnosticCode { get; } = diagnosticCode;
 }
 
 public sealed class VkIdOAuthClient(HttpClient httpClient, IOptions<VkIdOptions> options)
@@ -65,7 +67,7 @@ public sealed class VkIdOAuthClient(HttpClient httpClient, IOptions<VkIdOptions>
             && stateElement.ValueKind == JsonValueKind.String
             && !VkIdCorrelationStore.FixedTimeEquals(state, stateElement.GetString()))
         {
-            throw new VkIdOAuthException("invalid_state", "VK ID token response state mismatch.");
+            throw new VkIdOAuthException("invalid_state", "VK ID token response state mismatch.", "state_mismatch");
         }
 
         var accessToken = GetRequiredString(root, "access_token");
@@ -151,26 +153,66 @@ public sealed class VkIdOAuthClient(HttpClient httpClient, IOptions<VkIdOptions>
         }
         catch (JsonException)
         {
-            throw new VkIdOAuthException("invalid_response", $"VK ID returned a non-JSON response (HTTP {(int)response.StatusCode}).");
+            throw new VkIdOAuthException(
+                "invalid_response",
+                $"VK ID returned a non-JSON response (HTTP {(int)response.StatusCode}).",
+                $"non_json:http_{(int)response.StatusCode}");
         }
 
         if (!response.IsSuccessStatusCode)
         {
+            var statusCode = (int)response.StatusCode;
             var error = document.RootElement.TryGetProperty("error", out var errorElement) && errorElement.ValueKind == JsonValueKind.String
-                ? errorElement.GetString()
+                ? SanitizeErrorCode(errorElement.GetString(), "http_error")
                 : "http_error";
             document.Dispose();
-            throw new VkIdOAuthException("vk_error", $"VK ID request failed ({error}, HTTP {(int)response.StatusCode}).");
+            throw new VkIdOAuthException(
+                "vk_error",
+                $"VK ID request failed ({error}, HTTP {statusCode}).",
+                $"{error}:http_{statusCode}");
         }
 
         if (document.RootElement.TryGetProperty("error", out var rootError) && rootError.ValueKind == JsonValueKind.String)
         {
-            var code = rootError.GetString() ?? "vk_error";
+            var statusCode = (int)response.StatusCode;
+            var code = SanitizeErrorCode(rootError.GetString(), "vk_error");
             document.Dispose();
-            throw new VkIdOAuthException("vk_error", $"VK ID request failed ({code}).");
+            throw new VkIdOAuthException(
+                "vk_error",
+                $"VK ID request failed ({code}).",
+                $"{code}:http_{statusCode}");
         }
 
         return document;
+    }
+
+    private static string SanitizeErrorCode(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        var trimmed = value.Trim();
+        var builder = new System.Text.StringBuilder(Math.Min(trimmed.Length, 64));
+        foreach (var c in trimmed)
+        {
+            if (builder.Length >= 64)
+            {
+                break;
+            }
+
+            if (char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
+            {
+                builder.Append(c);
+            }
+            else
+            {
+                return fallback;
+            }
+        }
+
+        return builder.Length == 0 ? fallback : builder.ToString();
     }
 
     private static string GetRequiredString(JsonElement element, string propertyName)

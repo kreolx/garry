@@ -227,13 +227,19 @@ public static class AuthModule
             catch (VkIdOAuthException ex)
             {
                 loggerFactory.CreateLogger("Hogsmeade.Server.Modules.Auth.VkId")
-                    .LogWarning("VK ID authentication failed with code {ErrorCode}.", ex.SafeCode);
+                    .LogWarning(
+                        "VK ID authentication failed with code {ErrorCode} (diagnostic {DiagnosticCode}).",
+                        ex.SafeCode,
+                        ex.DiagnosticCode ?? "none");
                 return Results.Redirect("/?authError=vk_exchange");
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException ex)
             {
                 loggerFactory.CreateLogger("Hogsmeade.Server.Modules.Auth.VkId")
-                    .LogWarning("VK ID authentication failed due to an upstream HTTP error.");
+                    .LogWarning(
+                        "VK ID authentication failed due to an upstream HTTP error ({ExceptionType}: {ExceptionMessage}).",
+                        ex.GetType().Name,
+                        ex.Message);
                 return Results.Redirect("/?authError=vk_unavailable");
             }
         }).AllowAnonymous();
