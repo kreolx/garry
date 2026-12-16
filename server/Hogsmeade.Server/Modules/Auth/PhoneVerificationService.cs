@@ -187,8 +187,7 @@ public sealed class PhoneVerificationService : IPhoneVerificationService
             }
 
             var code = GenerateCode(_codeLength);
-            var ttlMinutes = Math.Max(1, (int)Math.Ceiling(_codeTtlSeconds / 60.0));
-            var text = $"Код входа в Зимний Хогсмид: {code}. Действует {ttlMinutes} мин. Никому не сообщайте код.";
+            var text = $"{code} код входа в хогсмид.";
 
             try
             {
