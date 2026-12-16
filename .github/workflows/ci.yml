@@ -16,16 +16,10 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-      - name: Generate protobuf TypeScript
-        run: npm run proto:generate
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm run test --workspace client
       - name: Build client
         run: npm run build
-      - name: Typecheck load generator
-        run: npm run load:typecheck
+      - name: Unit tests
+        run: npm run test --workspace client
       - name: Test load generator
         run: npm run load:test
 

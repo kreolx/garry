@@ -1,4 +1,5 @@
-# Auto-deploy to production on every push to master (or manually via workflow_dispatch).
+# Auto-deploy to production only after a successful `ci` run on master
+# (or manually via workflow_dispatch).
 #
 # Required GitHub repository secrets:
 #   DEPLOY_HOST    - production server hostname or IP
@@ -14,8 +15,9 @@
 name: deploy
 
 on:
-  push:
-    branches: [master]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -24,6 +26,11 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master')
     runs-on: ubuntu-latest
     steps:
       - name: Deploy over SSH
