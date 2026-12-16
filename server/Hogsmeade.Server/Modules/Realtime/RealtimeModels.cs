@@ -51,6 +51,9 @@ public sealed class PlayerRuntimeState
     public long LastSpellCastReservationSeq { get; set; }
     public string ActiveWandId { get; set; } = "wand_rowan";
     public HashSet<string> MagicItems { get; } = new(StringComparer.Ordinal);
+    public double ManaCurrent { get; set; } = 100.0;
+    public double ManaMax { get; set; } = 100.0;
+    public double ManaRegenerationPercentPerMinute { get; set; }
     public Vector2 PushDirection { get; set; }
     public float PushSpeedPxPerSecond { get; set; }
     public float PushRemainingPx { get; set; }
@@ -103,6 +106,9 @@ public sealed class PlayerRuntimeState
         SnowballHits = SnowballHits,
         SnowballsThrown = SnowballsThrown,
         SeatId = SeatId,
+        ManaCurrent = ManaCurrent,
+        ManaMax = ManaMax,
+        ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute,
     };
 
     public void WriteToProto(PlayerState target)
@@ -128,6 +134,9 @@ public sealed class PlayerRuntimeState
         target.SnowballHits = SnowballHits;
         target.SnowballsThrown = SnowballsThrown;
         target.SeatId = SeatId;
+        target.ManaCurrent = ManaCurrent;
+        target.ManaMax = ManaMax;
+        target.ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute;
     }
 
     public PlayerSnapshotMarker ToMarker() => new(
@@ -144,7 +153,10 @@ public sealed class PlayerRuntimeState
         Appearance.RobeColor,
         Appearance.AccessoryId,
         Appearance.ScarfColor,
-        Appearance.HatColor);
+        Appearance.HatColor,
+        ManaCurrent,
+        ManaMax,
+        ManaRegenerationPercentPerMinute);
 }
 
 public readonly record struct PlayerSnapshotMarker(
@@ -161,7 +173,10 @@ public readonly record struct PlayerSnapshotMarker(
     string RobeColor,
     string AccessoryId,
     string ScarfColor,
-    string HatColor);
+    string HatColor,
+    double ManaCurrent,
+    double ManaMax,
+    double ManaRegenerationPercentPerMinute);
 
 public readonly record struct PlayerSpatialSnapshot(
     PlayerRuntimeState Player,

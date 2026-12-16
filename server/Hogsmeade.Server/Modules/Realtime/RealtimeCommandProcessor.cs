@@ -1449,6 +1449,11 @@ public sealed class RealtimeCommandProcessor(
             return;
         }
 
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            ApplyPlayerMana(player, spend.Mana);
+        }
+
         if (!spend.Success)
         {
             RollbackCooldownReservation();
@@ -1548,9 +1553,17 @@ public sealed class RealtimeCommandProcessor(
             player.MagicItems.Clear();
             player.MagicItems.UnionWith(inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId));
             player.ActiveWandId = state.ActiveWandId;
+            ApplyPlayerMana(player, mana);
         }
 
         session.Enqueue(MessageType.MagicState, state);
+    }
+
+    private static void ApplyPlayerMana(PlayerRuntimeState player, ManaStateDto mana)
+    {
+        player.ManaCurrent = mana.CurrentMana;
+        player.ManaMax = mana.MaxMana;
+        player.ManaRegenerationPercentPerMinute = mana.RegenerationPercentPerMinute;
     }
 
     private void HandleClearSnow(RealtimeSession session, PlayerRuntimeState player, ClearSnow request, string requestId)

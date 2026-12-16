@@ -29,8 +29,8 @@ export class Hud {
   private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
-  private manaText!: HTMLElement;
-  private manaBarFill!: HTMLElement;
+  private activeSpellIcon!: HTMLElement;
+  private activeSpellName!: HTMLElement;
   private spellButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
   private promptKey!: HTMLElement;
@@ -49,8 +49,6 @@ export class Hud {
   private lastInstanceNoticeHidden: boolean | null = null;
   private lastGalleonsText = '';
   private lastTicketsText = '';
-  private lastManaText = '';
-  private lastManaWidth = '';
 
   constructor(root: HTMLElement, audio: AudioManager, actions: HudActions) {
     this.root = root;
@@ -85,16 +83,7 @@ export class Hud {
     topLeft.append(chipRow, this.instanceNotice);
 
     const topRight = el('div', 'hud-top-right');
-    const manaPill = el('div', 'mana-pill');
-    manaPill.dataset.testid = 'hud-mana';
-    manaPill.title = 'Мана: расходуется на заклинания и восстанавливается со временем';
-    this.manaText = el('span', 'mana-pill__value', '⚡ —');
-    const manaBar = el('div', 'mana-bar');
-    manaBar.dataset.testid = 'hud-mana-bar';
-    this.manaBarFill = el('div', 'mana-bar__fill');
-    manaBar.append(this.manaBarFill);
-    manaPill.append(this.manaText, manaBar);
-
+    const hudWallet = el('div', 'hud-wallet');
     const wallet = el('div', 'wallet-pill');
     const galleons = el('span', 'wallet-pill__item');
     galleons.textContent = '🪙 ';
@@ -107,37 +96,55 @@ export class Hud {
     this.ticketsText.dataset.testid = 'hud-tickets';
     tickets.append(this.ticketsText, el('span', 'hint', 'бил.'));
     wallet.append(galleons, tickets);
+    hudWallet.append(wallet);
+
+    if (this.actions.paymentsLabel) {
+      const topup = button('Пополнить баланс', 'btn wallet-topup', () => this.actions.onOpenPayments());
+      topup.dataset.testid = this.actions.paymentsTestId ?? 'hud-payments';
+      hudWallet.append(topup);
+    }
+    topRight.append(hudWallet);
+
+    const bottom = el('div', 'hud-bottom');
+    const spellBar = el('div', 'hud-spell-bar');
+    const activeSpell = el('div', 'hud-active-spell');
+    activeSpell.dataset.testid = 'hud-active-spell';
+    this.activeSpellIcon = el('span', 'hud-active-spell__icon', '✨');
+    this.activeSpellIcon.setAttribute('aria-hidden', 'true');
+    const activeSpellBody = el('div', 'hud-active-spell__body');
+    const activeSpellCaption = el('span', 'hud-active-spell__caption', 'Активное заклинание');
+    this.activeSpellName = el('span', 'hud-active-spell__name', 'Не выбрано');
+    activeSpellBody.append(activeSpellCaption, this.activeSpellName);
+    activeSpell.append(this.activeSpellIcon, activeSpellBody);
+
+    this.spellButton = button('', 'btn hud-spell-btn', () => this.actions.onOpenSpells());
+    const spellIcon = el('span', 'hud-nav__icon', '📖');
+    spellIcon.setAttribute('aria-hidden', 'true');
+    this.spellButton.append(spellIcon);
+    this.spellButton.dataset.testid = 'hud-spells';
+    this.spellButton.setAttribute('aria-label', 'Книга заклинаний');
+    this.spellButton.title = 'Книга заклинаний';
+    spellBar.append(activeSpell, this.spellButton);
 
     const nav = el('div', 'hud-nav');
-    const navDefs: Array<[string, string, () => void]> = [
-      ['🛒 Магазин', 'hud-shop', () => this.actions.onOpenShop()],
-      ['🎒 Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
-      ['👕 Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
-      ['🎲 Игры', 'hud-games', () => this.actions.onOpenGames()],
-      ['📖 Заклинания', 'hud-spells', () => this.actions.onOpenSpells()],
+    const navDefs: Array<[string, string, string, () => void]> = [
+      ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
+      ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
+      ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
+      ['⚙️', 'Меню', 'hud-menu', () => this.actions.onOpenMenu()],
+      ['👕', 'Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
     ];
-    if (this.actions.paymentsLabel) {
-      navDefs.push([
-        this.actions.paymentsLabel,
-        this.actions.paymentsTestId ?? 'hud-payments',
-        () => this.actions.onOpenPayments(),
-      ]);
-    }
-    navDefs.push(['⚙️ Меню', 'hud-menu', () => this.actions.onOpenMenu()]);
-    for (const [label, testId, onClick] of navDefs) {
-      const [icon, text] = splitNavLabel(label);
-      const btn = button('', 'btn btn--sm', onClick);
+    for (const [icon, label, testId, onClick] of navDefs) {
+      const btn = button('', 'btn', onClick);
       const iconSpan = el('span', 'hud-nav__icon', icon);
       iconSpan.setAttribute('aria-hidden', 'true');
-      const textSpan = el('span', 'hud-nav__text', text);
-      btn.append(iconSpan, textSpan);
+      btn.append(iconSpan);
       btn.setAttribute('aria-label', label);
       btn.title = label;
       btn.dataset.testid = testId;
-      if (testId === 'hud-spells') this.spellButton = btn;
       nav.append(btn);
     }
-    topRight.append(manaPill, wallet, nav);
+    bottom.append(spellBar, nav);
 
     this.effectsBox = el('div', 'hud-effects');
     this.promptBox = el('div', 'hud-prompt');
@@ -152,7 +159,7 @@ export class Hud {
 
     this.toastStack = el('div', 'toast-stack');
 
-    hud.append(topLeft, topRight, this.effectsBox, this.promptBox, this.toastStack);
+    hud.append(topLeft, topRight, this.effectsBox, bottom, this.promptBox, this.toastStack);
     this.root.append(hud);
 
     this.unsubscribers.push(
@@ -160,7 +167,6 @@ export class Hud {
       worldStore.on('instance', () => this.refreshInstance()),
       worldStore.on('wallet', () => this.refreshWallet()),
       worldStore.on('magic', () => this.refreshMagic()),
-      worldStore.on('mana', () => this.refreshMana()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
@@ -198,21 +204,19 @@ export class Hud {
     this.refreshStatus();
     this.refreshInstance();
     this.refreshWallet();
-    this.refreshMana();
     this.refreshMagic();
   }
 
   private refreshMagic(): void {
-    if (!this.spellButton) return;
     const spell = worldStore.getSelectedSpell();
-    const label = spell ? `${spell.iconKey} ${spell.name}` : '📖 Заклинания';
-    const [icon, text] = splitNavLabel(label);
-    clear(this.spellButton);
-    this.spellButton.append(
-      el('span', 'hud-nav__icon', icon),
-      el('span', 'hud-nav__text', text),
-    );
-    this.spellButton.setAttribute('aria-label', spell ? `Книга заклинаний. Выбрано: ${spell.name}` : 'Книга заклинаний');
+    const icon = spell ? spell.iconKey : '✨';
+    this.activeSpellIcon.textContent = icon;
+    this.activeSpellName.textContent = spell ? spell.name : 'Не выбрано';
+    if (this.spellButton) {
+      const label = spell ? `Книга заклинаний. Выбрано: ${spell.name}` : 'Книга заклинаний';
+      this.spellButton.setAttribute('aria-label', label);
+      this.spellButton.title = label;
+    }
   }
 
   setTouchMode(isTouch: boolean): void {
@@ -251,7 +255,6 @@ export class Hud {
   update(): void {
     const now = performance.now();
     worldStore.pruneEffects(now);
-    this.refreshMana();
     const signature = worldStore.activeEffects.map((e) => `${e.key}:${Math.ceil((e.expiresAt - now) / 1000)}`).join('|');
     if (signature !== this.lastEffectSignature) {
       this.lastEffectSignature = signature;
@@ -314,24 +317,6 @@ export class Hud {
     }
   }
 
-  private refreshMana(): void {
-    const view = worldStore.getManaView();
-    const text = view ? `⚡ ${formatNumber(Math.floor(view.currentMana))}/${formatNumber(Math.round(view.maxMana))}` : '⚡ —';
-    if (text !== this.lastManaText) {
-      this.lastManaText = text;
-      this.manaText.textContent = text;
-    }
-    const percent = view && view.maxMana > 0
-      ? Math.min(100, Math.max(0, (view.currentMana / view.maxMana) * 100))
-      : 0;
-    const width = `${percent.toFixed(1)}%`;
-    if (width !== this.lastManaWidth) {
-      this.lastManaWidth = width;
-      this.manaBarFill.style.width = width;
-      this.manaBarFill.classList.toggle('mana-bar__fill--low', percent > 0 && percent < 25);
-    }
-  }
-
   private refreshWallet(): void {
     const galleons = worldStore.wallet ? formatNumber(worldStore.wallet.galleons) : '—';
     if (galleons !== this.lastGalleonsText) {
@@ -362,13 +347,4 @@ export class Hud {
     setHidden(this.root, true);
     clear(this.root);
   }
-}
-
-function splitNavLabel(label: string): [string, string] {
-  const trimmed = label.trim();
-  const spaceIndex = trimmed.indexOf(' ');
-  if (spaceIndex > 0) {
-    return [trimmed.slice(0, spaceIndex), trimmed.slice(spaceIndex + 1).trim()];
-  }
-  return ['', trimmed];
 }

@@ -21,6 +21,10 @@ export interface InterpolatedPlayer {
   hatColor: string;
   accessoryId: string;
   skinId: string;
+  manaCurrent: number;
+  manaMax: number;
+  manaRegenerationPercentPerMinute: number;
+  manaUpdatedAtMs: number;
   lastGeneration?: number;
 }
 
@@ -186,6 +190,10 @@ export class SnapshotInterpolator {
           hatColor: appearance?.hatColor ?? '',
           accessoryId: appearance?.accessoryId ?? '',
           skinId: appearance?.skinId ?? '',
+          manaCurrent: nextPlayer.manaCurrent ?? 0,
+          manaMax: nextPlayer.manaMax ?? 0,
+          manaRegenerationPercentPerMinute: nextPlayer.manaRegenerationPercentPerMinute ?? 0,
+          manaUpdatedAtMs: localNowMs,
           lastGeneration: generation,
         };
         out.set(id, entity);
@@ -220,6 +228,19 @@ export class SnapshotInterpolator {
       entity.hatColor = appearance?.hatColor ?? '';
       entity.accessoryId = appearance?.accessoryId ?? '';
       entity.skinId = appearance?.skinId ?? '';
+      const manaCurrent = nextPlayer.manaCurrent ?? 0;
+      const manaMax = nextPlayer.manaMax ?? 0;
+      const manaRegenerationPercentPerMinute = nextPlayer.manaRegenerationPercentPerMinute ?? 0;
+      if (
+        entity.manaCurrent !== manaCurrent
+        || entity.manaMax !== manaMax
+        || entity.manaRegenerationPercentPerMinute !== manaRegenerationPercentPerMinute
+      ) {
+        entity.manaCurrent = manaCurrent;
+        entity.manaMax = manaMax;
+        entity.manaRegenerationPercentPerMinute = manaRegenerationPercentPerMinute;
+        entity.manaUpdatedAtMs = localNowMs;
+      }
       entity.lastGeneration = generation;
     }
 

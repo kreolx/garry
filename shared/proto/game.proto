@@ -131,6 +131,9 @@ message PlayerState {
   uint64 snowball_hits = 10;
   uint64 snowballs_thrown = 11;
   string seat_id = 12; // empty when standing
+  double mana_current = 13;
+  double mana_max = 14;
+  double mana_regeneration_percent_per_minute = 15;
 }
 
 message SnowballState {

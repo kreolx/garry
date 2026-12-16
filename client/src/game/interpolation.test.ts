@@ -16,6 +16,9 @@ function player(id: string, x: number, y: number): PlayerState {
     snowballHits: 0n,
     snowballsThrown: 0n,
     seatId: '',
+    manaCurrent: 100,
+    manaMax: 100,
+    manaRegenerationPercentPerMinute: 0,
   };
 }
 
@@ -147,6 +150,51 @@ describe('SnapshotInterpolator', () => {
     expect(entity?.hatColor).toBe('burgundy');
     expect(entity?.accessoryId).toBe('scarf_frost_knit');
     expect(entity?.skinId).toBe('default');
+  });
+
+  it('propagates mana values and refreshes manaUpdatedAtMs only when mana changes', () => {
+    const interp = new SnapshotInterpolator(120);
+    interp.syncClock(1_000, 10n, 0, 0);
+    const first = player('p1', 0, 0);
+    first.manaCurrent = 80;
+    first.manaMax = 120;
+    first.manaRegenerationPercentPerMinute = 10;
+    interp.pushSnapshot(snapshot(10n, [first]), 10n, 0);
+
+    const out = new Map<string, InterpolatedPlayer>();
+    interp.samplePlayers(100, out);
+    const entity = out.get('p1');
+    expect(entity).toBeDefined();
+    expect(entity?.manaCurrent).toBe(80);
+    expect(entity?.manaMax).toBe(120);
+    expect(entity?.manaRegenerationPercentPerMinute).toBe(10);
+    expect(entity?.manaUpdatedAtMs).toBe(100);
+
+    // Unchanged mana in a newer snapshot must preserve the timestamp so local regen keeps growing.
+    const unchanged = player('p1', 0, 0);
+    unchanged.manaCurrent = 80;
+    unchanged.manaMax = 120;
+    unchanged.manaRegenerationPercentPerMinute = 10;
+    interp.pushSnapshot(snapshot(12n, [unchanged]), 12n, 50);
+    interp.samplePlayers(200, out);
+    expect(out.get('p1')).toBe(entity);
+    expect(entity?.manaCurrent).toBe(80);
+    expect(entity?.manaUpdatedAtMs).toBe(100);
+
+    // Changed mana resets the timestamp to the local sample time.
+    const updated = player('p1', 0, 0);
+    updated.manaCurrent = 45;
+    updated.manaMax = 150;
+    updated.manaRegenerationPercentPerMinute = 20;
+    interp.pushSnapshot(snapshot(14n, [updated]), 14n, 100);
+    interp.samplePlayers(250, out);
+    expect(entity?.manaCurrent).toBe(45);
+    expect(entity?.manaMax).toBe(150);
+    expect(entity?.manaRegenerationPercentPerMinute).toBe(20);
+    expect(entity?.manaUpdatedAtMs).toBe(250);
+
+    interp.samplePlayers(400, out);
+    expect(entity?.manaUpdatedAtMs).toBe(250);
   });
 
   it('estimates server unix time using best-RTT clock offset', () => {

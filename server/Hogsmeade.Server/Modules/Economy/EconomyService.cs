@@ -44,10 +44,12 @@ public sealed class EconomyService(
     IEconomyStore store,
     IShopCatalog catalog,
     IOptionsMonitor<ManaOptions>? manaOptions = null,
-    TimeProvider? timeProvider = null) : IEconomyService
+    TimeProvider? timeProvider = null,
+    IAccountManaNotifier? manaNotifier = null) : IEconomyService
 {
     private readonly IOptionsMonitor<ManaOptions> _manaOptions = manaOptions ?? StaticManaOptionsMonitor.Default;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly IAccountManaNotifier? _manaNotifier = manaNotifier;
     public Task<WalletDto> GetWalletAsync(Guid playerId, CancellationToken cancellationToken = default) =>
         EnsureWalletAsync(playerId, null, cancellationToken);
 
@@ -176,7 +178,13 @@ public sealed class EconomyService(
             return await InvalidConsumeAsync(playerId, request, ErrorCode.NotFound, "Товар не найден.", cancellationToken);
         }
 
-        return await store.ConsumeAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken);
+        var result = await store.ConsumeAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken);
+        if (result.Mana is not null)
+        {
+            _manaNotifier?.Notify(playerId, result.Mana);
+        }
+
+        return result;
     }
 
     public async Task<ManaStateDto> GetManaAsync(Guid playerId, CancellationToken cancellationToken = default)

@@ -18,6 +18,7 @@ import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/rend
 import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
 import { FootstepController, footstepSurfaceAt } from '../game/footsteps';
+import { estimateMana } from '../game/mana';
 import {
   createBrowserProbeHost,
   parseRendererOverride,
@@ -79,6 +80,9 @@ interface PlayerView {
   hitsText: Phaser.GameObjects.Text;
   foam: Phaser.GameObjects.Image;
   scarf: Phaser.GameObjects.Image;
+  manaGraphics: Phaser.GameObjects.Graphics;
+  manaText: Phaser.GameObjects.Text;
+  lastManaSignature: string;
   currentAnim: string;
   lastX: number;
   lastY: number;
@@ -397,6 +401,11 @@ export class WorldScene extends Phaser.Scene {
       aim: this.inputController ? { ...this.inputController.aim } : null,
       input: this.inputController?.getDiagnostics() ?? null,
       visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
+      manaBars: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
+        playerId,
+        text: view.manaText.text,
+        visible: view.manaText.visible,
+      })),
     };
   }
 
@@ -412,6 +421,7 @@ export class WorldScene extends Phaser.Scene {
     for (const view of this.playerViews.values()) {
       view.nameText.setResolution(Math.min(MAX_DPR, dpr));
       view.hitsText.setResolution(Math.min(MAX_DPR, dpr));
+      view.manaText.setResolution(Math.min(MAX_DPR, dpr));
     }
   }
 
@@ -685,6 +695,7 @@ export class WorldScene extends Phaser.Scene {
         ? selfState.direction
         : Direction.DOWN;
       const appearance = resolveLocalAppearance(worldStore.equippedCosmetics, selfState?.appearance ?? {});
+      const manaView = worldStore.getManaView(now);
       this.updatePlayerView(
         worldStore.playerId,
         worldStore.displayName || 'Вы',
@@ -696,6 +707,8 @@ export class WorldScene extends Phaser.Scene {
         worldStore.seatId,
         Number(selfState?.snowballHits ?? 0n),
         localInterior,
+        manaView?.currentMana ?? 0,
+        manaView?.maxMana ?? 0,
       );
       const stepSurface = this.footsteps.update(
         selfPos,
@@ -718,6 +731,12 @@ export class WorldScene extends Phaser.Scene {
         accessoryId: player.accessoryId,
         skinId: player.skinId,
       });
+      const currentMana = estimateMana(
+        player.manaCurrent,
+        player.manaMax,
+        player.manaRegenerationPercentPerMinute,
+        now - player.manaUpdatedAtMs,
+      );
       this.updatePlayerView(
         id,
         player.displayName,
@@ -729,6 +748,8 @@ export class WorldScene extends Phaser.Scene {
         player.seatId,
         Number(player.snowballHits),
         player.interiorId,
+        currentMana,
+        player.manaMax,
       );
     }
 
@@ -738,7 +759,6 @@ export class WorldScene extends Phaser.Scene {
         this.playerViews.delete(id);
       }
     }
-    void now;
   }
 
   private updatePlayerView(
@@ -752,6 +772,8 @@ export class WorldScene extends Phaser.Scene {
     seatId: string,
     hits: number,
     interiorId: string,
+    manaCurrent: number,
+    manaMax: number,
   ): void {
     let view = this.playerViews.get(id);
     if (!view) {
@@ -775,8 +797,32 @@ export class WorldScene extends Phaser.Scene {
       }).setOrigin(0.5, 1).setResolution(resolution);
       const foam = this.add.image(2, -27, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
       const scarf = this.add.image(0, -21, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
-      const container = this.add.container(x, y, [sprite, scarfLayer, hatLayer, scarf, foam, nameText, hitsText]);
-      view = { container, sprite, scarfLayer, hatLayer, nameText, hitsText, foam, scarf, currentAnim: '', lastX: x, lastY: y };
+      const manaGraphics = this.add.graphics();
+      const manaText = this.add.text(0, -96, '', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#bfdbfe',
+        stroke: '#0f172a',
+        strokeThickness: 3,
+      }).setOrigin(0.5, 1).setResolution(resolution);
+      const container = this.add.container(x, y, [sprite, scarfLayer, hatLayer, scarf, foam, nameText, hitsText, manaGraphics, manaText]);
+      view = {
+        container,
+        sprite,
+        scarfLayer,
+        hatLayer,
+        nameText,
+        hitsText,
+        foam,
+        scarf,
+        manaGraphics,
+        manaText,
+        lastManaSignature: '',
+        currentAnim: '',
+        lastX: x,
+        lastY: y,
+      };
       this.playerViews.set(id, view);
     }
 
@@ -784,6 +830,32 @@ export class WorldScene extends Phaser.Scene {
     if (view.nameText.text !== name) view.nameText.setText(name);
     const hitLabel = hits > 0 ? `Снежки: ${hits}` : '';
     if (view.hitsText.text !== hitLabel) view.hitsText.setText(hitLabel);
+
+    const hasMana = Number.isFinite(manaMax) && manaMax > 0;
+    view.manaGraphics.setVisible(hasMana);
+    view.manaText.setVisible(hasMana);
+    if (hasMana) {
+      const clamped = Math.min(manaMax, Math.max(0, Number.isFinite(manaCurrent) ? manaCurrent : 0));
+      const manaLabel = `⚡ ${Math.floor(clamped)}/${Math.round(manaMax)}`;
+      if (view.manaText.text !== manaLabel) view.manaText.setText(manaLabel);
+      const percent = (clamped / manaMax) * 100;
+      const low = percent > 0 && percent < 25;
+      const signature = `${percent.toFixed(1)}:${manaLabel}`;
+      if (view.lastManaSignature !== signature) {
+        view.lastManaSignature = signature;
+        const g = view.manaGraphics;
+        g.clear();
+        g.fillStyle(0x0f172a, 0.82);
+        g.fillRoundedRect(-28, -94, 56, 7, 3.5);
+        g.lineStyle(1, 0x93c5fd, 0.55);
+        g.strokeRoundedRect(-28, -94, 56, 7, 3.5);
+        const fillWidth = 54 * (percent / 100);
+        if (fillWidth > 0.5) {
+          g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
+          g.fillRoundedRect(-27, -93, fillWidth, 5, 2.5);
+        }
+      }
+    }
 
     const { robeColor, scarfColor, hatColor } = appearance;
     const dirName = directionToName(direction);

@@ -21,6 +21,7 @@ export function getDiagnostics() {
   const render = realtimeClient.predictor.renderPosition;
   const minigame = worldStore.minigame;
   const self = worldStore.selfState;
+  const manaView = worldStore.getManaView();
   const latestFrame = realtimeClient.interpolator.latestSnapshot(performance.now());
 
   return {
@@ -51,6 +52,7 @@ export function getDiagnostics() {
       snowballHits: (self?.snowballHits ?? 0n).toString(),
       snowballsThrown: (self?.snowballsThrown ?? 0n).toString(),
       pendingInputs: realtimeClient.predictor.pendingCount,
+      mana: manaView ? { currentMana: manaView.currentMana, maxMana: manaView.maxMana } : null,
     },
     players: Array.from(worldStore.players.values()).map((p) => ({
       playerId: p.playerId,
@@ -62,6 +64,8 @@ export function getDiagnostics() {
       moving: p.moving,
       snowballHits: p.snowballHits.toString(),
       snowballsThrown: p.snowballsThrown.toString(),
+      manaCurrent: p.manaCurrent,
+      manaMax: p.manaMax,
     })),
     latestPlayers: latestFrame
       ? Array.from(latestFrame.players.values()).map((p) => ({
@@ -74,6 +78,8 @@ export function getDiagnostics() {
           moving: p.moving,
           snowballHits: p.snowballHits.toString(),
           snowballsThrown: p.snowballsThrown.toString(),
+          manaCurrent: p.manaCurrent,
+          manaMax: p.manaMax,
         }))
       : [],
     snowballs: Array.from(worldStore.snowballs.values()).map((s) => ({

@@ -24,7 +24,8 @@ public sealed class SimulationBackgroundService(
     IOptions<WorldOptions> worldOptions,
     ILogger<SimulationBackgroundService> logger,
     IAccountCosmeticsNotifier? cosmeticsNotifier = null,
-    IShopCatalog? catalog = null) : BackgroundService
+    IShopCatalog? catalog = null,
+    IAccountManaNotifier? manaNotifier = null) : BackgroundService
 {
     [ThreadStatic]
     private static List<CollisionRect>? _scratchColliders;
@@ -36,6 +37,7 @@ public sealed class SimulationBackgroundService(
     private readonly ulong _snapshotAckGraceTicks = ComputeSnapshotAckGraceTicks(options.Value.SnapshotAckGraceSeconds);
     private readonly ConcurrentDictionary<string, PlayerRuntimeState> _players = new(StringComparer.Ordinal);
     private IDisposable? _cosmeticsSubscription;
+    private IDisposable? _manaSubscription;
     private readonly ConcurrentDictionary<string, InstanceSimulation> _instances = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, MiniGameCompletion> _settledMiniGames = new(StringComparer.Ordinal);
     private readonly Channel<Func<CancellationToken, Task>> _ioQueue = Channel.CreateUnbounded<Func<CancellationToken, Task>>(
@@ -76,6 +78,7 @@ public sealed class SimulationBackgroundService(
     public void RegisterPlayer(PlayerRuntimeState player)
     {
         EnsureCosmeticsSubscription();
+        EnsureManaSubscription();
         _players[player.PlayerId] = player;
         AttachToInstance(player);
         Interlocked.Increment(ref _activePlayerCount);
@@ -84,6 +87,7 @@ public sealed class SimulationBackgroundService(
     public PlayerRuntimeState GetOrCreatePlayerFromWorld(RealtimeSession session, PlayerWorldState worldState)
     {
         EnsureCosmeticsSubscription();
+        EnsureManaSubscription();
         var created = false;
         var player = _players.GetOrAdd(session.PlayerId, _ =>
         {
@@ -146,6 +150,22 @@ public sealed class SimulationBackgroundService(
         }
     }
 
+    private void EnsureManaSubscription()
+    {
+        if (_manaSubscription is not null || manaNotifier is null)
+        {
+            return;
+        }
+
+        // C# field initializers cannot capture 'this'; subscribe once before any player is added.
+        var subscription = manaNotifier.Subscribe(
+            (accountId, mana) => UpdatePlayerMana(accountId, mana));
+        if (Interlocked.CompareExchange(ref _manaSubscription, subscription, null) is not null)
+        {
+            subscription.Dispose();
+        }
+    }
+
     private void UpdatePlayerAppearance(Guid accountId, IReadOnlyDictionary<string, string> equipped, IShopCatalog? catalog)
     {
         var resolved = PlayerAppearanceResolver.Resolve(equipped, catalog);
@@ -186,6 +206,9 @@ public sealed class SimulationBackgroundService(
                 RealtimeSession? activeSession;
                 using (LockOrderGuard.EnterPlayer(player.Gate))
                 {
+                    player.ManaCurrent = mana.CurrentMana;
+                    player.ManaMax = mana.MaxMana;
+                    player.ManaRegenerationPercentPerMinute = mana.RegenerationPercentPerMinute;
                     activeSession = player.ActiveSession;
                 }
 
@@ -204,6 +227,33 @@ public sealed class SimulationBackgroundService(
         });
     }
 
+    private void UpdatePlayerMana(Guid accountId, ManaStateDto mana)
+    {
+        if (!_players.TryGetValue(accountId.ToString("D"), out var player))
+        {
+            foreach (var candidate in _players.Values)
+            {
+                if (candidate.AccountId == accountId)
+                {
+                    player = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (player is null)
+        {
+            return;
+        }
+
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.ManaCurrent = mana.CurrentMana;
+            player.ManaMax = mana.MaxMana;
+            player.ManaRegenerationPercentPerMinute = mana.RegenerationPercentPerMinute;
+        }
+    }
+
     public void MarkPlayerSpaceChanged(PlayerRuntimeState player)
     {
         if (TryGetInstance(player.InstanceId, out var instance))
@@ -215,6 +265,7 @@ public sealed class SimulationBackgroundService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         EnsureCosmeticsSubscription();
+        EnsureManaSubscription();
 
         if (!_options.SimulationEnabled)
         {
