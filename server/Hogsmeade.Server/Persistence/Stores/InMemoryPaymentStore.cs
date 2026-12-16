@@ -95,6 +95,34 @@ public sealed class InMemoryPaymentStore(InMemoryEconomyDatabase database) : IPa
         return PaymentDomain.ToDto(order);
     }
 
+    public async Task<PaymentOrderDto?> SetConfirmationUrlAsync(
+        Guid orderId,
+        string confirmationUrl,
+        CancellationToken cancellationToken = default)
+    {
+        if (!database.PaymentOrders.TryGetValue(orderId, out var preview))
+        {
+            return null;
+        }
+
+        using var _ = await database.LockPlayerAsync(preview.PlayerId, cancellationToken);
+        if (!database.PaymentOrders.TryGetValue(orderId, out var order)
+            || order.Status != PaymentOrderStatus.Pending)
+        {
+            return null;
+        }
+
+        if (order.ConfirmationUrl is not null)
+        {
+            return string.Equals(order.ConfirmationUrl, confirmationUrl, StringComparison.Ordinal)
+                ? PaymentDomain.ToDto(order)
+                : null;
+        }
+
+        order.ConfirmationUrl = confirmationUrl;
+        return PaymentDomain.ToDto(order);
+    }
+
     public async Task<PaymentOrderDto?> PrepareVkVotesOrderAsync(
         Guid orderId,
         string externalItemId,

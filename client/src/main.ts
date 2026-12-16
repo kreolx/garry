@@ -7,13 +7,14 @@ import { realtimeClient } from './net/connection';
 import { api } from './net/http';
 import type { AuthConfigDto, SessionInfo } from './net/http';
 import { SettingsSync } from './net/settingsSync';
-import { initVkMiniApp } from './net/vkMiniApp';
+import { hasVkLaunchParams, initVkMiniApp } from './net/vkMiniApp';
 import { BootScene } from './scenes/BootScene';
 import { createPhaserGameConfig, WorldScene } from './scenes/WorldScene';
 import { loadSettings, saveSettings } from './settings';
 import { AuthResult, AuthScreen } from './ui/authScreen';
 import { DevMockModal } from './ui/devMockModal';
 import { VkVotesModal } from './ui/vkVotesModal';
+import { YooKassaModal } from './ui/yooKassaModal';
 import { clear, isButtonClickTarget } from './ui/dom';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
@@ -48,6 +49,7 @@ class HogsmeadeApp {
   private wardrobeModal: WardrobeModal | null = null;
   private devMockModal: DevMockModal | null = null;
   private vkVotesModal: VkVotesModal | null = null;
+  private yooKassaModal: YooKassaModal | null = null;
   private authConfig: AuthConfigDto | null = null;
   private activeSession: SessionInfo | null = null;
   private menuModal: MenuModal | null = null;
@@ -154,17 +156,27 @@ class HogsmeadeApp {
 
     let paymentsLabel: string | null = null;
     let paymentsTestId = 'hud-payments';
-    if (this.activeSession?.vkMiniApp && this.authConfig.vkMiniAppEnabled) {
-      const capabilities = await api.getPaymentCapabilities().catch(() => null);
-      if (capabilities?.vkVotesEnabled) {
-        this.vkVotesModal = new VkVotesModal(modalRoot, this.audio);
-        paymentsLabel = '💳 Голоса ВК';
-        paymentsTestId = 'hud-vk-votes';
+    const launchedInVk = this.activeSession?.vkMiniApp === true || hasVkLaunchParams();
+    if (launchedInVk) {
+      if (this.activeSession?.vkMiniApp && this.authConfig.vkMiniAppEnabled) {
+        const capabilities = await api.getPaymentCapabilities().catch(() => null);
+        if (capabilities?.vkVotesEnabled) {
+          this.vkVotesModal = new VkVotesModal(modalRoot, this.audio);
+          paymentsLabel = '💳 Голоса ВК';
+          paymentsTestId = 'hud-vk-votes';
+        }
       }
-    } else if (this.authConfig.devAuthEnabled) {
-      this.devMockModal = new DevMockModal(modalRoot, this.audio);
-      paymentsLabel = '💳 DEV MOCK';
-      paymentsTestId = 'hud-devmock';
+    } else {
+      const capabilities = await api.getPaymentCapabilities().catch(() => null);
+      if (capabilities?.yookassaEnabled) {
+        this.yooKassaModal = new YooKassaModal(modalRoot, this.audio);
+        paymentsLabel = '💳 Купить галлеоны';
+        paymentsTestId = 'hud-yookassa';
+      } else if (this.authConfig.devAuthEnabled) {
+        this.devMockModal = new DevMockModal(modalRoot, this.audio);
+        paymentsLabel = '💳 DEV MOCK';
+        paymentsTestId = 'hud-devmock';
+      }
     }
 
     this.worldScene = new WorldScene(this.settings, this.audio, {
@@ -219,6 +231,7 @@ class HogsmeadeApp {
       onOpenMenu: () => this.menuModal?.open(),
       onOpenPayments: () => {
         this.vkVotesModal?.open();
+        this.yooKassaModal?.open();
         this.devMockModal?.open();
       },
       paymentsLabel,
@@ -283,6 +296,7 @@ class HogsmeadeApp {
   private handleEscape(): void {
     if (this.minigames?.isOpen) { this.minigames.close(); return; }
     if (this.vkVotesModal?.isOpen) { this.vkVotesModal.close(); return; }
+    if (this.yooKassaModal?.isOpen) { this.yooKassaModal.close(); return; }
     if (this.devMockModal?.isOpen) { this.devMockModal.close(); return; }
     if (this.wardrobeModal?.isOpen) { this.wardrobeModal.close(); return; }
     if (this.economyModal?.isOpen) { this.economyModal.close(); return; }
@@ -300,7 +314,7 @@ class HogsmeadeApp {
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    const anyModalOpen = this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
+    const anyModalOpen = this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.yooKassaModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
     if (anyModalOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -336,6 +350,8 @@ class HogsmeadeApp {
     this.devMockModal = null;
     this.vkVotesModal?.destroy();
     this.vkVotesModal = null;
+    this.yooKassaModal?.destroy();
+    this.yooKassaModal = null;
     this.activeSession = null;
     this.economyModal?.destroy();
     this.magicModal?.destroy();

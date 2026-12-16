@@ -36,6 +36,8 @@ export interface AuthProfileDto {
 export interface PaymentCapabilitiesDto {
   vkVotesEnabled: boolean;
   vkVotesRequiresMiniApp: boolean;
+  yookassaEnabled: boolean;
+  yookassaRequiresStandalone: boolean;
 }
 
 export interface WalletDto {
@@ -627,6 +629,8 @@ export const api = {
     return {
       vkVotesEnabled: Boolean(raw?.vkVotesEnabled),
       vkVotesRequiresMiniApp: Boolean(raw?.vkVotesRequiresMiniApp),
+      yookassaEnabled: Boolean(raw?.yookassaEnabled),
+      yookassaRequiresStandalone: Boolean(raw?.yookassaRequiresStandalone),
     };
   },
 

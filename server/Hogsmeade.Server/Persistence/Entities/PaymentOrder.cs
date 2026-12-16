@@ -15,6 +15,7 @@ public sealed class PaymentOrder
     public Guid PlayerId { get; set; }
     public string Provider { get; set; } = string.Empty;
     public string? ProviderPaymentId { get; set; }
+    public string? ConfirmationUrl { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
     public long GalleonsAmount { get; set; }
     public long AmountMinorUnits { get; set; }

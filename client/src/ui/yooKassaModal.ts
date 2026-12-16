@@ -1,0 +1,283 @@
+import { api, ApiError, PaymentOrderDto, PaymentPackageDto } from '../net/http';
+import { IdempotencyController, isRetryableHttpStatus } from '../net/idempotency';
+import { worldStore } from '../game/worldStore';
+import { AudioManager } from '../audio/audio';
+import { button, clear, el, formatNumber } from './dom';
+
+const PENDING_ORDER_KEY = 'hogsmeade.pendingYooKassaOrder';
+
+export class YooKassaModal {
+  private readonly root: HTMLElement;
+  private readonly audio: AudioManager;
+  private readonly operations = new IdempotencyController();
+  private backdrop: HTMLElement | null = null;
+  private body: HTMLElement | null = null;
+  private packages: PaymentPackageDto[] = [];
+  private currentOrder: PaymentOrderDto | null = null;
+  private refreshing = false;
+
+  constructor(root: HTMLElement, audio: AudioManager) {
+    this.root = root;
+    this.audio = audio;
+  }
+
+  get isOpen(): boolean {
+    return this.backdrop !== null;
+  }
+
+  open(): void {
+    if (this.backdrop) return;
+    const backdrop = el('div', 'modal-backdrop');
+    const modal = el('div', 'modal modal--sm');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Оплата галлеонов через ЮKassa');
+
+    const header = el('div', 'modal__header');
+    header.append(el('h2', 'modal__title', '💳 Оплата через ЮKassa'));
+    header.append(button('✕', 'btn btn--sm btn--ghost', () => this.close()));
+
+    this.body = el('div', 'modal__body');
+    modal.append(header, this.body);
+    backdrop.append(modal);
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (e.target === backdrop) this.close();
+    });
+    this.backdrop = backdrop;
+    this.root.append(backdrop);
+    void this.render();
+  }
+
+  close(): void {
+    this.backdrop?.remove();
+    this.backdrop = null;
+    this.body = null;
+  }
+
+  private async render(): Promise<void> {
+    if (!this.body) return;
+    if (!this.currentOrder) {
+      const pendingOrderId = readPendingOrderId();
+      if (pendingOrderId) {
+        await this.syncOrderFromServer(pendingOrderId);
+        if (!this.body) return;
+      }
+    }
+    clear(this.body);
+    this.body.append(el('div', 'dev-mock-banner', 'ОПЛАТА КАРТОЙ / ЮKASSA · ТОЛЬКО ПРИ ПРЯМОМ ОТКРЫТИИ ИГРЫ (НЕ В VK)'));
+
+    const wallet = worldStore.wallet;
+    const balance = el('div', 'info-text');
+    balance.style.marginBottom = '14px';
+    balance.textContent = wallet
+      ? `Текущий баланс: ${formatNumber(wallet.galleons)} галлеонов · ${formatNumber(wallet.tickets)} билетов`
+      : 'Баланс загружается…';
+    this.body.append(balance);
+
+    if (this.packages.length === 0) {
+      try {
+        this.packages = await api.getPaymentPackages();
+      } catch (error) {
+        if (!this.body) return;
+        this.body.append(el('div', 'error-text', describeError(error, 'Каталог платежей недоступен.')));
+        return;
+      }
+      if (!this.body) return;
+    }
+
+    const grid = el('div', 'shop-grid');
+    for (const pkg of this.packages) {
+      const card = el('div', 'shop-card');
+      const price = (pkg.amountMinorUnits / 100).toFixed(2);
+      card.append(
+        el('h3', 'shop-card__title', pkg.title),
+        el('p', 'shop-card__desc', `${pkg.galleonsAmount} галлеонов · ${price} ${pkg.currency}`),
+      );
+      const buyBtn = button(`Купить за ${price} ${pkg.currency}`, 'btn btn--primary', () => void this.buy(pkg, buyBtn));
+      buyBtn.dataset.testid = `yookassa-buy-${pkg.packageId}`;
+      card.append(buyBtn);
+      grid.append(card);
+    }
+    this.body.append(grid);
+
+    if (this.currentOrder) {
+      const panel = el('div', 'game-card');
+      panel.style.marginTop = '16px';
+      panel.append(
+        el('h3', 'game-card__title', 'Текущий заказ'),
+        el('div', 'hint', `Заказ: ${this.currentOrder.orderId}`),
+        el('div', '', `${this.currentOrder.galleonsAmount} галлеонов · Статус: ${statusLabel(this.currentOrder.status)}`),
+      );
+      const refreshBtn = button('Обновить статус', 'btn btn--ghost', () => {
+        void this.refreshOrder(this.currentOrder!.orderId);
+      });
+      refreshBtn.style.marginTop = '10px';
+      refreshBtn.disabled = this.refreshing;
+      panel.append(refreshBtn);
+      this.body.append(panel);
+    }
+
+    const note = el('div', 'hint');
+    note.style.marginTop = '12px';
+    note.textContent = 'Оплата через ЮKassa подтверждается сервером по уведомлению ЮKassa (webhook). Галлеоны начисляются на баланс только после проверки платежа и возврата в игру.';
+    this.body.append(note);
+  }
+
+  private async buy(pkg: PaymentPackageDto, buyBtn: HTMLButtonElement): Promise<void> {
+    const price = (pkg.amountMinorUnits / 100).toFixed(2);
+    const defaultLabel = `Купить за ${price} ${pkg.currency}`;
+    buyBtn.disabled = true;
+    buyBtn.textContent = 'Создание заказа…';
+
+    const outcome = await this.operations.run(`yookassa:${pkg.packageId}`, async (key) => {
+      const result = await api.createPaymentOrder(pkg.packageId, key, 'yookassa');
+      if (!result.success || !result.order) {
+        throw new ApiError(400, result.message || 'Не удалось создать заказ.', result.errorCode);
+      }
+      return result.order;
+    }, (err) => err instanceof ApiError && isRetryableHttpStatus(err.status));
+
+    if (!outcome.ok) {
+      buyBtn.disabled = false;
+      buyBtn.textContent = defaultLabel;
+      worldStore.emit('notice', {
+        message: describeError(outcome.error, 'Оплата через ЮKassa недоступна.'),
+        tone: 'error',
+      });
+      return;
+    }
+
+    const order = outcome.value;
+    this.currentOrder = order;
+
+    if (order.confirmationUrl) {
+      savePendingOrderId(order.orderId);
+      window.location.assign(order.confirmationUrl);
+      return;
+    }
+
+    buyBtn.disabled = false;
+    buyBtn.textContent = defaultLabel;
+    worldStore.emit('notice', {
+      message: 'Сервер не вернул ссылку на оплату ЮKassa. Проверьте статус заказа.',
+      tone: 'error',
+    });
+    await this.render();
+  }
+
+  private async refreshOrder(orderId: string): Promise<void> {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    try {
+      await this.syncOrderFromServer(orderId);
+    } finally {
+      this.refreshing = false;
+    }
+    await this.render();
+  }
+
+  private async syncOrderFromServer(orderId: string): Promise<void> {
+    try {
+      const order = await api.getPaymentOrder(orderId);
+      const previous = this.currentOrder?.orderId === order.orderId ? this.currentOrder : null;
+      this.currentOrder = order;
+
+      if (order.status === 'completed') {
+        clearPendingOrderId();
+        if (previous?.status !== 'completed') {
+          this.audio.play('purchase');
+          try {
+            const wallet = await api.getWallet();
+            worldStore.updateWallet({
+              galleons: BigInt(wallet.galleons),
+              tickets: BigInt(wallet.tickets),
+              version: BigInt(wallet.version),
+              updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+            });
+          } catch {
+            // Wallet will sync over WebSocket WalletBalance.
+          }
+          worldStore.emit('notice', {
+            message: `Платёж подтверждён сервером! Начислено ${order.galleonsAmount} галлеонов.`,
+            tone: 'success',
+          });
+        }
+        return;
+      }
+
+      if (order.status === 'refunded' || order.status === 'cancelled' || order.status === 'failed') {
+        clearPendingOrderId();
+        if (previous?.status !== order.status) {
+          worldStore.emit('notice', { message: `Заказ ${statusLabel(order.status).toLowerCase()}.`, tone: 'info' });
+        }
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        clearPendingOrderId();
+        if (this.currentOrder?.orderId === orderId) {
+          this.currentOrder = null;
+        }
+        return;
+      }
+      worldStore.emit('notice', { message: describeError(error), tone: 'error' });
+    }
+  }
+
+  destroy(): void {
+    this.close();
+    clear(this.root);
+  }
+}
+
+function readPendingOrderId(): string | null {
+  try {
+    const value = localStorage.getItem(PENDING_ORDER_KEY);
+    return value && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingOrderId(orderId: string): void {
+  try {
+    localStorage.setItem(PENDING_ORDER_KEY, orderId);
+  } catch {
+    // Storage may be unavailable (private mode); redirect still works.
+  }
+}
+
+function clearPendingOrderId(): void {
+  try {
+    localStorage.removeItem(PENDING_ORDER_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'pending': return 'Ожидает оплаты';
+    case 'completed': return 'Оплачен';
+    case 'failed': return 'Ошибка';
+    case 'cancelled': return 'Отменён';
+    case 'refunded': return 'Возвращён';
+    default: return status;
+  }
+}
+
+function describeError(error: unknown, fallback?: string): string {
+  if (error instanceof ApiError) {
+    if ((error.status === 403 || error.status === 400)) {
+      return 'Оплата через ЮKassa доступна только при прямом открытии игры, не внутри VK Mini App.';
+    }
+    if (error.status === 503) {
+      return 'Оплата через ЮKassa отключена или не настроена на сервере.';
+    }
+    if (error.status === 401) {
+      return 'Сессия истекла. Войдите заново.';
+    }
+    if (error.status === 404 && fallback) return fallback;
+    return `${error.message}${error.status ? ` (HTTP ${error.status})` : ''}`;
+  }
+  return error instanceof Error ? error.message : 'Неизвестная ошибка.';
+}
