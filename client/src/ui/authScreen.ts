@@ -184,7 +184,7 @@ export class AuthScreen {
     }
 
     statusDot.className = 'status-dot status-dot--warn';
-    statusText.textContent = config.yandexIdEnabled || config.vkIdEnabled || config.devAuthEnabled
+    statusText.textContent = config.yandexIdEnabled || config.vkIdEnabled || config.passwordAuthEnabled || config.devAuthEnabled
       ? 'Сервер доступен. Требуется вход.'
       : 'Сервер доступен, но способы входа не настроены.';
     this.renderLoginMethods(card, disclaimer, config, errorBox);
@@ -196,24 +196,59 @@ export class AuthScreen {
     config: AuthConfigDto,
     errorBox: HTMLElement,
   ): void {
-    if (config.yandexIdEnabled) {
-      const yandexBtn = button('Войти через Яндекс ID', 'btn btn--primary btn--yandex', () => {
-        this.audio.unlock();
-        window.location.assign(`/api/auth/yandex/login?returnTo=${encodeURIComponent('/')}`);
-      });
-      yandexBtn.dataset.testid = 'auth-yandex-login';
-      yandexBtn.style.width = '100%';
-      yandexBtn.style.marginTop = '8px';
-      card.insertBefore(yandexBtn, disclaimer);
-    } else if (config.vkIdEnabled) {
-      const vkBtn = button('Войти через VK ID', 'btn btn--primary btn--vk', () => {
-        this.audio.unlock();
-        window.location.assign(`/api/auth/vk/login?returnTo=${encodeURIComponent('/')}`);
-      });
-      vkBtn.dataset.testid = 'auth-vk-login';
-      vkBtn.style.width = '100%';
-      vkBtn.style.marginTop = '8px';
-      card.insertBefore(vkBtn, disclaimer);
+    const primaryEnabled = config.yandexIdEnabled || config.vkIdEnabled;
+    const useTabs = primaryEnabled && config.passwordAuthEnabled;
+
+    if (useTabs) {
+      const tabs = el('div', 'auth-tabs');
+      tabs.setAttribute('role', 'tablist');
+      tabs.dataset.testid = 'auth-tabs';
+
+      const primaryTab = button(config.yandexIdEnabled ? 'Яндекс ID' : 'VK ID', 'auth-tab');
+      primaryTab.setAttribute('role', 'tab');
+      primaryTab.dataset.testid = 'auth-tab-yandex';
+
+      const passwordTab = button('По логину и паролю', 'auth-tab');
+      passwordTab.setAttribute('role', 'tab');
+      passwordTab.dataset.testid = 'auth-tab-password';
+
+      tabs.append(primaryTab, passwordTab);
+
+      const primaryPanel = el('div', 'auth-tab-panel');
+      primaryPanel.setAttribute('role', 'tabpanel');
+      primaryPanel.dataset.testid = 'auth-panel-yandex';
+
+      const passwordPanel = el('div', 'auth-tab-panel');
+      passwordPanel.setAttribute('role', 'tabpanel');
+      passwordPanel.dataset.testid = 'auth-panel-password';
+      passwordPanel.hidden = true;
+
+      const activateTab = (passwordActive: boolean): void => {
+        primaryTab.classList.toggle('auth-tab--active', !passwordActive);
+        passwordTab.classList.toggle('auth-tab--active', passwordActive);
+        primaryTab.setAttribute('aria-selected', String(!passwordActive));
+        passwordTab.setAttribute('aria-selected', String(passwordActive));
+        primaryPanel.hidden = passwordActive;
+        passwordPanel.hidden = !passwordActive;
+        errorBox.hidden = true;
+      };
+      primaryTab.addEventListener('click', () => activateTab(false));
+      passwordTab.addEventListener('click', () => activateTab(true));
+      activateTab(false);
+
+      card.insertBefore(tabs, disclaimer);
+      card.insertBefore(primaryPanel, disclaimer);
+      card.insertBefore(passwordPanel, disclaimer);
+
+      const primaryBtn = this.createPrimaryButton(config);
+      if (primaryBtn) primaryPanel.append(primaryBtn);
+      passwordPanel.append(this.createPasswordAuth(errorBox));
+    } else {
+      const primaryBtn = this.createPrimaryButton(config);
+      if (primaryBtn) card.insertBefore(primaryBtn, disclaimer);
+      if (config.passwordAuthEnabled) {
+        card.insertBefore(this.createPasswordAuth(errorBox), disclaimer);
+      }
     }
 
     if (config.devAuthEnabled) {
@@ -240,9 +275,118 @@ export class AuthScreen {
       card.insertBefore(loginBtn, disclaimer);
     }
 
-    if (!config.yandexIdEnabled && !config.vkIdEnabled && !config.devAuthEnabled && !config.vkMiniAppEnabled) {
-      const hint = el('div', 'hint', 'Вход через Яндекс ID не настроен на сервере. Откройте приложение внутри VK Mini App или включите Dev Auth в режиме разработки.');
+    if (
+      !config.yandexIdEnabled &&
+      !config.vkIdEnabled &&
+      !config.passwordAuthEnabled &&
+      !config.devAuthEnabled &&
+      !config.vkMiniAppEnabled
+    ) {
+      const hint = el(
+        'div',
+        'hint',
+        'Способы входа не настроены на сервере. Откройте приложение внутри VK Mini App или включите Dev Auth в режиме разработки.',
+      );
       card.insertBefore(hint, disclaimer);
+    }
+  }
+
+  private createPrimaryButton(config: AuthConfigDto): HTMLButtonElement | null {
+    if (config.yandexIdEnabled) {
+      const yandexBtn = button('Войти через Яндекс ID', 'btn btn--primary btn--yandex', () => {
+        this.audio.unlock();
+        window.location.assign(`/api/auth/yandex/login?returnTo=${encodeURIComponent('/')}`);
+      });
+      yandexBtn.dataset.testid = 'auth-yandex-login';
+      yandexBtn.style.width = '100%';
+      yandexBtn.style.marginTop = '8px';
+      return yandexBtn;
+    }
+    if (config.vkIdEnabled) {
+      const vkBtn = button('Войти через VK ID', 'btn btn--primary btn--vk', () => {
+        this.audio.unlock();
+        window.location.assign(`/api/auth/vk/login?returnTo=${encodeURIComponent('/')}`);
+      });
+      vkBtn.dataset.testid = 'auth-vk-login';
+      vkBtn.style.width = '100%';
+      vkBtn.style.marginTop = '8px';
+      return vkBtn;
+    }
+    return null;
+  }
+
+  private createPasswordAuth(errorBox: HTMLElement): HTMLElement {
+    const container = el('div', 'password-auth');
+
+    const loginField = el('div', 'field');
+    const loginLabel = el('label', 'field__label', 'Логин');
+    const loginInput = el('input', 'input') as HTMLInputElement;
+    loginInput.type = 'text';
+    loginInput.maxLength = 128;
+    loginInput.autocomplete = 'username';
+    loginInput.dataset.testid = 'auth-password-login';
+    loginField.append(loginLabel, loginInput);
+
+    const passwordField = el('div', 'field');
+    const passwordLabel = el('label', 'field__label', 'Пароль');
+    const passwordInput = el('input', 'input') as HTMLInputElement;
+    passwordInput.type = 'password';
+    passwordInput.maxLength = 256;
+    passwordInput.autocomplete = 'current-password';
+    passwordInput.dataset.testid = 'auth-password-password';
+    passwordField.append(passwordLabel, passwordInput);
+
+    const submitBtn = button('Войти по логину', 'btn btn--primary', () => {
+      void this.submitPassword(loginInput, passwordInput, errorBox, submitBtn);
+    });
+    submitBtn.dataset.testid = 'auth-password-submit';
+    submitBtn.style.width = '100%';
+    submitBtn.style.marginTop = '8px';
+
+    passwordInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        void this.submitPassword(loginInput, passwordInput, errorBox, submitBtn);
+      }
+    });
+
+    container.append(loginField, passwordField, submitBtn);
+    return container;
+  }
+
+  private async submitPassword(
+    loginInput: HTMLInputElement,
+    passwordInput: HTMLInputElement,
+    errorBox: HTMLElement,
+    submitBtn: HTMLButtonElement,
+  ): Promise<void> {
+    if (this.busy) return;
+    this.audio.unlock();
+    this.audio.play('ui');
+    errorBox.hidden = true;
+    this.busy = true;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Вход…';
+
+    try {
+      const result = await api.loginWithPassword(loginInput.value, passwordInput.value);
+      const preferredInstanceId = storedPreferredInstanceId();
+      localStorage.setItem(NAME_KEY, result.displayName);
+      this.onLogin({ displayName: result.displayName, preferredInstanceId });
+    } catch (error) {
+      errorBox.hidden = false;
+      if (error instanceof ApiError && error.status === 404) {
+        errorBox.textContent = 'Вход по логину и паролю отключён на сервере.';
+      } else if (error instanceof ApiError) {
+        errorBox.textContent = error.message || 'Неверный логин или пароль.';
+      } else if (error instanceof Error) {
+        errorBox.textContent = error.message || 'Неверный логин или пароль.';
+      } else {
+        errorBox.textContent = 'Неверный логин или пароль.';
+      }
+      submitBtn.textContent = 'Войти по логину';
+    } finally {
+      submitBtn.disabled = false;
+      this.busy = false;
     }
   }
 
