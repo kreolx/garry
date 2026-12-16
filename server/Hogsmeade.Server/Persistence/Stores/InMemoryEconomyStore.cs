@@ -137,7 +137,8 @@ public sealed class InMemoryEconomyStore(
         return new ManaStoreState(
             wallet.CurrentMana,
             wallet.ManaUpdatedAtUtc,
-            GetOwnedItemIds(playerId));
+            GetOwnedItemIds(playerId),
+            GetEquippedItemIds(playerId));
     }
 
     public async Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default)
@@ -145,7 +146,7 @@ public sealed class InMemoryEconomyStore(
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
         var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
-        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), _catalog);
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog);
         var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
         var current = ManaDomain.ApplyRegeneration(
             wallet.CurrentMana,
@@ -179,7 +180,7 @@ public sealed class InMemoryEconomyStore(
         return new ManaEconomySnapshot(
             wallet.CurrentMana,
             wallet.ManaUpdatedAtUtc,
-            ManaDomain.ComputeMaxMana(GetOwnedItemIds(wallet.PlayerId), _catalog),
+            ManaDomain.ComputeMaxMana(GetOwnedItemIds(wallet.PlayerId), GetEquippedItemIds(wallet.PlayerId), _catalog),
             percent);
     }
 
@@ -188,6 +189,11 @@ public sealed class InMemoryEconomyStore(
             .Where(x => x.PlayerId == playerId && x.Quantity > 0)
             .Select(x => x.ItemId)
             .ToArray();
+
+    private IReadOnlyList<string> GetEquippedItemIds(Guid playerId) =>
+        database.Accounts.TryGetValue(playerId, out var account)
+            ? EquippedCosmeticsParser.ParseEquippedItemIds(account.EquippedCosmeticsJson)
+            : [];
 
     public async Task<SpendResultDto> SpendAsync(
         Guid playerId,
@@ -253,7 +259,7 @@ public sealed class InMemoryEconomyStore(
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
         return database.Inventory.Values
-            .Where(x => x.PlayerId == playerId)
+            .Where(x => x.PlayerId == playerId && x.Quantity > 0)
             .OrderBy(x => x.AcquiredAtUtc)
             .Select(x => new InventoryItemDto(x.Id, x.ItemId, x.Quantity, x.AcquiredAtUtc, x.UpdatedAtUtc))
             .ToArray();

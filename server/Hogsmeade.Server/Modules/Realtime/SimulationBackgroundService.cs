@@ -166,10 +166,42 @@ public sealed class SimulationBackgroundService(
             return;
         }
 
+        RealtimeSession? capturedSession;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             player.Appearance = resolved;
+            capturedSession = player.ActiveSession;
         }
+
+        if (capturedSession is null)
+        {
+            return;
+        }
+
+        EnqueueIo(async ct =>
+        {
+            try
+            {
+                var mana = await economy.GetManaAsync(player.AccountId, ct).ConfigureAwait(false);
+                RealtimeSession? activeSession;
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    activeSession = player.ActiveSession;
+                }
+
+                if (ReferenceEquals(activeSession, capturedSession))
+                {
+                    activeSession.Enqueue(MessageType.ManaState, mana.ToProto());
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to push mana state after cosmetics update for account {AccountId}.", accountId);
+            }
+        });
     }
 
     public void MarkPlayerSpaceChanged(PlayerRuntimeState player)

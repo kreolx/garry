@@ -224,7 +224,11 @@ public sealed class EconomyServiceTests
         Assert.True(valid.Success);
         Assert.False(conflict.Success);
         Assert.Equal(ErrorCode.IdempotencyConflict, conflict.ErrorCode);
-        Assert.Equal(0, Assert.Single(await service.GetInventoryAsync(playerId), x => x.ItemId == "butterbeer").Quantity);
+        var inventory = await service.GetInventoryAsync(playerId);
+        var robe = Assert.Single(inventory);
+        Assert.Equal("festive_robe", robe.ItemId);
+        Assert.Equal(1, robe.Quantity);
+        Assert.DoesNotContain(inventory, x => x.ItemId == "butterbeer");
     }
 
     [Fact]

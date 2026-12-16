@@ -290,6 +290,11 @@ export class WardrobeModal {
         : `${item.priceGalleons} гал.`;
     const price = el('div', 'wardrobe-option__price', priceLabel);
 
+    const maxManaBonus = item.maxManaBonus;
+    const bonus = maxManaBonus !== null && maxManaBonus !== undefined && maxManaBonus > 0
+      ? el('div', 'hint', `+${maxManaBonus} к макс. мане`)
+      : null;
+
     const actions = el('div', 'wardrobe-option__actions');
     if (owned) {
       if (isEquipped) {
@@ -312,7 +317,11 @@ export class WardrobeModal {
       actions.append(buyBtn);
     }
 
-    card.append(head, price, actions);
+    if (bonus) {
+      card.append(head, price, bonus, actions);
+    } else {
+      card.append(head, price, actions);
+    }
     return card;
   }
 
@@ -405,7 +414,7 @@ export class WardrobeModal {
       const err = outcome.error;
       this.toast(err instanceof Error ? err.message : 'Ошибка покупки.', 'warning');
       if (err instanceof ApiError && err.status === 402 && !isTicketReward) {
-        this.toast('Пополнить галлеоны можно во вкладке DEV MOCK.', 'info');
+        this.toast('Пополнить галлеоны можно в окне DEV MOCK.', 'info');
       }
       trigger.disabled = false;
       trigger.textContent = isTicketReward ? 'Обменять' : 'Купить';

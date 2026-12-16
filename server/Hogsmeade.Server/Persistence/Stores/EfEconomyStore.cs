@@ -153,7 +153,13 @@ public sealed class EfEconomyStore(
                 .Where(x => x.PlayerId == playerId && x.Quantity > 0)
                 .Select(x => x.ItemId)
                 .ToArrayAsync(ct);
-            return new ManaStoreState(wallet.CurrentMana, wallet.ManaUpdatedAtUtc, ownedItemIds);
+            var equippedCosmeticsJson = await db.Accounts
+                .AsNoTracking()
+                .Where(x => x.Id == playerId)
+                .Select(x => x.EquippedCosmeticsJson)
+                .SingleOrDefaultAsync(ct);
+            var equippedItemIds = EquippedCosmeticsParser.ParseEquippedItemIds(equippedCosmeticsJson);
+            return new ManaStoreState(wallet.CurrentMana, wallet.ManaUpdatedAtUtc, ownedItemIds, equippedItemIds);
         }, logger, cancellationToken);
     }
 
@@ -207,7 +213,13 @@ public sealed class EfEconomyStore(
             .Where(x => x.PlayerId == playerId && x.Quantity > 0)
             .Select(x => x.ItemId)
             .ToArrayAsync(cancellationToken);
-        return ManaDomain.ComputeMaxMana(ownedItemIds, _catalog);
+        var equippedCosmeticsJson = await db.Accounts
+            .AsNoTracking()
+            .Where(x => x.Id == playerId)
+            .Select(x => x.EquippedCosmeticsJson)
+            .SingleOrDefaultAsync(cancellationToken);
+        var equippedItemIds = EquippedCosmeticsParser.ParseEquippedItemIds(equippedCosmeticsJson);
+        return ManaDomain.ComputeMaxMana(ownedItemIds, equippedItemIds, _catalog);
     }
 
     public Task<SpendResultDto> SpendAsync(
@@ -266,7 +278,7 @@ public sealed class EfEconomyStore(
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
         return await db.InventoryItems
             .AsNoTracking()
-            .Where(x => x.PlayerId == playerId)
+            .Where(x => x.PlayerId == playerId && x.Quantity > 0)
             .OrderBy(x => x.AcquiredAtUtc)
             .Select(x => new InventoryItemDto(x.Id, x.ItemId, x.Quantity, x.AcquiredAtUtc, x.UpdatedAtUtc))
             .ToArrayAsync(cancellationToken);

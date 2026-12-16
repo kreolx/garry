@@ -102,7 +102,7 @@ test.describe('Экономика, идемпотентность и мини-и
       expect(grantResults[0].ledgerEntryId).toBe(grantResults[1].ledgerEntryId);
 
       await a.page.getByTestId('hud-inventory').click();
-      await expect(a.page.getByRole('tab', { name: '🎒 Инвентарь' })).toBeVisible();
+      await expect(a.page.getByTestId('economy-modal-title')).toHaveText('Инвентарь');
       await waitForWallet(a.page, '150', '0');
       await a.page.keyboard.press('Escape');
 
