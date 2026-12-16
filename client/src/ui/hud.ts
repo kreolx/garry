@@ -29,6 +29,8 @@ export class Hud {
   private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
+  private manaText!: HTMLElement;
+  private manaBarFill!: HTMLElement;
   private spellButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
   private promptKey!: HTMLElement;
@@ -47,6 +49,8 @@ export class Hud {
   private lastInstanceNoticeHidden: boolean | null = null;
   private lastGalleonsText = '';
   private lastTicketsText = '';
+  private lastManaText = '';
+  private lastManaWidth = '';
 
   constructor(root: HTMLElement, audio: AudioManager, actions: HudActions) {
     this.root = root;
@@ -81,6 +85,16 @@ export class Hud {
     topLeft.append(chipRow, this.instanceNotice);
 
     const topRight = el('div', 'hud-top-right');
+    const manaPill = el('div', 'mana-pill');
+    manaPill.dataset.testid = 'hud-mana';
+    manaPill.title = 'Мана: расходуется на заклинания и восстанавливается со временем';
+    this.manaText = el('span', 'mana-pill__value', '⚡ —');
+    const manaBar = el('div', 'mana-bar');
+    manaBar.dataset.testid = 'hud-mana-bar';
+    this.manaBarFill = el('div', 'mana-bar__fill');
+    manaBar.append(this.manaBarFill);
+    manaPill.append(this.manaText, manaBar);
+
     const wallet = el('div', 'wallet-pill');
     const galleons = el('span', 'wallet-pill__item');
     galleons.textContent = '🪙 ';
@@ -123,7 +137,7 @@ export class Hud {
       if (testId === 'hud-spells') this.spellButton = btn;
       nav.append(btn);
     }
-    topRight.append(wallet, nav);
+    topRight.append(manaPill, wallet, nav);
 
     this.effectsBox = el('div', 'hud-effects');
     this.promptBox = el('div', 'hud-prompt');
@@ -146,11 +160,14 @@ export class Hud {
       worldStore.on('instance', () => this.refreshInstance()),
       worldStore.on('wallet', () => this.refreshWallet()),
       worldStore.on('magic', () => this.refreshMagic()),
+      worldStore.on('mana', () => this.refreshMana()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
         if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
           this.toast('Недостаточно галлеонов для этой операции.', 'warning');
+        } else if (err.code === ErrorCode.INSUFFICIENT_MANA) {
+          this.toast('Недостаточно маны для заклинания. Подождите восстановления или используйте еду и зелья.', 'warning');
         } else if (err.code === ErrorCode.INSTANCE_FULL || err.code === ErrorCode.INSTANCE_NOT_FOUND) {
           this.refreshInstance();
           this.toast(worldStore.instanceNotice, 'warning');
@@ -181,6 +198,7 @@ export class Hud {
     this.refreshStatus();
     this.refreshInstance();
     this.refreshWallet();
+    this.refreshMana();
     this.refreshMagic();
   }
 
@@ -233,6 +251,7 @@ export class Hud {
   update(): void {
     const now = performance.now();
     worldStore.pruneEffects(now);
+    this.refreshMana();
     const signature = worldStore.activeEffects.map((e) => `${e.key}:${Math.ceil((e.expiresAt - now) / 1000)}`).join('|');
     if (signature !== this.lastEffectSignature) {
       this.lastEffectSignature = signature;
@@ -292,6 +311,24 @@ export class Hud {
     if (!noticeHidden && noticeText !== this.lastInstanceNoticeText) {
       this.lastInstanceNoticeText = noticeText;
       this.instanceNotice.textContent = noticeText;
+    }
+  }
+
+  private refreshMana(): void {
+    const view = worldStore.getManaView();
+    const text = view ? `⚡ ${formatNumber(Math.floor(view.currentMana))}/${formatNumber(Math.round(view.maxMana))}` : '⚡ —';
+    if (text !== this.lastManaText) {
+      this.lastManaText = text;
+      this.manaText.textContent = text;
+    }
+    const percent = view && view.maxMana > 0
+      ? Math.min(100, Math.max(0, (view.currentMana / view.maxMana) * 100))
+      : 0;
+    const width = `${percent.toFixed(1)}%`;
+    if (width !== this.lastManaWidth) {
+      this.lastManaWidth = width;
+      this.manaBarFill.style.width = width;
+      this.manaBarFill.classList.toggle('mana-bar__fill--low', percent > 0 && percent < 25);
     }
   }
 

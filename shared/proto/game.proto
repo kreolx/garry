@@ -43,6 +43,7 @@ enum MessageType {
   MESSAGE_TYPE_MAGIC_STATE = 30;
   MESSAGE_TYPE_CAST_SPELL = 31;
   MESSAGE_TYPE_SPELL_EFFECT = 32;
+  MESSAGE_TYPE_MANA_STATE = 33;
 }
 
 enum ErrorCode {
@@ -63,6 +64,7 @@ enum ErrorCode {
   ERROR_CODE_IDEMPOTENCY_CONFLICT = 14;
   ERROR_CODE_RESYNC_REQUIRED = 15;
   ERROR_CODE_INTERNAL = 16;
+  ERROR_CODE_INSUFFICIENT_MANA = 17;
 }
 
 // Binary WebSocket frame envelope. Payload is a serialized message matching `type`.
@@ -382,6 +384,8 @@ message WandDescriptor {
   float duration = 7;
   int64 price_galleons = 8;
   bool owned = 9;
+  float mana_cost_multiplier = 10;
+  uint32 max_mana_bonus = 11;
 }
 
 message SpellDescriptor {
@@ -397,12 +401,21 @@ message SpellDescriptor {
   uint32 cooldown_ms = 10;
   float duration_seconds = 11;
   float power = 12;
+  uint32 mana_cost = 13;
+  uint32 max_mana_bonus = 14;
+}
+
+message ManaState {
+  double current_mana = 1;
+  double max_mana = 2;
+  double regeneration_percent_per_minute = 3;
 }
 
 message MagicState {
   string active_wand_id = 1;
   repeated WandDescriptor wands = 2;
   repeated SpellDescriptor spells = 3;
+  ManaState mana = 4;
 }
 
 message SpellEffect {

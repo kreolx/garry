@@ -2,6 +2,7 @@ import {
   ErrorCode,
   InteriorDescriptor,
   MagicState,
+  ManaState,
   SpellDescriptor,
   SpellEffect,
   WandDescriptor,
@@ -16,6 +17,7 @@ import {
 } from '../generated/game';
 import { InterpolatedPlayer, InterpolatedSnowball } from './interpolation';
 import { CachedChunk, type SnowChunkChange } from './chunkCache';
+import { estimateMana, type ManaView } from './mana';
 
 export type ConnectionStatus =
   | 'idle'
@@ -73,6 +75,7 @@ export interface WorldEvents {
   wallet: WalletState;
   catalog: ShopItem[];
   magic: MagicState;
+  mana: ManaState;
   'magic-selection': { spellId: string };
   'spell-effect': SpellEffect;
   purchase: PurchaseResult;
@@ -107,6 +110,8 @@ export class WorldStore {
   catalog: ShopItem[] = [];
   catalogVersion = 0n;
   magic: MagicState | null = null;
+  mana: ManaState | null = null;
+  manaUpdatedAtMs = 0;
   selectedSpellId = '';
   readonly spellEffects = new Map<string, SpellEffect>();
   equippedCosmetics: Record<string, string> = {};
@@ -135,6 +140,7 @@ export class WorldStore {
     wallet: new Set(),
     catalog: new Set(),
     magic: new Set(),
+    mana: new Set(),
     'magic-selection': new Set(),
     'spell-effect': new Set(),
     purchase: new Set(),
@@ -189,12 +195,35 @@ export class WorldStore {
 
   setMagic(state: MagicState): void {
     this.magic = state;
+    if (state.mana) {
+      this.setMana(state.mana);
+    }
     const selected = state.spells.find((spell) => spell.spellId === this.selectedSpellId);
     if (this.selectedSpellId && !selected?.learned) {
       this.selectedSpellId = '';
       this.emit('magic-selection', { spellId: '' });
     }
     this.emit('magic', state);
+  }
+
+  setMana(state: ManaState, atMs: number = performance.now()): void {
+    this.mana = state;
+    this.manaUpdatedAtMs = atMs;
+    this.emit('mana', state);
+  }
+
+  /**
+   * Отображаемое состояние манны: авторитетный current плюс локальная оценка
+   * регенерации с момента последнего серверного состояния. Оценка не меняет
+   * хранимое значение и сбрасывается каждым новым setMana.
+   */
+  getManaView(nowMs: number = performance.now()): ManaView | null {
+    if (!this.mana) return null;
+    const { currentMana, maxMana, regenerationPercentPerMinute } = this.mana;
+    return {
+      currentMana: estimateMana(currentMana, maxMana, regenerationPercentPerMinute, nowMs - this.manaUpdatedAtMs),
+      maxMana,
+    };
   }
 
   selectSpell(spellId: string): boolean {

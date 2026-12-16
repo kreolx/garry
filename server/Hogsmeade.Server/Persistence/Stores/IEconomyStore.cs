@@ -45,7 +45,16 @@ public interface IEconomyStore
 
     Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default);
 
+    Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default);
+
+    Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit, CancellationToken cancellationToken = default);
 
     Task<LedgerOperationDto?> GetLedgerEntryByKeyAsync(Guid playerId, string idempotencyKey, CancellationToken cancellationToken = default);
 }
+
+public sealed record ManaStoreState(
+    double CurrentMana,
+    DateTimeOffset ManaUpdatedAtUtc,
+    IReadOnlyList<string> OwnedItemIds);

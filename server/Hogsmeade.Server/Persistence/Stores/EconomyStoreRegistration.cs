@@ -1,5 +1,7 @@
+using Hogsmeade.Server.Modules.Economy;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Hogsmeade.Server.Persistence.Stores;
 
@@ -33,7 +35,10 @@ public static class EconomyStoreRegistration
 
     internal static IEconomyStore CreateDefault(IServiceProvider serviceProvider) =>
         IsInMemory(serviceProvider.GetService<IConfiguration>())
-            ? new InMemoryEconomyStore(serviceProvider.GetRequiredService<InMemoryEconomyDatabase>())
+            ? new InMemoryEconomyStore(
+                serviceProvider.GetRequiredService<InMemoryEconomyDatabase>(),
+                serviceProvider.GetService<IShopCatalog>(),
+                serviceProvider.GetService<IOptionsMonitor<ManaOptions>>())
             : ActivatorUtilities.CreateInstance<EfEconomyStore>(serviceProvider);
 
     internal static IPaymentStore CreateDefaultPaymentStore(IServiceProvider serviceProvider) =>

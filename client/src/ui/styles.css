@@ -542,6 +542,47 @@ body {
   gap: 6px;
 }
 
+.mana-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 132px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.mana-pill__value {
+  font-weight: 700;
+  font-size: 13px;
+  color: #bfdbfe;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mana-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  overflow: hidden;
+}
+
+.mana-bar__fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #93c5fd);
+  transition: width 0.25s ease;
+}
+
+.mana-bar__fill--low {
+  background: linear-gradient(90deg, #b45309, #fbbf24);
+}
+
 .hud-nav {
   display: flex;
   gap: 6px;
@@ -881,6 +922,13 @@ body {
   line-height: 1.4;
   color: var(--text-muted);
   flex: 1;
+}
+
+.shop-card__stats {
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .shop-card__actions {
@@ -1341,6 +1389,13 @@ body {
     padding: 6px 10px;
     font-size: 13px;
   }
+  .mana-pill {
+    min-width: 118px;
+    padding: 6px 10px;
+  }
+  .mana-pill__value {
+    font-size: 12px;
+  }
   .chess-layout {
     grid-template-columns: 1fr;
   }
@@ -1397,6 +1452,18 @@ body {
     padding: 5px 10px;
     font-size: 12px;
     gap: 10px;
+  }
+  .mana-pill {
+    align-self: flex-start;
+    min-width: 104px;
+    padding: 5px 10px;
+    gap: 4px;
+  }
+  .mana-pill__value {
+    font-size: 11.5px;
+  }
+  .mana-bar {
+    height: 7px;
   }
   .hud-effects {
     top: calc(150px + var(--safe-top));
@@ -1492,6 +1559,21 @@ body {
     border-radius: 10px;
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .mana-pill {
+    min-width: 0;
+    padding: 4px 9px;
+    gap: 4px;
+    border-radius: 10px;
+  }
+
+  .mana-pill__value {
+    font-size: 11.5px;
+  }
+
+  .mana-bar {
+    height: 6px;
   }
 
   .wallet-pill__item {
@@ -2379,6 +2461,34 @@ body {
   color: #bfdbfe;
   font-size: 11px;
   line-height: 1.35;
+}
+
+.spell-card__mana {
+  color: #93c5fd;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.spell-card.is-unaffordable {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.spell-card.is-unaffordable .spell-card__mana {
+  color: #fca5a5;
+}
+
+.magic-mana-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.magic-mana-line__value {
+  color: #bfdbfe;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .magic-section-title {

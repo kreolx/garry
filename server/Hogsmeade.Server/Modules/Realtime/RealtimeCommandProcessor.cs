@@ -253,7 +253,7 @@ public sealed class RealtimeCommandProcessor(
             case MessageType.CastSpell:
                 if (TryParse(session, envelope, CastSpell.Parser, out var castSpell))
                 {
-                    HandleCastSpell(session, player, castSpell, envelope.RequestId);
+                    await HandleCastSpellAsync(session, player, castSpell, envelope.RequestId, ct).ConfigureAwait(false);
                 }
 
                 break;
@@ -651,7 +651,7 @@ public sealed class RealtimeCommandProcessor(
         await economy.EnsureMagicItemsAsync(session.AccountId, MagicCatalog.StarterItemIds, ct).ConfigureAwait(false);
         await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
-        session.Enqueue(MessageType.ShopCatalog, catalog.ToProto());
+        session.Enqueue(MessageType.ShopCatalog, catalog.ToProto(), maxBytes: _options.ChunkMaxEnvelopeBytes);
 
         var miniState = miniGameManager.Reconnect(session.PlayerId);
         if (miniState is not null)
@@ -1068,6 +1068,10 @@ public sealed class RealtimeCommandProcessor(
             result.ErrorCode,
             result.Success ? "Сливочное пиво куплено!" : result.Message ?? "Не удалось купить напиток.",
             result.Wallet.ToProto(clock.CurrentTick));
+        if (result.Success)
+        {
+            await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task HandleLearnSpellAsync(
@@ -1306,7 +1310,7 @@ public sealed class RealtimeCommandProcessor(
         return added;
     }
 
-    private void HandleCastSpell(RealtimeSession session, PlayerRuntimeState player, CastSpell request, string requestId)
+    private async Task HandleCastSpellAsync(RealtimeSession session, PlayerRuntimeState player, CastSpell request, string requestId, CancellationToken ct)
     {
         if (!MagicCatalog.TryGetSpell(request.SpellId, out var spell)
             || request.TargetPosition is null
@@ -1321,6 +1325,8 @@ public sealed class RealtimeCommandProcessor(
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         string instanceId;
         string interiorId;
+        DistrictKey district;
+        float cooldownMs;
         Vector2 casterPosition;
         Vector2 target = new(request.TargetPosition.X, request.TargetPosition.Y);
         Vector2 direction;
@@ -1339,7 +1345,7 @@ public sealed class RealtimeCommandProcessor(
                 return;
             }
 
-            var cooldownMs = Math.Max(250f, spell.CooldownMs / wand.Speed);
+            cooldownMs = Math.Max(250f, spell.CooldownMs / wand.Speed);
             if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
@@ -1366,6 +1372,7 @@ public sealed class RealtimeCommandProcessor(
 
             instanceId = player.InstanceId;
             interiorId = player.InteriorId;
+            district = player.District;
         }
 
         if (!simulation.TryGetInstance(instanceId, out var instance))
@@ -1385,7 +1392,7 @@ public sealed class RealtimeCommandProcessor(
             target = new Vector2(
                 MathF.Floor(target.X / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
                 MathF.Floor(target.Y / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f);
-            if (WorldMath.DistrictFromWorld(target.X, target.Y) != player.District || !chunkCache.IsCircleFreeOutdoor(target, 12f))
+            if (WorldMath.DistrictFromWorld(target.X, target.Y) != district || !chunkCache.IsCircleFreeOutdoor(target, 12f))
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "На этой клетке нельзя построить снеговика.");
                 return;
@@ -1395,6 +1402,62 @@ public sealed class RealtimeCommandProcessor(
         {
             target = casterPosition;
         }
+
+        // Резервируем cooldown до await, чтобы параллельные касты не обходили перезарядку,
+        // и откатываем резерв при отказе списания маны или исключении.
+        long previousLastSpellCastAtMs;
+        long reservationSeq;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
+                return;
+            }
+
+            previousLastSpellCastAtMs = player.LastSpellCastAtMs;
+            player.LastSpellCastAtMs = nowMs;
+            reservationSeq = ++player.LastSpellCastReservationSeq;
+        }
+
+        void RollbackCooldownReservation()
+        {
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                if (player.LastSpellCastReservationSeq == reservationSeq)
+                {
+                    player.LastSpellCastAtMs = previousLastSpellCastAtMs;
+                }
+            }
+        }
+
+        ManaSpendResultDto spend;
+        try
+        {
+            spend = await economy.SpendManaAsync(player.AccountId, spell.SpellId, wand.ItemId, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            RollbackCooldownReservation();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            RollbackCooldownReservation();
+            logger.LogWarning(ex, "Mana spend failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось потратить магическую силу. Попробуйте ещё раз.");
+            return;
+        }
+
+        if (!spend.Success)
+        {
+            RollbackCooldownReservation();
+            SendActionResult(session, player, requestId, request.InputSeq, false, spend.ErrorCode, spend.Message ?? "Не хватает магической силы.");
+            session.Enqueue(MessageType.ManaState, spend.Mana.ToProto());
+            return;
+        }
+
+        session.Enqueue(MessageType.ManaState, spend.Mana.ToProto());
 
         var power = spell.Power * wand.Power;
         var effect = new SpellEffect
@@ -1465,11 +1528,6 @@ public sealed class RealtimeCommandProcessor(
                     }
                 }
             }
-
-            using (LockOrderGuard.EnterPlayer(player.Gate))
-            {
-                player.LastSpellCastAtMs = nowMs;
-            }
         }
 
         foreach (var recipient in recipients)
@@ -1483,7 +1541,8 @@ public sealed class RealtimeCommandProcessor(
     private async Task SendMagicStateAsync(RealtimeSession session, PlayerRuntimeState player, CancellationToken ct)
     {
         var inventory = await economy.GetInventoryAsync(player.AccountId, ct).ConfigureAwait(false);
-        var state = MagicCatalog.BuildMagicState(inventory);
+        var mana = await economy.GetManaAsync(player.AccountId, ct).ConfigureAwait(false);
+        var state = MagicCatalog.BuildMagicState(inventory, mana);
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             player.MagicItems.Clear();
@@ -1629,7 +1688,7 @@ public sealed class RealtimeCommandProcessor(
         RecordPurchase(result);
         session.Enqueue(MessageType.PurchaseResult, result.ToProto(clock.CurrentTick), requestId);
         session.Enqueue(MessageType.WalletBalance, result.Wallet.ToProto(clock.CurrentTick));
-        if (result.Success && MagicCatalog.TryGetWand(request.ItemId, out _))
+        if (result.Success)
         {
             await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         }

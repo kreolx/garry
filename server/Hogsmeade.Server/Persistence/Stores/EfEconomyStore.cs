@@ -1,14 +1,20 @@
+using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Hogsmeade.Server.Persistence.Stores;
 
 public sealed class EfEconomyStore(
     IDbContextFactory<HogsmeadeDbContext> contextFactory,
-    ILogger<EfEconomyStore>? logger = null) : IEconomyStore
+    ILogger<EfEconomyStore>? logger = null,
+    IShopCatalog? catalog = null,
+    IOptionsMonitor<ManaOptions>? manaOptions = null) : IEconomyStore
 {
+    private readonly IShopCatalog _catalog = catalog ?? new ServerShopCatalog();
+    private readonly IOptionsMonitor<ManaOptions> _manaOptions = manaOptions ?? StaticManaOptionsMonitor.Default;
     public Task<WalletDto> EnsureWalletAsync(Guid playerId, string? displayName = null, CancellationToken cancellationToken = default)
     {
         return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
@@ -77,14 +83,14 @@ public sealed class EfEconomyStore(
             playerId,
             idempotencyKey,
             item.ItemId,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecidePurchase(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecidePurchase(
                 playerId,
                 item,
                 quantity,
                 idempotencyKey,
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
-            cancellationToken);
+            cancellationToken: cancellationToken);
     }
 
     public Task<RedeemResultDto> RedeemAsync(
@@ -97,13 +103,13 @@ public sealed class EfEconomyStore(
             playerId,
             idempotencyKey,
             item.ItemId,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecideRedeem(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecideRedeem(
                 playerId,
                 item,
                 idempotencyKey,
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
-            cancellationToken);
+            cancellationToken: cancellationToken);
     }
 
     public Task<ConsumeResultDto> ConsumeAsync(
@@ -117,14 +123,91 @@ public sealed class EfEconomyStore(
             playerId,
             idempotencyKey,
             item.ItemId,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecideConsume(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecideConsume(
                 playerId,
                 item,
                 quantity,
                 idempotencyKey,
-                new EconomySnapshot(wallet, existing, inventoryQty),
+                new EconomySnapshot(wallet, existing, inventoryQty, mana),
                 now),
-            cancellationToken);
+            withMana: item.ConsumeEffect?.ManaRestorePercent > 0,
+            cancellationToken: cancellationToken);
+    }
+
+    public Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            var wallet = await LockWalletForUpdateAsync(db, playerId, ct);
+            if (wallet is null)
+            {
+                await EnsureAccountAsync(db, playerId, null, now, ct);
+                wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
+                db.Wallets.Add(wallet);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var ownedItemIds = await db.InventoryItems
+                .AsNoTracking()
+                .Where(x => x.PlayerId == playerId && x.Quantity > 0)
+                .Select(x => x.ItemId)
+                .ToArrayAsync(ct);
+            return new ManaStoreState(wallet.CurrentMana, wallet.ManaUpdatedAtUtc, ownedItemIds);
+        }, logger, cancellationToken);
+    }
+
+    public Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            var wallet = await LockWalletForUpdateAsync(db, playerId, ct);
+            if (wallet is null)
+            {
+                await EnsureAccountAsync(db, playerId, null, now, ct);
+                wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
+                db.Wallets.Add(wallet);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
+            var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+            var current = ManaDomain.ApplyRegeneration(
+                wallet.CurrentMana,
+                maxMana,
+                wallet.ManaUpdatedAtUtc,
+                now,
+                regenerationPercentPerMinute);
+            var mana = new ManaStateDto(current, maxMana, regenerationPercentPerMinute);
+            if (manaCost <= 0)
+            {
+                return new ManaSpendResultDto(false, ErrorCode.InvalidPayload, mana, "Стоимость заклинания должна быть положительной.");
+            }
+
+            if (current < manaCost)
+            {
+                return new ManaSpendResultDto(false, ErrorCode.InsufficientMana, mana, "Недостаточно манны для заклинания.");
+            }
+
+            wallet.CurrentMana = current - manaCost;
+            wallet.ManaUpdatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+            return new ManaSpendResultDto(
+                true,
+                ErrorCode.Unspecified,
+                new ManaStateDto(wallet.CurrentMana, maxMana, regenerationPercentPerMinute));
+        }, logger, cancellationToken);
+    }
+
+    private async Task<double> ComputeMaxManaAsync(HogsmeadeDbContext db, Guid playerId, CancellationToken cancellationToken)
+    {
+        var ownedItemIds = await db.InventoryItems
+            .AsNoTracking()
+            .Where(x => x.PlayerId == playerId && x.Quantity > 0)
+            .Select(x => x.ItemId)
+            .ToArrayAsync(cancellationToken);
+        return ManaDomain.ComputeMaxMana(ownedItemIds, _catalog);
     }
 
     public Task<SpendResultDto> SpendAsync(
@@ -136,12 +219,12 @@ public sealed class EfEconomyStore(
             playerId,
             request.IdempotencyKey,
             null,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecideSpend(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecideSpend(
                 playerId,
                 request,
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
-            cancellationToken);
+            cancellationToken: cancellationToken);
     }
 
     public Task<AwardTicketsResultDto> AwardTicketsAsync(
@@ -153,12 +236,12 @@ public sealed class EfEconomyStore(
             playerId,
             request.IdempotencyKey,
             null,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecideAwardTickets(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecideAwardTickets(
                 playerId,
                 request,
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
-            cancellationToken);
+            cancellationToken: cancellationToken);
     }
 
     public Task<AwardTicketsResultDto> GrantAsync(
@@ -170,12 +253,12 @@ public sealed class EfEconomyStore(
             playerId,
             request.IdempotencyKey,
             null,
-            (wallet, existing, inventoryQty, now) => EconomyDomain.DecideGrant(
+            (wallet, existing, inventoryQty, mana, now) => EconomyDomain.DecideGrant(
                 playerId,
                 request,
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
-            cancellationToken);
+            cancellationToken: cancellationToken);
     }
 
     public async Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)
@@ -244,8 +327,9 @@ public sealed class EfEconomyStore(
         Guid playerId,
         string idempotencyKey,
         string? inventoryItemId,
-        Func<WalletDto, LedgerEntry?, int, DateTimeOffset, EconomyDecision<T>> decide,
-        CancellationToken cancellationToken)
+        Func<WalletDto, LedgerEntry?, int, ManaEconomySnapshot?, DateTimeOffset, EconomyDecision<T>> decide,
+        bool withMana = false,
+        CancellationToken cancellationToken = default)
         where T : class
     {
         return await PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
@@ -264,7 +348,18 @@ public sealed class EfEconomyStore(
             }
 
             var walletDto = wallet is null ? new WalletDto(playerId, 0, 0, 0, now) : InMemoryEconomyDatabase.ToDto(wallet);
-            var decision = decide(walletDto, existing, inventory?.Quantity ?? 0, now);
+            ManaEconomySnapshot? mana = null;
+            if (withMana && wallet is not null)
+            {
+                var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
+                mana = new ManaEconomySnapshot(
+                    wallet.CurrentMana,
+                    wallet.ManaUpdatedAtUtc,
+                    maxMana,
+                    _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute());
+            }
+
+            var decision = decide(walletDto, existing, inventory?.Quantity ?? 0, mana, now);
 
             if (decision.Mutates)
             {
@@ -281,6 +376,12 @@ public sealed class EfEconomyStore(
                     wallet.Tickets = updated.Tickets;
                     wallet.Version = updated.Version;
                     wallet.UpdatedAtUtc = updated.UpdatedAtUtc;
+                }
+
+                if (decision.Mana is { } manaMutation && wallet is not null)
+                {
+                    wallet.CurrentMana = manaMutation.CurrentMana;
+                    wallet.ManaUpdatedAtUtc = manaMutation.UpdatedAtUtc;
                 }
 
                 if (decision.InventoryDelta != 0 && inventoryItemId is not null)

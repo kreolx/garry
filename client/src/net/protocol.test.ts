@@ -8,6 +8,7 @@ import {
   ErrorCode,
   InputCommand,
   MagicState,
+  ManaState,
   MessageType,
   MiniGameCommand,
   PurchaseRequest,
@@ -137,6 +138,32 @@ describe('protocol codec', () => {
     expect((effect.payload as SpellEffect).power).toBe(1.5);
   });
 
+  it('roundtrips mana state as a standalone frame and inside MagicState', () => {
+    const mana = ManaState.create({ currentMana: 42.5, maxMana: 120, regenerationPercentPerMinute: 10 });
+    const standalone = decodeEnvelope(encodeEnvelope(MessageType.MANA_STATE, mana, { serverTick: 77n }));
+    expect(standalone.type).toBe(MessageType.MANA_STATE);
+    expect(standalone.serverTick).toBe(77n);
+    expect(standalone.payload as ManaState).toEqual({
+      currentMana: 42.5,
+      maxMana: 120,
+      regenerationPercentPerMinute: 10,
+    });
+
+    const magic = decodeEnvelope(encodeEnvelope(MessageType.MAGIC_STATE, MagicState.create({
+      activeWandId: 'wand_rowan',
+      wands: [{ itemId: 'wand_rowan', speed: 1, power: 1, duration: 1, owned: true, manaCostMultiplier: 0.8, maxManaBonus: 20 }],
+      spells: [{ spellId: 'light', name: 'Свет', iconKey: '✨', learned: true, manaCost: 6, maxManaBonus: 5 }],
+      mana: { currentMana: 10, maxMana: 100, regenerationPercentPerMinute: 12 },
+    })));
+    const magicPayload = magic.payload as MagicState;
+    expect(magicPayload.mana?.currentMana).toBe(10);
+    expect(magicPayload.mana?.regenerationPercentPerMinute).toBe(12);
+    expect(magicPayload.wands[0].manaCostMultiplier).toBeCloseTo(0.8);
+    expect(magicPayload.wands[0].maxManaBonus).toBe(20);
+    expect(magicPayload.spells[0].manaCost).toBe(6);
+    expect(magicPayload.spells[0].maxManaBonus).toBe(5);
+  });
+
   it('rejects empty, oversized, wrong-version and unspecified frames', () => {
     expect(() => decodeEnvelope(new Uint8Array(0))).toThrow(ProtocolDecodeError);
     expect(() => decodeEnvelope(new Uint8Array(64), 32)).toThrow(ProtocolDecodeError);
@@ -165,5 +192,6 @@ describe('protocol codec', () => {
     expect(ErrorCode.INSUFFICIENT_FUNDS).toBe(13);
     expect(ErrorCode.IDEMPOTENCY_CONFLICT).toBe(14);
     expect(ErrorCode.RESYNC_REQUIRED).toBe(15);
+    expect(ErrorCode.INSUFFICIENT_MANA).toBe(17);
   });
 });

@@ -48,6 +48,7 @@ public sealed class PlayerRuntimeState
     public ulong SnowballsThrown { get; set; }
     public long LastSnowballThrownAtMs { get; set; } = -1;
     public long LastSpellCastAtMs { get; set; } = -1;
+    public long LastSpellCastReservationSeq { get; set; }
     public string ActiveWandId { get; set; } = "wand_rowan";
     public HashSet<string> MagicItems { get; } = new(StringComparer.Ordinal);
     public Vector2 PushDirection { get; set; }

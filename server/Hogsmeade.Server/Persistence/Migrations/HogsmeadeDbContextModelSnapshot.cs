@@ -479,9 +479,21 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("player_id");
 
+                    b.Property<double>("CurrentMana")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("double precision")
+                        .HasDefaultValue(100.0)
+                        .HasColumnName("current_mana");
+
                     b.Property<long>("Galleons")
                         .HasColumnType("bigint")
                         .HasColumnName("galleons");
+
+                    b.Property<DateTimeOffset>("ManaUpdatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("mana_updated_at_utc")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<long>("Tickets")
                         .HasColumnType("bigint")

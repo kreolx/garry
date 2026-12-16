@@ -180,6 +180,168 @@ public sealed class RealtimeMagicTests
         Assert.True(snowman.ExpiresAtUnixMs >= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 55_000);
     }
 
+    [Fact]
+    public async Task Join_DeliversFullMana_NonZeroSpellCosts_AndMaxManaAtLeastBase()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("ManaJoin");
+
+        var mana = alice.Magic!.Mana;
+        Assert.Equal(100d, mana.CurrentMana);
+        Assert.True(mana.MaxMana >= 100d, $"Expected MaxMana >= 100, got {mana.MaxMana}.");
+        Assert.True(mana.RegenerationPercentPerMinute >= 0d);
+        Assert.All(alice.Magic.Spells, spell => Assert.True(spell.ManaCost > 0, $"Spell '{spell.SpellId}' must have a non-zero mana cost."));
+    }
+
+    [Fact]
+    public async Task CastSpell_SpendsExactlyCeiledBaseCostScaledByWand_AndPushesManaState()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("ManaCaster");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+
+        var spell = alice.Magic!.Spells.Single(candidate => candidate.SpellId == "light");
+        var wand = alice.Magic.Wands.Single(candidate => candidate.ItemId == alice.Magic.ActiveWandId);
+        var expectedCost = Math.Ceiling(spell.ManaCost * (double)wand.ManaCostMultiplier);
+        var initialMana = alice.Magic.Mana.CurrentMana;
+        Assert.True(initialMana >= expectedCost, "Starter mana must afford a single light cast.");
+
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = "light",
+            TargetPosition = new Vec2 { X = 944f, Y = 1040f },
+            Direction = Direction.Right,
+        }, requestId: "cast-light-mana");
+        var result = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, candidate => candidate.RequestId == "cast-light-mana");
+        Assert.True(result.Success, $"{result.ErrorCode}: {result.Message}");
+        var mana = await WaitForManaStateAsync(alice);
+        Assert.Equal(initialMana - expectedCost, mana.CurrentMana);
+        Assert.Equal(alice.Magic.Mana.MaxMana, mana.MaxMana);
+    }
+
+    [Fact]
+    public async Task CastSpell_RepeatedCastsReturnInsufficientMana_WithoutEffectOrSpend()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("ManaDrainer");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+
+        var spell = alice.Magic!.Spells.Single(candidate => candidate.SpellId == "snowman");
+        var wand = alice.Magic.Wands.Single(candidate => candidate.ItemId == alice.Magic.ActiveWandId);
+        var cost = Math.Ceiling(spell.ManaCost * (double)wand.ManaCostMultiplier);
+
+        var seenEffectIds = new HashSet<string>(StringComparer.Ordinal);
+        void CollectEffects() =>
+            CollectEffectIds(alice, seenEffectIds);
+
+        var successes = 0;
+        ActionResult? failure = null;
+        ManaState? failureMana = null;
+        var attempt = 0;
+        var cooldownRetries = 0;
+        while (failure is null && attempt < 100)
+        {
+            var requestId = $"drain-{attempt}";
+            await alice.SendAsync(MessageType.CastSpell, new CastSpell
+            {
+                InputSeq = (ulong)(attempt + 1),
+                SpellId = "snowman",
+                TargetPosition = new Vec2 { X = 944f, Y = 1040f },
+                Direction = Direction.Right,
+            }, requestId: requestId);
+            var result = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, candidate => candidate.RequestId == requestId);
+            if (!result.Success && result.ErrorCode == ErrorCode.RateLimited)
+            {
+                if (++cooldownRetries > 150)
+                {
+                    break;
+                }
+
+                await Task.Delay(250);
+                continue;
+            }
+
+            attempt++;
+            if (!result.Success)
+            {
+                Assert.Equal(ErrorCode.InsufficientMana, result.ErrorCode);
+                failure = result;
+                failureMana = await alice.WaitForAsync(MessageType.ManaState, ManaState.Parser);
+                break;
+            }
+
+            successes++;
+            var effect = await WaitForSpellEffectAsync(alice, candidate => candidate.SpellId == "snowman" && !seenEffectIds.Contains(candidate.EffectId));
+            seenEffectIds.Add(effect.EffectId);
+            CollectEffects();
+        }
+
+        Assert.True(successes > 0, "Starter mana must afford at least one light cast before running dry.");
+        Assert.NotNull(failure);
+        Assert.NotNull(failureMana);
+        Assert.True(failureMana.CurrentMana < cost, $"Expected remaining mana {failureMana.CurrentMana} to be below the cost of one cast ({cost}).");
+
+        CollectEffects();
+        var effectCountAfterFailure = seenEffectIds.Count;
+        await Task.Delay(600);
+        while (await alice.ReceiveAsync(TimeSpan.FromMilliseconds(200)) is { } envelope)
+        {
+            if (envelope.Type == MessageType.SpellEffect)
+            {
+                seenEffectIds.Add(SpellEffect.Parser.ParseFrom(envelope.Payload).EffectId);
+            }
+        }
+
+        Assert.Equal(effectCountAfterFailure, seenEffectIds.Count);
+    }
+
+    [Fact]
+    public async Task Purchase_AnySuccessfulItemRefreshesMagicStateWithRaisedMaxMana()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("ManaShopper");
+        await using var alice = await server.ConnectAsync(cookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+
+        var wand = alice.Magic!.Wands.First(candidate => candidate.MaxManaBonus > 0);
+        var initialMax = alice.Magic.Mana.MaxMana;
+        await server.GrantAsync(cookie, wand.PriceGalleons);
+
+        await alice.SendAsync(MessageType.PurchaseRequest, new PurchaseRequest
+        {
+            ItemId = wand.ItemId,
+            Quantity = 1,
+            IdempotencyKey = "buy-mana-wand",
+        }, requestId: "buy-mana-wand");
+        var purchase = await alice.WaitForAsync(MessageType.PurchaseResult, PurchaseResult.Parser, candidate => candidate.ItemId == wand.ItemId);
+        Assert.True(purchase.Success, $"{purchase.ErrorCode}");
+
+        var updated = await alice.WaitForAsync(MessageType.MagicState, MagicState.Parser, state => state.Mana.MaxMana != initialMax);
+        Assert.Equal(initialMax + wand.MaxManaBonus, updated.Mana.MaxMana);
+        Assert.True(updated.Wands.Single(candidate => candidate.ItemId == wand.ItemId).Owned);
+    }
+
+    private static Task<ManaState> WaitForManaStateAsync(WsTestClient client, Func<ManaState, bool>? predicate = null)
+    {
+        var buffered = client.Skipped
+            .Where(envelope => envelope.Type == MessageType.ManaState)
+            .Select(envelope => ManaState.Parser.ParseFrom(envelope.Payload))
+            .FirstOrDefault(predicate ?? (_ => true));
+        return buffered is not null
+            ? Task.FromResult(buffered)
+            : client.WaitForAsync(MessageType.ManaState, ManaState.Parser, predicate);
+    }
+
+    private static void CollectEffectIds(WsTestClient client, HashSet<string> effectIds)
+    {
+        foreach (var envelope in client.Skipped.Where(candidate => candidate.Type == MessageType.SpellEffect))
+        {
+            effectIds.Add(SpellEffect.Parser.ParseFrom(envelope.Payload).EffectId);
+        }
+    }
+
     private static Task<SpellEffect> WaitForSpellEffectAsync(WsTestClient client, Func<SpellEffect, bool> predicate)
     {
         var buffered = client.Skipped

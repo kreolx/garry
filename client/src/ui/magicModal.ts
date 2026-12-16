@@ -1,4 +1,5 @@
-import { SpellDescriptor } from '../generated/game';
+import { SpellDescriptor, WandDescriptor } from '../generated/game';
+import { spellManaCost } from '../game/mana';
 import { worldStore } from '../game/worldStore';
 import { button, clear, el } from './dom';
 
@@ -29,11 +30,14 @@ export class MagicModal {
   private body: HTMLElement | null = null;
   private readonly unsubscribeMagic: () => void;
   private readonly unsubscribeSelection: () => void;
+  private readonly unsubscribeMana: () => void;
+  private manaRefreshTimer = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.unsubscribeMagic = worldStore.on('magic', () => this.render());
     this.unsubscribeSelection = worldStore.on('magic-selection', () => this.render());
+    this.unsubscribeMana = worldStore.on('mana', () => this.render());
   }
 
   get isOpen(): boolean {
@@ -64,9 +68,12 @@ export class MagicModal {
     this.backdrop = backdrop;
     this.root.append(backdrop);
     this.render();
+    this.manaRefreshTimer = window.setInterval(() => this.render(), 1000);
   }
 
   close(): void {
+    window.clearInterval(this.manaRefreshTimer);
+    this.manaRefreshTimer = 0;
     this.backdrop?.remove();
     this.backdrop = null;
     this.body = null;
@@ -74,6 +81,7 @@ export class MagicModal {
 
   private render(): void {
     if (!this.body) return;
+    const scrollTop = this.body.scrollTop;
     clear(this.body);
     const magic = worldStore.magic;
     if (!magic) {
@@ -84,8 +92,19 @@ export class MagicModal {
     const wand = worldStore.getActiveWand();
     const summary = el('div', 'magic-wand-summary');
     summary.append(el('div', 'magic-wand-summary__title', `🪄 ${wand?.name ?? 'Нет палочки'}`));
+    const manaView = worldStore.getManaView();
+    if (manaView) {
+      const manaLine = el('div', 'magic-mana-line');
+      manaLine.dataset.testid = 'magic-mana';
+      manaLine.append(el('span', 'magic-mana-line__value',
+        `⚡ Мана: ${Math.floor(manaView.currentMana)}/${Math.round(manaView.maxMana)}`));
+      if (worldStore.mana && worldStore.mana.regenerationPercentPerMinute > 0) {
+        manaLine.append(el('span', 'hint', `+${formatStat(worldStore.mana.regenerationPercentPerMinute)}%/мин`));
+      }
+      summary.append(manaLine);
+    }
     if (wand) {
-      summary.append(el('div', 'hint', `Скорость ×${formatStat(wand.speed)} · Сила ×${formatStat(wand.power)} · Длительность ×${formatStat(wand.duration)}`));
+      summary.append(el('div', 'hint', `Скорость ×${formatStat(wand.speed)} · Сила ×${formatStat(wand.power)} · Длительность ×${formatStat(wand.duration)}${wandStatSuffix(wand)}`));
     }
     this.body.append(summary);
 
@@ -117,7 +136,7 @@ export class MagicModal {
       text.append(
         el('div', 'list-row__title', `${definition.owned ? '🪄' : '🔒'} ${definition.name}`),
         el('div', 'list-row__sub', definition.description),
-        el('div', 'hint', `Скорость ×${formatStat(definition.speed)} · Сила ×${formatStat(definition.power)} · Длительность ×${formatStat(definition.duration)}`),
+        el('div', 'hint', `Скорость ×${formatStat(definition.speed)} · Сила ×${formatStat(definition.power)} · Длительность ×${formatStat(definition.duration)}${wandStatSuffix(definition)}`),
       );
       row.append(text, el('div', 'wand-row__status', definition.itemId === magic.activeWandId
         ? 'Активна'
@@ -127,17 +146,29 @@ export class MagicModal {
       wandList.append(row);
     }
     this.body.append(wandList);
+    this.body.scrollTop = scrollTop;
   }
 
   private buildSpellCard(spell: SpellDescriptor): HTMLElement {
     const selected = worldStore.selectedSpellId === spell.spellId;
-    const card = button('', `spell-card ${selected ? 'is-selected' : ''} ${spell.learned ? '' : 'is-locked'}`, () => {
+    const wand = worldStore.getActiveWand();
+    const cost = spellManaCost(spell, wand);
+    const manaView = worldStore.getManaView();
+    const unaffordable = spell.learned && manaView !== null && cost > manaView.currentMana;
+    const card = button('', `spell-card ${selected ? 'is-selected' : ''} ${spell.learned ? '' : 'is-locked'} ${unaffordable ? 'is-unaffordable' : ''}`, () => {
       if (!spell.learned) {
         worldStore.emit('notice', {
           message: `Учитель: ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId}. Цена обучения: ${spell.priceGalleons} гал.`,
           tone: 'info',
         });
         return;
+      }
+      const currentMana = worldStore.getManaView()?.currentMana;
+      if (!selected && currentMana !== undefined && cost > currentMana) {
+        worldStore.emit('notice', {
+          message: `Не хватает маны для «${spell.name}»: нужно ${cost}, доступно ${Math.floor(currentMana)}. Заклинание можно выбрать и применить после восстановления.`,
+          tone: 'warning',
+        });
       }
       worldStore.selectSpell(selected ? '' : spell.spellId);
     });
@@ -149,8 +180,14 @@ export class MagicModal {
       el('h3', 'spell-card__title', spell.name),
     );
     card.append(head, el('p', 'spell-card__desc', spell.description));
+    const costLine = el('div', 'spell-card__mana', spell.manaCost === cost
+      ? `💧 Мана: ${cost}`
+      : `💧 Мана: ${spell.manaCost} → ${cost} (палочка)`);
+    card.append(costLine);
     const footer = el('div', 'spell-card__footer', spell.learned
-      ? selected ? 'Выбрано · нажмите, чтобы снять' : 'Выучено · выбрать'
+      ? unaffordable
+        ? `Не хватает маны (${cost}) · выбор доступен, заклинание сработает позже`
+        : selected ? 'Выбрано · нажмите, чтобы снять' : 'Выучено · выбрать'
       : `${BIOME_NAMES[spell.biome] ?? spell.biome} · ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId} · ${spell.priceGalleons} гал.`);
     card.append(footer);
     return card;
@@ -160,8 +197,23 @@ export class MagicModal {
     this.close();
     this.unsubscribeMagic();
     this.unsubscribeSelection();
+    this.unsubscribeMana();
     clear(this.root);
   }
+}
+
+function wandStatSuffix(wand: WandDescriptor): string {
+  const parts: string[] = [];
+  if (Number.isFinite(wand.manaCostMultiplier) && wand.manaCostMultiplier > 0 && wand.manaCostMultiplier !== 1) {
+    const percent = Math.round(Math.abs(1 - wand.manaCostMultiplier) * 100);
+    parts.push(wand.manaCostMultiplier < 1
+      ? `экономия маны ${percent}%`
+      : `расход маны +${percent}%`);
+  }
+  if (wand.maxManaBonus > 0) {
+    parts.push(`+${wand.maxManaBonus} к макс. мане`);
+  }
+  return parts.length ? ` · ${parts.join(' · ')}` : '';
 }
 
 function formatStat(value: number): string {

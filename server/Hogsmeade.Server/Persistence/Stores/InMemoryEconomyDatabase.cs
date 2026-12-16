@@ -39,6 +39,8 @@ public sealed class InMemoryEconomyDatabase
         Tickets = 0,
         Version = 0,
         UpdatedAtUtc = now,
+        CurrentMana = Modules.Economy.ManaDomain.BaseMaxMana,
+        ManaUpdatedAtUtc = now,
     };
 
     internal static Modules.Economy.WalletDto ToDto(Wallet wallet) =>

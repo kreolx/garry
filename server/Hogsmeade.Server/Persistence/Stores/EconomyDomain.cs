@@ -7,13 +7,23 @@ namespace Hogsmeade.Server.Persistence.Stores;
 internal sealed record EconomySnapshot(
     WalletDto Wallet,
     LedgerEntry? ExistingEntry,
-    int CurrentInventoryQuantity);
+    int CurrentInventoryQuantity,
+    ManaEconomySnapshot? Mana = null);
+
+internal sealed record ManaEconomySnapshot(
+    double CurrentMana,
+    DateTimeOffset UpdatedAtUtc,
+    double MaxMana,
+    double RegenerationPercentPerMinute);
+
+internal sealed record ManaMutation(double CurrentMana, DateTimeOffset UpdatedAtUtc);
 
 internal sealed record EconomyDecision<T>(
     T Result,
     WalletDto? UpdatedWallet,
     int InventoryDelta,
-    LedgerEntry? NewLedgerEntry)
+    LedgerEntry? NewLedgerEntry,
+    ManaMutation? Mana = null)
 {
     public bool Mutates => NewLedgerEntry is not null;
 }
@@ -267,6 +277,8 @@ internal static class EconomyDomain
                         item.ConsumeEffect,
                         receipt.ToWallet(playerId, existing.CreatedAtUtc),
                         existing.Id,
+                        Mana: null,
+                        ManaRestored: receipt.ManaRestored ?? 0,
                         IsReplay: true),
                     null,
                     0,
@@ -301,6 +313,51 @@ internal static class EconomyDomain
         }
 
         var remaining = snapshot.CurrentInventoryQuantity - (int)quantity;
+        double? manaCurrent = null;
+        double? manaMax = null;
+        double? manaRestored = null;
+        ManaStateDto? manaState = null;
+        ManaMutation? manaMutation = null;
+        if (snapshot.Mana is { } mana && item.ConsumeEffect.ManaRestorePercent > 0)
+        {
+            var regenerated = ManaDomain.ApplyRegeneration(
+                mana.CurrentMana,
+                mana.MaxMana,
+                mana.UpdatedAtUtc,
+                now,
+                mana.RegenerationPercentPerMinute);
+            var restored = regenerated + mana.MaxMana * item.ConsumeEffect.ManaRestorePercent / 100.0 * quantity;
+            var maxAfterConsumption = remaining == 0
+                ? Math.Max(ManaDomain.BaseMaxMana, mana.MaxMana - item.MaxManaBonus)
+                : mana.MaxMana;
+            var updated = Math.Min(maxAfterConsumption, restored);
+            var restoredAmount = Math.Max(0, updated - regenerated);
+            manaCurrent = updated;
+            manaMax = maxAfterConsumption;
+            manaRestored = restoredAmount;
+            manaState = new ManaStateDto(updated, maxAfterConsumption, mana.RegenerationPercentPerMinute);
+            manaMutation = new ManaMutation(updated, now);
+        }
+
+        string referenceId;
+        try
+        {
+            referenceId = LedgerReceipt.EncodeConsume(
+                item.ItemId,
+                quantity,
+                remaining,
+                snapshot.Wallet.Galleons,
+                snapshot.Wallet.Tickets,
+                snapshot.Wallet.Version,
+                manaCurrent,
+                manaMax,
+                manaRestored);
+        }
+        catch (InvalidOperationException)
+        {
+            return Failure(ErrorCode.Conflict, "Не удалось сохранить операцию использования. Попробуйте ещё раз.");
+        }
+
         var entry = new LedgerEntry
         {
             Id = Guid.NewGuid(),
@@ -309,13 +366,7 @@ internal static class EconomyDomain
             GalleonsDelta = 0,
             TicketsDelta = 0,
             Reason = ConsumeReason,
-            ReferenceId = LedgerReceipt.EncodeConsume(
-                item.ItemId,
-                quantity,
-                remaining,
-                snapshot.Wallet.Galleons,
-                snapshot.Wallet.Tickets,
-                snapshot.Wallet.Version),
+            ReferenceId = referenceId,
             CreatedAtUtc = now,
         };
 
@@ -328,10 +379,13 @@ internal static class EconomyDomain
                 remaining,
                 item.ConsumeEffect,
                 snapshot.Wallet,
-                entry.Id),
+                entry.Id,
+                Mana: manaState,
+                ManaRestored: manaRestored ?? 0),
             null,
             -(int)quantity,
-            entry);
+            entry,
+            manaMutation);
 
         EconomyDecision<ConsumeResultDto> Failure(ErrorCode code, string message) =>
             new(new ConsumeResultDto(

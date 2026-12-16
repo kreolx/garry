@@ -16,6 +16,7 @@ import {
   InteractionRequest,
   JoinWorld,
   MagicState,
+  ManaState,
   MessageType,
   MiniGameCommand,
   MiniGameEnd,
@@ -378,6 +379,9 @@ export class RealtimeClient {
       }
       case MessageType.MAGIC_STATE:
         worldStore.setMagic(decoded.payload as MagicState);
+        break;
+      case MessageType.MANA_STATE:
+        worldStore.setMana(decoded.payload as ManaState);
         break;
       case MessageType.SPELL_EFFECT:
         worldStore.addSpellEffect(decoded.payload as SpellEffect);

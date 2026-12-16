@@ -1,21 +1,37 @@
+using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Persistence.Entities;
+using Microsoft.Extensions.Options;
 
 namespace Hogsmeade.Server.Persistence.Stores;
 
-public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEconomyStore
+public sealed class InMemoryEconomyStore(
+    InMemoryEconomyDatabase database,
+    IShopCatalog? catalog = null,
+    IOptionsMonitor<ManaOptions>? manaOptions = null,
+    TimeProvider? timeProvider = null) : IEconomyStore
 {
+    private readonly IShopCatalog _catalog = catalog ?? new ServerShopCatalog();
+    private readonly IOptionsMonitor<ManaOptions> _manaOptions = manaOptions ?? StaticManaOptionsMonitor.Default;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+
+    private DateTimeOffset Now()
+    {
+        var now = _timeProvider.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
     public async Task<WalletDto> EnsureWalletAsync(Guid playerId, string? displayName = null, CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var wallet = GetOrCreateWallet(playerId, displayName, PostgresTransactionRunner.UtcNow());
+        var wallet = GetOrCreateWallet(playerId, displayName, Now());
         return InMemoryEconomyDatabase.ToDto(wallet);
     }
 
     public async Task EnsureItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         GetOrCreateWallet(playerId, null, now);
         foreach (var itemId in itemIds.Distinct(StringComparer.Ordinal))
         {
@@ -45,7 +61,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, idempotencyKey), out var existing);
         var currentQuantity = database.Inventory.TryGetValue((playerId, item.ItemId), out var inventory) ? inventory.Quantity : 0;
@@ -69,7 +85,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, idempotencyKey), out var existing);
         var currentQuantity = database.Inventory.TryGetValue((playerId, item.ItemId), out var inventory) ? inventory.Quantity : 0;
@@ -93,7 +109,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, idempotencyKey), out var existing);
         var currentQuantity = database.Inventory.TryGetValue((playerId, item.ItemId), out var inventory) ? inventory.Quantity : 0;
@@ -103,12 +119,75 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
             item,
             quantity,
             idempotencyKey,
-            new EconomySnapshot(InMemoryEconomyDatabase.ToDto(wallet), existing, currentQuantity),
+            new EconomySnapshot(
+                InMemoryEconomyDatabase.ToDto(wallet),
+                existing,
+                currentQuantity,
+                CreateManaSnapshot(wallet, now)),
             now);
 
-        Apply(playerId, item.ItemId, decision.UpdatedWallet, decision.InventoryDelta, decision.NewLedgerEntry, now);
+        Apply(playerId, item.ItemId, decision.UpdatedWallet, decision.InventoryDelta, decision.NewLedgerEntry, now, decision.Mana);
         return decision.Result;
     }
+
+    public async Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var wallet = GetOrCreateWallet(playerId, null, Now());
+        return new ManaStoreState(
+            wallet.CurrentMana,
+            wallet.ManaUpdatedAtUtc,
+            GetOwnedItemIds(playerId));
+    }
+
+    public async Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = Now();
+        var wallet = GetOrCreateWallet(playerId, null, now);
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), _catalog);
+        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var current = ManaDomain.ApplyRegeneration(
+            wallet.CurrentMana,
+            maxMana,
+            wallet.ManaUpdatedAtUtc,
+            now,
+            regenerationPercentPerMinute);
+
+        var mana = new ManaStateDto(current, maxMana, regenerationPercentPerMinute);
+        if (manaCost <= 0)
+        {
+            return new ManaSpendResultDto(false, ErrorCode.InvalidPayload, mana, "Стоимость заклинания должна быть положительной.");
+        }
+
+        if (current < manaCost)
+        {
+            return new ManaSpendResultDto(false, ErrorCode.InsufficientMana, mana, "Недостаточно манны для заклинания.");
+        }
+
+        wallet.CurrentMana = current - manaCost;
+        wallet.ManaUpdatedAtUtc = now;
+        return new ManaSpendResultDto(
+            true,
+            ErrorCode.Unspecified,
+            new ManaStateDto(wallet.CurrentMana, maxMana, regenerationPercentPerMinute));
+    }
+
+    private ManaEconomySnapshot? CreateManaSnapshot(Wallet wallet, DateTimeOffset now)
+    {
+        var percent = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        return new ManaEconomySnapshot(
+            wallet.CurrentMana,
+            wallet.ManaUpdatedAtUtc,
+            ManaDomain.ComputeMaxMana(GetOwnedItemIds(wallet.PlayerId), _catalog),
+            percent);
+    }
+
+    private IReadOnlyList<string> GetOwnedItemIds(Guid playerId) =>
+        database.Inventory.Values
+            .Where(x => x.PlayerId == playerId && x.Quantity > 0)
+            .Select(x => x.ItemId)
+            .ToArray();
 
     public async Task<SpendResultDto> SpendAsync(
         Guid playerId,
@@ -116,7 +195,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, request.IdempotencyKey), out var existing);
 
@@ -136,7 +215,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, request.IdempotencyKey), out var existing);
 
@@ -156,7 +235,7 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
-        var now = PostgresTransactionRunner.UtcNow();
+        var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
         database.LedgerByKey.TryGetValue((playerId, request.IdempotencyKey), out var existing);
 
@@ -248,7 +327,8 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         WalletDto? updatedWallet,
         int inventoryDelta,
         LedgerEntry? entry,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        ManaMutation? mana = null)
     {
         if (entry is null)
         {
@@ -262,6 +342,13 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
             wallet.Tickets = updatedWallet.Tickets;
             wallet.Version = updatedWallet.Version;
             wallet.UpdatedAtUtc = updatedWallet.UpdatedAtUtc;
+        }
+
+        if (mana is not null)
+        {
+            var wallet = database.Wallets[playerId];
+            wallet.CurrentMana = mana.CurrentMana;
+            wallet.ManaUpdatedAtUtc = mana.UpdatedAtUtc;
         }
 
         if (inventoryDelta != 0 && itemId is not null)
