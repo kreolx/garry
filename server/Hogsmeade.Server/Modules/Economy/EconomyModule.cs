@@ -27,6 +27,7 @@ public static class EconomyModule
         services.TryAddSingleton<IEconomyStore>(sp => EconomyStoreRegistration.CreateDefault(sp));
         services.TryAddSingleton<IEconomyService, EconomyService>();
         services.TryAddSingleton<IAccountSettingsStore>(sp => EconomyStoreRegistration.CreateDefaultAccountSettingsStore(sp));
+        services.TryAddSingleton<IAccountCosmeticsNotifier, AccountCosmeticsNotifier>();
         services.TryAddSingleton<IAccountSettingsService, AccountSettingsService>();
         services.TryAddSingleton<IEconomyModule, EconomyModuleMarker>();
         return services;

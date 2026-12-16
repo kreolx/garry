@@ -11,9 +11,11 @@ public sealed class PlayerRuntimeState
     public required string DisplayName { get; set; }
     public PlayerAppearance Appearance { get; set; } = new()
     {
-        SkinId = "default",
-        RobeColor = "navy",
-        AccessoryId = "none",
+        SkinId = PlayerAppearanceResolver.DefaultSkinId,
+        RobeColor = PlayerAppearanceResolver.DefaultRobeColor,
+        AccessoryId = PlayerAppearanceResolver.DefaultAccessoryId,
+        ScarfColor = PlayerAppearanceResolver.DefaultScarfColor,
+        HatColor = PlayerAppearanceResolver.DefaultHatColor,
     };
 
     public DistrictKey District { get; set; } = DistrictKey.Default;
@@ -112,6 +114,8 @@ public sealed class PlayerRuntimeState
         target.Appearance.SkinId = Appearance.SkinId;
         target.Appearance.RobeColor = Appearance.RobeColor;
         target.Appearance.AccessoryId = Appearance.AccessoryId;
+        target.Appearance.ScarfColor = Appearance.ScarfColor;
+        target.Appearance.HatColor = Appearance.HatColor;
         target.InteriorId = InteriorId;
         target.FencingSessionId = FencingSessionId;
         target.SnowballHits = SnowballHits;
@@ -128,7 +132,12 @@ public sealed class PlayerRuntimeState
         SnowballHits,
         SnowballsThrown,
         InteriorId,
-        FencingSessionId);
+        FencingSessionId,
+        Appearance.SkinId,
+        Appearance.RobeColor,
+        Appearance.AccessoryId,
+        Appearance.ScarfColor,
+        Appearance.HatColor);
 }
 
 public readonly record struct PlayerSnapshotMarker(
@@ -140,7 +149,12 @@ public readonly record struct PlayerSnapshotMarker(
     ulong SnowballHits,
     ulong SnowballsThrown,
     string InteriorId,
-    ulong FencingSessionId);
+    ulong FencingSessionId,
+    string SkinId,
+    string RobeColor,
+    string AccessoryId,
+    string ScarfColor,
+    string HatColor);
 
 public readonly record struct PlayerSpatialSnapshot(
     PlayerRuntimeState Player,

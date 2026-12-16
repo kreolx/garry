@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { ATLAS_KEY, buildWinterAtlas, ROBE_PALETTES } from '../art/atlas';
+import { ATLAS_KEY, buildWinterAtlas } from '../art/atlas';
+import { HAT_COLORS, ROBE_COLORS, SCARF_COLORS } from '../game/cosmetics';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -11,19 +12,26 @@ export class BootScene extends Phaser.Scene {
     this.registry.set('winterAtlas', atlas);
 
     const dirs = ['down', 'left', 'right', 'up'] as const;
-    for (const robe of Object.keys(ROBE_PALETTES)) {
-      for (const dir of dirs) {
-        this.anims.create({
-          key: `walk_${robe}_${dir}`,
-          frames: [
-            { key: ATLAS_KEY, frame: `char_${robe}_${dir}_walk0` },
-            { key: ATLAS_KEY, frame: `char_${robe}_${dir}_idle` },
-            { key: ATLAS_KEY, frame: `char_${robe}_${dir}_walk1` },
-            { key: ATLAS_KEY, frame: `char_${robe}_${dir}_idle` },
-          ],
-          frameRate: 7,
-          repeat: -1,
-        });
+    const layers: Array<[string, string, Record<string, unknown>]> = [
+      ['body', 'char_body', ROBE_COLORS],
+      ['scarf', 'char_scarf', SCARF_COLORS],
+      ['hat', 'char_hat', HAT_COLORS],
+    ];
+    for (const [layer, framePrefix, colors] of layers) {
+      for (const colorKey of Object.keys(colors)) {
+        for (const dir of dirs) {
+          this.anims.create({
+            key: `walk_${layer}_${colorKey}_${dir}`,
+            frames: [
+              { key: ATLAS_KEY, frame: `${framePrefix}_${colorKey}_${dir}_walk0` },
+              { key: ATLAS_KEY, frame: `${framePrefix}_${colorKey}_${dir}_idle` },
+              { key: ATLAS_KEY, frame: `${framePrefix}_${colorKey}_${dir}_walk1` },
+              { key: ATLAS_KEY, frame: `${framePrefix}_${colorKey}_${dir}_idle` },
+            ],
+            frameRate: 7,
+            repeat: -1,
+          });
+        }
       }
     }
 

@@ -412,6 +412,16 @@ function itemTitle(itemId: string): string {
     case 'wand_trail_starlight': return 'Звёздный след волшебной палочки';
     case 'scarf_frost_knit': return 'Морозный вязаный шарф';
     case 'robe_midnight_snow': return 'Мантия полуночного снега';
+    case 'robe_emerald': return 'Изумрудная мантия';
+    case 'robe_plum': return 'Сливовая мантия';
+    case 'scarf_gold': return 'Золотой шарф';
+    case 'scarf_crimson': return 'Алый шарф';
+    case 'scarf_frost': return 'Ледяной шарф';
+    case 'scarf_pine': return 'Хвойный шарф';
+    case 'hat_burgundy': return 'Бордовый колпак';
+    case 'hat_forest': return 'Лесной колпак';
+    case 'hat_plum': return 'Сливовый колпак';
+    case 'hat_snow': return 'Снежный колпак';
     default: return itemId;
   }
 }
