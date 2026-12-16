@@ -240,12 +240,18 @@ export async function openPlayer(
 export async function loginPlayer(page: Page, name: string, instanceId?: string, renderer?: string): Promise<void> {
   await page.bringToFront();
   const url = renderer ? `/?renderer=${encodeURIComponent(renderer)}` : '/';
+  if (instanceId !== undefined) {
+    await page.addInitScript((value) => {
+      try {
+        localStorage.setItem('hogsmeade.preferredInstance', value);
+      } catch {
+        // Ignore storage access errors (e.g. restricted contexts).
+      }
+    }, instanceId);
+  }
   await page.goto(url);
   await expect(page.getByTestId('auth-name')).toBeVisible();
   await page.getByTestId('auth-name').fill(name);
-  if (instanceId !== undefined) {
-    await page.getByTestId('auth-instance').fill(instanceId);
-  }
   await page.getByTestId('auth-login').click();
   await page.waitForFunction(() => {
     const h = window.__hogsmeade;

@@ -56,17 +56,6 @@ export class AuthScreen {
     const infoBox = el('div', 'info-text');
     infoBox.hidden = true;
 
-    const instanceField = el('div', 'field');
-    const instanceLabel = el('label', 'field__label', 'ID экземпляра друга (необязательно)');
-    const instanceInput = el('input', 'input') as HTMLInputElement;
-    instanceInput.type = 'text';
-    instanceInput.maxLength = 64;
-    instanceInput.placeholder = 'Оставьте пустым для автоматического выбора';
-    instanceInput.dataset.testid = 'auth-instance';
-    instanceInput.value = localStorage.getItem(INSTANCE_KEY) ?? '';
-    const instanceHint = el('div', 'hint', 'Чтобы оказаться в одном экземпляре, оба игрока должны ввести один и тот же ID. Если экземпляр заполнен (лимит 50), сервер предложит другой.');
-    instanceField.append(instanceLabel, instanceInput, instanceHint);
-
     const disclaimer = el(
       'div',
       'auth-disclaimer',
@@ -76,7 +65,7 @@ export class AuthScreen {
     const rulesLink = createRulesLink('rules-link auth-rules');
     rulesLink.dataset.testid = 'auth-rules';
 
-    card.append(emblem, title, subtitle, statusRow, errorBox, infoBox, instanceField, disclaimer, rulesLink);
+    card.append(emblem, title, subtitle, statusRow, errorBox, infoBox, disclaimer, rulesLink);
     screen.append(card);
     this.root.append(screen);
 
@@ -128,21 +117,18 @@ export class AuthScreen {
     if (launchParams && config.vkMiniAppEnabled === true) {
       statusDot.className = 'status-dot status-dot--warn';
       statusText.textContent = 'Вход через VK Mini App…';
-      instanceField.hidden = true;
       disclaimer.hidden = true;
       try {
         const vkDisplayName = await getVkMiniAppDisplayName();
         const miniAppSession = await api.loginVkMiniApp(launchParams, vkDisplayName);
-        const preferredInstanceId = instanceInput.value.trim();
+        const preferredInstanceId = storedPreferredInstanceId();
         localStorage.setItem(NAME_KEY, miniAppSession.displayName);
-        localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
         this.onLogin({ displayName: miniAppSession.displayName, preferredInstanceId });
         return;
       } catch (error) {
         if (this.session?.vkMiniApp === true) {
-          const preferredInstanceId = instanceInput.value.trim();
+          const preferredInstanceId = storedPreferredInstanceId();
           localStorage.setItem(NAME_KEY, this.session.displayName);
-          localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
           this.onLogin({ displayName: this.session.displayName, preferredInstanceId });
           return;
         }
@@ -156,7 +142,6 @@ export class AuthScreen {
         } else {
           errorBox.textContent = 'Ошибка входа VK Mini App: Не удалось подтвердить параметры запуска VK Mini App.';
         }
-        instanceField.hidden = false;
         disclaimer.hidden = false;
       }
     }
@@ -168,8 +153,7 @@ export class AuthScreen {
         if (this.busy) return;
         this.audio.unlock();
         localStorage.setItem(NAME_KEY, this.session!.displayName);
-        localStorage.setItem(INSTANCE_KEY, instanceInput.value.trim());
-        this.onLogin({ displayName: this.session!.displayName, preferredInstanceId: instanceInput.value.trim() });
+        this.onLogin({ displayName: this.session!.displayName, preferredInstanceId: storedPreferredInstanceId() });
       });
       continueBtn.dataset.testid = 'auth-continue';
       continueBtn.style.width = '100%';
@@ -188,7 +172,7 @@ export class AuthScreen {
         switchBtn.remove();
         statusDot.className = 'status-dot status-dot--warn';
         statusText.textContent = 'Требуется вход.';
-        this.renderLoginMethods(card, disclaimer, config, instanceInput, errorBox);
+        this.renderLoginMethods(card, disclaimer, config, errorBox);
       });
       switchBtn.style.width = '100%';
       switchBtn.style.marginTop = '8px';
@@ -200,14 +184,13 @@ export class AuthScreen {
     statusText.textContent = config.vkIdEnabled || config.passwordAuthEnabled || config.devAuthEnabled || config.phoneAuthEnabled
       ? 'Сервер доступен. Требуется вход.'
       : 'Сервер доступен, но способы входа не настроены.';
-    this.renderLoginMethods(card, disclaimer, config, instanceInput, errorBox);
+    this.renderLoginMethods(card, disclaimer, config, errorBox);
   }
 
   private renderLoginMethods(
     card: HTMLElement,
     disclaimer: HTMLElement,
     config: AuthConfigDto,
-    instanceInput: HTMLInputElement,
     errorBox: HTMLElement,
   ): void {
     this.clearPhoneTimers();
@@ -215,13 +198,76 @@ export class AuthScreen {
     if (config.vkIdEnabled) {
       const vkBtn = button('Войти через VK ID', 'btn btn--primary btn--vk', () => {
         this.audio.unlock();
-        localStorage.setItem(INSTANCE_KEY, instanceInput.value.trim());
         window.location.assign(`/api/auth/vk/login?returnTo=${encodeURIComponent('/')}`);
       });
       vkBtn.dataset.testid = 'auth-vk-login';
       vkBtn.style.width = '100%';
       vkBtn.style.marginTop = '8px';
       card.insertBefore(vkBtn, disclaimer);
+    }
+
+    let passwordPanel: HTMLElement | null = null;
+    let phonePanel: HTMLElement | null = null;
+    if (config.phoneAuthEnabled || config.passwordAuthEnabled) {
+      const tabsContainer = el('div', 'auth-tabs');
+      tabsContainer.dataset.testid = 'auth-tabs';
+      tabsContainer.setAttribute('role', 'tablist');
+
+      const tabButtons = new Map<'phone' | 'password', HTMLButtonElement>();
+      const tabPanels = new Map<'phone' | 'password', HTMLElement>();
+
+      const activateTab = (kind: 'phone' | 'password', clearError = true): void => {
+        for (const [key, tab] of tabButtons) {
+          const active = key === kind;
+          tab.classList.toggle('auth-tab--active', active);
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        }
+        for (const [key, panel] of tabPanels) {
+          panel.hidden = key !== kind;
+        }
+        if (clearError) {
+          errorBox.hidden = true;
+        }
+      };
+
+      const makeTab = (kind: 'phone' | 'password', label: string, testid: string): HTMLButtonElement => {
+        const tab = el('button', 'auth-tab', label) as HTMLButtonElement;
+        tab.type = 'button';
+        tab.setAttribute('role', 'tab');
+        tab.dataset.testid = testid;
+        tab.addEventListener('click', () => activateTab(kind));
+        return tab;
+      };
+
+      const makePanel = (testid: string): HTMLElement => {
+        const panel = el('div', 'auth-tab-panel');
+        panel.setAttribute('role', 'tabpanel');
+        panel.dataset.testid = testid;
+        return panel;
+      };
+
+      if (config.phoneAuthEnabled) {
+        const tab = makeTab('phone', 'По номеру телефона', 'auth-tab-phone');
+        const panel = makePanel('auth-panel-phone');
+        tabButtons.set('phone', tab);
+        tabPanels.set('phone', panel);
+        tabsContainer.append(tab);
+      }
+      if (config.passwordAuthEnabled) {
+        const tab = makeTab('password', 'По логину и паролю', 'auth-tab-password');
+        const panel = makePanel('auth-panel-password');
+        tabButtons.set('password', tab);
+        tabPanels.set('password', panel);
+        tabsContainer.append(tab);
+      }
+
+      card.insertBefore(tabsContainer, disclaimer);
+      phonePanel = tabPanels.get('phone') ?? null;
+      passwordPanel = tabPanels.get('password') ?? null;
+      if (phonePanel) card.insertBefore(phonePanel, disclaimer);
+      if (passwordPanel) card.insertBefore(passwordPanel, disclaimer);
+
+      activateTab(config.phoneAuthEnabled ? 'phone' : 'password', false);
     }
 
     if (config.passwordAuthEnabled) {
@@ -260,9 +306,8 @@ export class AuthScreen {
         submitBtn.textContent = 'Вход…';
         try {
           const result = await api.loginWithPassword(loginInput.value, passwordInput.value);
-          const preferredInstanceId = instanceInput.value.trim();
+          const preferredInstanceId = storedPreferredInstanceId();
           localStorage.setItem(NAME_KEY, result.displayName);
-          localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
           this.onLogin({ displayName: result.displayName, preferredInstanceId });
           return;
         } catch (error) {
@@ -288,7 +333,11 @@ export class AuthScreen {
       });
 
       passwordAuth.append(loginField, passwordField, submitBtn);
-      card.insertBefore(passwordAuth, disclaimer);
+      if (passwordPanel) {
+        passwordPanel.append(passwordAuth);
+      } else {
+        card.insertBefore(passwordAuth, disclaimer);
+      }
     }
 
     if (config.phoneAuthEnabled) {
@@ -433,9 +482,8 @@ export class AuthScreen {
         verifyBtn.textContent = 'Вход…';
         try {
           const result = await api.verifyPhoneCode(phoneInput.value.trim(), codeInput.value.trim());
-          const preferredInstanceId = instanceInput.value.trim();
+          const preferredInstanceId = storedPreferredInstanceId();
           localStorage.setItem(NAME_KEY, result.displayName);
-          localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
           this.onLogin({ displayName: result.displayName, preferredInstanceId });
           return;
         } catch (error) {
@@ -460,7 +508,11 @@ export class AuthScreen {
         if (e.key === 'Enter') void verifyCode();
       });
 
-      card.insertBefore(phoneAuth, disclaimer);
+      if (phonePanel) {
+        phonePanel.append(phoneAuth);
+      } else {
+        card.insertBefore(phoneAuth, disclaimer);
+      }
       void loadCaptcha();
     }
 
@@ -476,12 +528,12 @@ export class AuthScreen {
       nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
       nameField.append(nameLabel, nameInput);
 
-      const loginBtn = button('Войти (Dev Auth)', 'btn btn--ghost', () => void this.submitDev(nameInput.value, instanceInput.value, errorBox, loginBtn));
+      const loginBtn = button('Войти (Dev Auth)', 'btn btn--ghost', () => void this.submitDev(nameInput.value, errorBox, loginBtn));
       loginBtn.dataset.testid = 'auth-login';
       loginBtn.style.width = '100%';
       loginBtn.style.marginTop = '8px';
       nameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') void this.submitDev(nameInput.value, instanceInput.value, errorBox, loginBtn);
+        if (e.key === 'Enter') void this.submitDev(nameInput.value, errorBox, loginBtn);
       });
 
       card.insertBefore(nameField, disclaimer);
@@ -496,7 +548,6 @@ export class AuthScreen {
 
   private async submitDev(
     rawName: string,
-    rawInstance: string,
     errorBox: HTMLElement,
     loginBtn: HTMLButtonElement,
   ): Promise<void> {
@@ -504,7 +555,7 @@ export class AuthScreen {
     this.audio.unlock();
 
     const displayName = rawName.trim() || 'DevWizard';
-    const preferredInstanceId = rawInstance.trim();
+    const preferredInstanceId = storedPreferredInstanceId();
     this.busy = true;
     loginBtn.disabled = true;
     errorBox.hidden = true;
@@ -513,7 +564,6 @@ export class AuthScreen {
     try {
       await api.devLogin(displayName);
       localStorage.setItem(NAME_KEY, displayName);
-      localStorage.setItem(INSTANCE_KEY, preferredInstanceId);
       this.onLogin({ displayName, preferredInstanceId });
     } catch (error) {
       errorBox.hidden = false;
@@ -541,6 +591,10 @@ export class AuthScreen {
     this.clearPhoneTimers();
     clear(this.root);
   }
+}
+
+function storedPreferredInstanceId(): string {
+  return (localStorage.getItem(INSTANCE_KEY) ?? '').trim();
 }
 
 function formatPhoneAuthError(error: unknown, fallback: string): string {
