@@ -252,6 +252,7 @@ public static class PaymentsModule
             PaymentErrorCode.OrderNotFound => StatusCodes.Status404NotFound,
             PaymentErrorCode.IdempotencyConflict or PaymentErrorCode.OrderNotPayable or PaymentErrorCode.ProviderMismatch => StatusCodes.Status409Conflict,
             PaymentErrorCode.ProviderNotConfigured => StatusCodes.Status503ServiceUnavailable,
+            PaymentErrorCode.ProviderUnavailable => StatusCodes.Status502BadGateway,
             PaymentErrorCode.ProviderUnsupported => StatusCodes.Status501NotImplemented,
             PaymentErrorCode.Overflow => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,

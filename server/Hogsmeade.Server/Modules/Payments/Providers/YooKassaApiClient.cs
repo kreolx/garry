@@ -38,7 +38,12 @@ public sealed class YooKassaApiClient(
     IOptions<YooKassaOptions> options,
     ILogger<YooKassaApiClient>? logger = null) : IYooKassaApiClient
 {
-    private const string CreatePaymentFailedMessage = "Не удалось создать платёж в ЮKassa. Попробуйте позже.";
+    private const int MaxErrorBodyBytes = 16 * 1024;
+    private const string NetworkErrorMessage = "Не удалось связаться с API ЮKassa. Проверьте доступ сервера в интернет и повторите попытку позже.";
+    private const string InvalidResponseMessage = "ЮKassa вернула некорректный ответ при создании платежа.";
+    private const string AuthErrorMessage = "ЮKassa отклонила авторизацию. Проверьте YooKassa:ShopId и YooKassa:SecretKey.";
+    private const string RateLimitErrorMessage = "ЮKassa ограничила частоту запросов. Повторите попытку позже.";
+    private const string UnavailableErrorMessage = "API ЮKassa временно недоступно. Повторите попытку позже.";
     private readonly YooKassaOptions _options = options.Value;
 
     public async Task<ProviderCreateOrderResult> CreatePaymentAsync(
@@ -88,15 +93,14 @@ public sealed class YooKassaApiClient(
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             logger?.LogWarning(ex, "YooKassa create payment request failed due to a network or timeout error.");
-            return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: CreatePaymentFailedMessage);
+            return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: NetworkErrorMessage);
         }
 
         using (response)
         {
             if (!response.IsSuccessStatusCode)
             {
-                logger?.LogWarning("YooKassa create payment request failed with HTTP {StatusCode}.", (int)response.StatusCode);
-                return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: CreatePaymentFailedMessage);
+                return await CreateErrorResultAsync(response, cancellationToken);
             }
 
             try
@@ -110,7 +114,7 @@ public sealed class YooKassaApiClient(
                     || !TryGetConfirmationUrl(root, out var confirmationUrl))
                 {
                     logger?.LogWarning("YooKassa create payment response is missing required fields.");
-                    return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: CreatePaymentFailedMessage);
+                    return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: InvalidResponseMessage);
                 }
 
                 return new ProviderCreateOrderResult(PaymentProviderStatus.Available, paymentId, confirmationUrl);
@@ -118,7 +122,7 @@ public sealed class YooKassaApiClient(
             catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
                 logger?.LogWarning(ex, "YooKassa create payment response could not be parsed.");
-                return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: CreatePaymentFailedMessage);
+                return new ProviderCreateOrderResult(PaymentProviderStatus.InvalidRequest, Message: InvalidResponseMessage);
             }
         }
     }
@@ -286,6 +290,184 @@ public sealed class YooKassaApiClient(
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return request;
     }
+
+    private async Task<ProviderCreateOrderResult> CreateErrorResultAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        var statusCode = (int)response.StatusCode;
+        var (code, description, parameter) = await ReadErrorDetailsAsync(response.Content, cancellationToken);
+
+        logger?.LogWarning(
+            "YooKassa create payment request failed with HTTP {StatusCode} (code={ErrorCode}, parameter={ErrorParameter}): {ErrorDescription}",
+            statusCode,
+            code,
+            parameter,
+            description);
+
+        return new ProviderCreateOrderResult(
+            PaymentProviderStatus.InvalidRequest,
+            Message: BuildCreatePaymentErrorMessage(statusCode, description, parameter));
+    }
+
+    private async Task<(string? Code, string? Description, string? Parameter)> ReadErrorDetailsAsync(
+        HttpContent content,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var stream = await content.ReadAsStreamAsync(cancellationToken);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[4096];
+            while (buffer.Length < MaxErrorBodyBytes)
+            {
+                var toRead = (int)Math.Min(chunk.Length, MaxErrorBodyBytes - buffer.Length);
+                var read = await stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            if (buffer.Length == 0)
+            {
+                return default;
+            }
+
+            buffer.Position = 0;
+            using var document = await JsonDocument.ParseAsync(buffer, cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return default;
+            }
+
+            return (
+                ExtractErrorField(root, "code", 64),
+                ExtractErrorField(root, "description", 300),
+                ExtractErrorField(root, "parameter", 64));
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException or ObjectDisposedException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return default;
+        }
+    }
+
+    private static string BuildCreatePaymentErrorMessage(int statusCode, string? description, string? parameter) =>
+        statusCode switch
+        {
+            401 or 403 => AuthErrorMessage,
+            400 or 422 when !string.IsNullOrEmpty(description) =>
+                string.IsNullOrEmpty(parameter)
+                    ? $"ЮKassa отклонила платёж: {description}"
+                    : $"ЮKassa отклонила платёж: {description} (параметр: {parameter})",
+            429 => RateLimitErrorMessage,
+            >= 500 => UnavailableErrorMessage,
+            _ => $"Не удалось создать платёж в ЮKassa (HTTP {statusCode}).",
+        };
+
+    private string? ExtractErrorField(JsonElement root, string propertyName, int maxLength)
+    {
+        if (!root.TryGetProperty(propertyName, out var property) || property.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var sanitized = SanitizeErrorText(property.GetString(), maxLength);
+        return sanitized.Length == 0 ? null : sanitized;
+    }
+
+    private string SanitizeErrorText(string? rawValue, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(Math.Min(rawValue.Length, maxLength));
+        var pendingSpace = false;
+        for (var i = 0; i < rawValue.Length; i++)
+        {
+            var c = rawValue[i];
+            if (char.IsWhiteSpace(c))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (char.IsControl(c))
+            {
+                continue;
+            }
+
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= rawValue.Length || !char.IsLowSurrogate(rawValue[i + 1]))
+                {
+                    continue;
+                }
+
+                if (pendingSpace)
+                {
+                    builder.Append(' ');
+                    pendingSpace = false;
+                }
+
+                builder.Append(c);
+                builder.Append(rawValue[++i]);
+                continue;
+            }
+
+            if (char.IsLowSurrogate(c))
+            {
+                continue;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(c);
+        }
+
+        var sanitized = MaskSecrets(builder.ToString());
+        if (sanitized.Length > maxLength)
+        {
+            var length = maxLength;
+            if (char.IsHighSurrogate(sanitized[length - 1]))
+            {
+                length--;
+            }
+
+            sanitized = sanitized[..length];
+        }
+
+        return sanitized;
+    }
+
+    private string MaskSecrets(string value)
+    {
+        var masked = value;
+        if (!string.IsNullOrEmpty(_options.ShopId) && !string.IsNullOrEmpty(_options.SecretKey))
+        {
+            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.ShopId}:{_options.SecretKey}"));
+            masked = MaskSecret(masked, credentials);
+        }
+
+        masked = MaskSecret(masked, _options.SecretKey);
+        masked = MaskSecret(masked, _options.ShopId);
+        return masked.Replace("Basic", "***", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string MaskSecret(string value, string? secret) =>
+        string.IsNullOrEmpty(secret)
+            ? value
+            : value.Replace(secret, "***", StringComparison.Ordinal);
 
     private static YooKassaPaymentInfo? ParsePayment(JsonElement root)
     {

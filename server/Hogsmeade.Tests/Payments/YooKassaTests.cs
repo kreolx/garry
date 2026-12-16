@@ -162,6 +162,48 @@ public sealed class YooKassaTests
     }
 
     [Fact]
+    public async Task CreateOrder_StandaloneSession_WhenProviderReturnsInvalidRequest_Returns502ProviderUnavailable_WithoutProviderOrderOrCredit()
+    {
+        const string providerMessage = "ЮKassa отклонила платёж: Invalid parameter value (параметр: confirmation.return_url)";
+        var fake = new FakeYooKassaApiClient
+        {
+            CreateHandler = (_, _) => new ProviderCreateOrderResult(
+                PaymentProviderStatus.InvalidRequest,
+                Message: providerMessage),
+        };
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+
+        var session = await client.GetFromJsonAsync<SessionInfoDto>("/api/auth/session");
+        Assert.Equal("dev", session!.Provider);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/payments/orders",
+            new { packageId = "galleons_100", idempotencyKey = "yk-provider-invalid", provider = "yookassa" });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<PaymentOrderResultDto>();
+        Assert.NotNull(body);
+        Assert.False(body.Success);
+        Assert.Equal(PaymentErrorCode.ProviderUnavailable, body.ErrorCode);
+        Assert.Equal(13, (int)body.ErrorCode);
+        Assert.Equal(providerMessage, body.Message);
+        Assert.Equal(1, fake.CreateCallCount);
+
+        if (body.Order is not null)
+        {
+            Assert.Equal(PaymentOrderStatus.Pending, body.Order.Status);
+            Assert.Null(body.Order.ProviderPaymentId);
+            Assert.Null(body.Order.ConfirmationUrl);
+        }
+
+        var db = server.Services.GetRequiredService<InMemoryEconomyDatabase>();
+        Assert.DoesNotContain(db.PaymentOrders.Values, x => x.ProviderPaymentId is not null || x.Status != PaymentOrderStatus.Pending);
+        Assert.Empty(db.LedgerEntries);
+        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
+    }
+
+    [Fact]
     public async Task Callback_WhenNotConfigured_Returns503()
     {
         var notification = new
@@ -803,6 +845,83 @@ public sealed class YooKassaTests
             var result = await new YooKassaApiClient(httpClient, CreateApiOptions()).CreatePaymentAsync(order, package, CancellationToken.None);
             AssertSafeInvalidRequest(result, credentials);
         }
+    }
+
+    [Fact]
+    public async Task ApiClient_CreatePaymentAsync_BadRequestErrorJson_ReturnsSafeMessageWithDescriptionAndParameter()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(
+            """{"type":"error","code":"invalid_request","description":"Invalid parameter value","parameter":"confirmation.return_url"}""",
+            HttpStatusCode.BadRequest);
+        using var httpClient = new HttpClient(handler);
+        var apiClient = new YooKassaApiClient(httpClient, CreateApiOptions());
+        var order = new PaymentOrder { Id = Guid.NewGuid() };
+        var package = new PaymentPackageDto("galleons_100", "100 Galleons", "A small pouch of 100 galleons.", 100, 9_900, "RUB");
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{TestShopId}:{TestSecretKey}"));
+
+        var result = await apiClient.CreatePaymentAsync(order, package, CancellationToken.None);
+
+        AssertSafeInvalidRequest(result, credentials);
+        Assert.NotNull(result.Message);
+        Assert.Contains("Invalid parameter value", result.Message);
+        Assert.Contains("confirmation.return_url", result.Message);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ApiClient_CreatePaymentAsync_AuthErrorJson_ReturnsSafeMessageToCheckCredentials()
+    {
+        var order = new PaymentOrder { Id = Guid.NewGuid() };
+        var package = new PaymentPackageDto("galleons_100", "100 Galleons", "A small pouch of 100 galleons.", 100, 9_900, "RUB");
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{TestShopId}:{TestSecretKey}"));
+
+        foreach (var statusCode in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden })
+        {
+            var handler = new FakeHttpMessageHandler();
+            handler.EnqueueJson(
+                """{"type":"error","code":"invalid_credentials","description":"Invalid Credentials"}""",
+                statusCode);
+            using var httpClient = new HttpClient(handler);
+            var apiClient = new YooKassaApiClient(httpClient, CreateApiOptions());
+
+            var result = await apiClient.CreatePaymentAsync(order, package, CancellationToken.None);
+
+            AssertSafeInvalidRequest(result, credentials);
+            Assert.NotNull(result.Message);
+            Assert.Contains("ShopId", result.Message);
+            Assert.Contains("SecretKey", result.Message);
+            Assert.DoesNotContain("Invalid Credentials", result.Message);
+            Assert.Single(handler.Requests);
+        }
+    }
+
+    [Fact]
+    public async Task ApiClient_CreatePaymentAsync_ErrorEchoingSecrets_MasksSecretsInMessage()
+    {
+        var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{TestShopId}:{TestSecretKey}"));
+        var handler = new FakeHttpMessageHandler();
+        handler.EnqueueJson(
+            JsonSerializer.Serialize(new
+            {
+                type = "error",
+                code = "invalid_request",
+                description = $"Invalid {TestSecretKey} for {TestShopId} with Basic {credentials} and basic {credentials}",
+                parameter = $"confirmation.return_url.{TestSecretKey}",
+            }),
+            HttpStatusCode.BadRequest);
+        using var httpClient = new HttpClient(handler);
+        var apiClient = new YooKassaApiClient(httpClient, CreateApiOptions());
+        var order = new PaymentOrder { Id = Guid.NewGuid() };
+        var package = new PaymentPackageDto("galleons_100", "100 Galleons", "A small pouch of 100 galleons.", 100, 9_900, "RUB");
+
+        var result = await apiClient.CreatePaymentAsync(order, package, CancellationToken.None);
+
+        AssertSafeInvalidRequest(result, credentials);
+        Assert.NotNull(result.Message);
+        Assert.Contains("***", result.Message);
+        Assert.Contains("confirmation.return_url", result.Message);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

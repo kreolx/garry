@@ -132,7 +132,9 @@ export class YooKassaModal {
     const outcome = await this.operations.run(`yookassa:${pkg.packageId}`, async (key) => {
       const result = await api.createPaymentOrder(pkg.packageId, key, 'yookassa');
       if (!result.success || !result.order) {
-        throw new ApiError(400, result.message || 'Не удалось создать заказ.', result.errorCode);
+        const errorCode = result.errorCode;
+        const status = errorCode === 12 || errorCode === '12' ? 403 : 400;
+        throw new ApiError(status, result.message || 'Не удалось создать заказ.', errorCode);
       }
       return result.order;
     }, (err) => err instanceof ApiError && isRetryableHttpStatus(err.status));
@@ -265,9 +267,18 @@ function statusLabel(status: string): string {
   }
 }
 
+function isMeaningfulMessage(message: string | null | undefined): message is string {
+  if (!message) return false;
+  const trimmed = message.trim();
+  if (!trimmed) return false;
+  return !/^HTTP \d+\b/.test(trimmed);
+}
+
 function describeError(error: unknown, fallback?: string): string {
   if (error instanceof ApiError) {
-    if ((error.status === 403 || error.status === 400)) {
+    const isProviderRestricted =
+      error.status === 403 || error.code === 12 || error.code === '12';
+    if (isProviderRestricted) {
       return 'Оплата через ЮKassa доступна только при прямом открытии игры, не внутри VK Mini App.';
     }
     if (error.status === 503) {
@@ -276,8 +287,14 @@ function describeError(error: unknown, fallback?: string): string {
     if (error.status === 401) {
       return 'Сессия истекла. Войдите заново.';
     }
+    if (error.status === 502) {
+      return isMeaningfulMessage(error.message)
+        ? error.message
+        : 'Не удалось создать платёж в ЮKassa. Попробуйте позже.';
+    }
     if (error.status === 404 && fallback) return fallback;
-    return `${error.message}${error.status ? ` (HTTP ${error.status})` : ''}`;
+    if (isMeaningfulMessage(error.message)) return error.message;
+    return `Не удалось создать заказ.${error.status ? ` (HTTP ${error.status})` : ''}`;
   }
   return error instanceof Error ? error.message : 'Неизвестная ошибка.';
 }

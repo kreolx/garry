@@ -100,6 +100,7 @@ public sealed class PaymentService(
             {
                 PaymentProviderStatus.NotConfigured => PaymentErrorCode.ProviderNotConfigured,
                 PaymentProviderStatus.Unsupported => PaymentErrorCode.ProviderUnsupported,
+                PaymentProviderStatus.InvalidRequest => PaymentErrorCode.ProviderUnavailable,
                 _ => PaymentErrorCode.InvalidPayload,
             };
             return new PaymentOrderResultDto(false, error, Enrich(order, package), providerResult.Message);
