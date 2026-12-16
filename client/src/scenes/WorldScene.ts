@@ -788,7 +788,7 @@ export class WorldScene extends Phaser.Scene {
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const hitsText = this.add.text(0, -64, '', {
+      const hitsText = this.add.text(0, -88, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         color: '#93c5fd',
@@ -798,7 +798,7 @@ export class WorldScene extends Phaser.Scene {
       const foam = this.add.image(2, -27, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
       const scarf = this.add.image(0, -21, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
       const manaGraphics = this.add.graphics();
-      const manaText = this.add.text(0, -96, '', {
+      const manaText = this.add.text(0, -74, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         fontStyle: 'bold',
@@ -846,13 +846,13 @@ export class WorldScene extends Phaser.Scene {
         const g = view.manaGraphics;
         g.clear();
         g.fillStyle(0x0f172a, 0.82);
-        g.fillRoundedRect(-28, -94, 56, 7, 3.5);
+        g.fillRoundedRect(-28, -72, 56, 7, 3.5);
         g.lineStyle(1, 0x93c5fd, 0.55);
-        g.strokeRoundedRect(-28, -94, 56, 7, 3.5);
+        g.strokeRoundedRect(-28, -72, 56, 7, 3.5);
         const fillWidth = 54 * (percent / 100);
         if (fillWidth > 0.5) {
           g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
-          g.fillRoundedRect(-27, -93, fillWidth, 5, 2.5);
+          g.fillRoundedRect(-27, -71, fillWidth, 5, 2.5);
         }
       }
     }

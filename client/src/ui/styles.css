@@ -612,16 +612,16 @@ body {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  width: 204px;
+  width: 264px;
+  max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
 }
 
 .wallet-pill {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  min-width: 200px;
-  padding: 8px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 10px 14px;
   border-radius: 12px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -631,27 +631,50 @@ body {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
 
+.wallet-pill__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-weight: 700;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .wallet-pill__item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
-.wallet-topup {
-  width: 100%;
-  min-height: 38px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  background: rgba(251, 191, 36, 0.16);
-  border-color: rgba(251, 191, 36, 0.45);
+.wallet-topup-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  width: auto;
+  align-self: flex-start;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ice);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.wallet-topup-link:hover {
   color: var(--gold-soft);
 }
 
-.wallet-topup:hover {
-  background: rgba(251, 191, 36, 0.26);
-  border-color: rgba(251, 191, 36, 0.65);
+.wallet-topup-link:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .hud-bottom {
@@ -1561,17 +1584,19 @@ body {
 /* Responsive */
 @media (max-width: 720px) and (orientation: portrait) {
   .hud-wallet {
-    width: 184px;
+    width: 228px;
   }
   .wallet-pill {
-    min-width: 0;
-    padding: 6px 10px;
+    gap: 5px;
+    padding: 7px 11px;
     font-size: 13px;
   }
-  .wallet-topup {
-    min-height: 36px;
-    padding: 5px 10px;
-    font-size: 12px;
+  .wallet-pill__row {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .wallet-topup-link {
+    font-size: 11.5px;
   }
   .hud-nav {
     gap: 6px;
@@ -1630,19 +1655,23 @@ body {
     gap: 6px;
   }
   .hud-wallet {
-    width: 176px;
+    width: min(220px, calc(100vw - 20px));
     gap: 4px;
   }
   .wallet-pill {
-    min-width: 0;
-    padding: 5px 10px;
+    padding: 6px 10px;
     font-size: 12px;
-    gap: 10px;
+    gap: 5px;
   }
-  .wallet-topup {
-    min-height: 36px;
-    padding: 5px 10px;
+  .wallet-pill__row {
+    gap: 10px;
     font-size: 12px;
+  }
+  .wallet-pill .hint {
+    font-size: 11px;
+  }
+  .wallet-topup-link {
+    font-size: 11px;
   }
   .hud-bottom {
     grid-template-columns: 1fr;
@@ -1763,18 +1792,22 @@ body {
   }
 
   .hud-wallet {
-    width: 176px;
+    width: 216px;
+    max-width: calc(100vw - 16px - var(--safe-left) - var(--safe-right));
     gap: 4px;
   }
 
   .wallet-pill {
-    min-width: 0;
-    min-height: 34px;
-    padding: 4px 9px;
-    gap: 8px;
+    padding: 6px 10px;
+    gap: 4px;
     border-radius: 10px;
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .wallet-pill__row {
+    gap: 10px;
+    font-size: 12px;
   }
 
   .wallet-pill__item {
@@ -1785,11 +1818,8 @@ body {
     font-size: 11px;
   }
 
-  .wallet-topup {
-    min-height: 34px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    font-size: 11.5px;
+  .wallet-topup-link {
+    font-size: 11px;
   }
 
   /* Bottom HUD: active spell + spellbook centered, square nav bottom-right */

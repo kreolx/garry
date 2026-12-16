@@ -85,6 +85,7 @@ export class Hud {
     const topRight = el('div', 'hud-top-right');
     const hudWallet = el('div', 'hud-wallet');
     const wallet = el('div', 'wallet-pill');
+    const walletRow = el('div', 'wallet-pill__row');
     const galleons = el('span', 'wallet-pill__item');
     galleons.textContent = '🪙 ';
     this.galleonsText = el('span', '', '—');
@@ -95,14 +96,15 @@ export class Hud {
     this.ticketsText = el('span', '', '—');
     this.ticketsText.dataset.testid = 'hud-tickets';
     tickets.append(this.ticketsText, el('span', 'hint', 'бил.'));
-    wallet.append(galleons, tickets);
-    hudWallet.append(wallet);
+    walletRow.append(galleons, tickets);
+    wallet.append(walletRow);
 
     if (this.actions.paymentsLabel) {
-      const topup = button('Пополнить баланс', 'btn wallet-topup', () => this.actions.onOpenPayments());
+      const topup = button('Пополнить баланс', 'wallet-topup-link', () => this.actions.onOpenPayments());
       topup.dataset.testid = this.actions.paymentsTestId ?? 'hud-payments';
-      hudWallet.append(topup);
+      wallet.append(topup);
     }
+    hudWallet.append(wallet);
     topRight.append(hudWallet);
 
     const bottom = el('div', 'hud-bottom');
@@ -131,8 +133,8 @@ export class Hud {
       ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
       ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
-      ['⚙️', 'Меню', 'hud-menu', () => this.actions.onOpenMenu()],
       ['👕', 'Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
+      ['⚙️', 'Меню', 'hud-menu', () => this.actions.onOpenMenu()],
     ];
     for (const [icon, label, testId, onClick] of navDefs) {
       const btn = button('', 'btn', onClick);
