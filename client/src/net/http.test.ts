@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, DEFAULT_REQUEST_TIMEOUT_MS, requestJson } from './http';
+import { api, ApiError, DEFAULT_REQUEST_TIMEOUT_MS, requestJson } from './http';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -139,6 +139,22 @@ describe('requestJson', () => {
       expect(error.message).toBe('Bad input');
       expect(error.code).toBe('INVALID_PAYLOAD');
     }
+  });
+
+  it('normalizes YooKassa payment capabilities', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      vkVotesEnabled: 1,
+      vkVotesRequiresMiniApp: 0,
+      yookassaEnabled: true,
+      yookassaRequiresStandalone: 1,
+    })));
+
+    await expect(api.getPaymentCapabilities()).resolves.toEqual({
+      vkVotesEnabled: true,
+      vkVotesRequiresMiniApp: false,
+      yookassaEnabled: true,
+      yookassaRequiresStandalone: true,
+    });
   });
 
   it('uses short plain-text bodies and falls back to HTTP status text', async () => {

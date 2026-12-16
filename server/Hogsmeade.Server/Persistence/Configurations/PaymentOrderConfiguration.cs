@@ -18,6 +18,7 @@ public sealed class PaymentOrderConfiguration : IEntityTypeConfiguration<Payment
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Provider).HasMaxLength(32).IsRequired();
         builder.Property(x => x.ProviderPaymentId).HasMaxLength(128);
+        builder.Property(x => x.ConfirmationUrl).HasMaxLength(2048);
         builder.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
         builder.Property(x => x.Currency).HasMaxLength(8).IsRequired();
         builder.Property(x => x.ExternalItemId).HasMaxLength(64);

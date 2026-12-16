@@ -120,6 +120,32 @@ public sealed class EfPaymentStore(
         }
     }
 
+    public Task<PaymentOrderDto?> SetConfirmationUrlAsync(
+        Guid orderId,
+        string confirmationUrl,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var order = await db.PaymentOrders.SingleOrDefaultAsync(x => x.Id == orderId, ct);
+            if (order is null || order.Status != PaymentOrderStatus.Pending)
+            {
+                return null;
+            }
+
+            if (order.ConfirmationUrl is not null)
+            {
+                return string.Equals(order.ConfirmationUrl, confirmationUrl, StringComparison.Ordinal)
+                    ? PaymentDomain.ToDto(order)
+                    : null;
+            }
+
+            order.ConfirmationUrl = confirmationUrl;
+            await db.SaveChangesAsync(ct);
+            return PaymentDomain.ToDto(order);
+        }, logger, cancellationToken);
+    }
+
     public async Task<PaymentOrderDto?> PrepareVkVotesOrderAsync(
         Guid orderId,
         string externalItemId,

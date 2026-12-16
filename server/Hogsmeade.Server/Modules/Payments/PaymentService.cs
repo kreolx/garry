@@ -120,7 +120,13 @@ public sealed class PaymentService(
             return new PaymentOrderResultDto(false, PaymentErrorCode.InvalidProviderPaymentId, null, "Идентификатор платежа провайдера уже привязан к другому заказу.");
         }
 
-        return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(attached, package, providerResult.ConfirmationUrl, createResult.Order.IsReplay));
+        var persisted = attached;
+        if (!string.IsNullOrWhiteSpace(providerResult.ConfirmationUrl))
+        {
+            persisted = await store.SetConfirmationUrlAsync(order.OrderId, providerResult.ConfirmationUrl, cancellationToken) ?? attached;
+        }
+
+        return new PaymentOrderResultDto(true, PaymentErrorCode.None, Enrich(persisted, package, providerResult.ConfirmationUrl, createResult.Order.IsReplay));
     }
 
     public async Task<PaymentOrderDto?> GetOrderAsync(Guid playerId, Guid orderId, CancellationToken cancellationToken = default)
@@ -210,7 +216,7 @@ public sealed class PaymentService(
         bool? isReplay = null)
     {
         var packageId = package?.PackageId ?? catalog.FindPackageId(order.GalleonsAmount, order.AmountMinorUnits, order.Currency);
-        var url = confirmationUrl;
+        var url = confirmationUrl ?? order.ConfirmationUrl;
         if (url is null && order.Status == PaymentOrderStatus.Pending && string.Equals(order.Provider, MockPaymentProvider.ProviderName, StringComparison.Ordinal))
         {
             var mock = providers.Find(MockPaymentProvider.ProviderName);

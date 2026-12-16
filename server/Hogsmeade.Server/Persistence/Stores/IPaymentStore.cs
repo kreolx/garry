@@ -16,6 +16,12 @@ public interface IPaymentStore
         string providerPaymentId,
         CancellationToken cancellationToken = default);
 
+    Task<PaymentOrderDto?> SetConfirmationUrlAsync(
+        Guid orderId,
+        string confirmationUrl,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<PaymentOrderDto?>(null);
+
     Task<PaymentOrderDto?> GetOrderAsync(Guid playerId, Guid orderId, CancellationToken cancellationToken = default);
 
     Task<PaymentOrderDto?> GetOrderByIdAsync(Guid orderId, CancellationToken cancellationToken = default);

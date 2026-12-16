@@ -17,6 +17,7 @@ public enum PaymentErrorCode
     InvalidProviderPaymentId = 9,
     OrderNotPayable = 10,
     Overflow = 11,
+    ProviderRestricted = 12,
 }
 
 public sealed record PaymentPackageDto(
