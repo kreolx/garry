@@ -13,6 +13,10 @@ public interface IEconomyService
 
     Task<PurchaseResultDto> PurchaseAsync(Guid playerId, PurchaseRequestDto request, CancellationToken cancellationToken = default);
 
+    Task EnsureMagicItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default);
+
+    Task<PurchaseResultDto> LearnSpellAsync(Guid playerId, PurchaseRequestDto request, CancellationToken cancellationToken = default);
+
     Task<RedeemResultDto> RedeemAsync(Guid playerId, RedeemRequestDto request, CancellationToken cancellationToken = default);
 
     Task<ConsumeResultDto> ConsumeAsync(Guid playerId, ConsumeRequestDto request, CancellationToken cancellationToken = default);
@@ -70,12 +74,47 @@ public sealed class EconomyService(IEconomyStore store, IShopCatalog catalog) : 
             return await InvalidPurchaseAsync(playerId, request, ErrorCode.NotFound, "Товар не найден.", cancellationToken);
         }
 
+        if (item.Kind == ShopItemKind.Spell)
+        {
+            return await InvalidPurchaseAsync(playerId, request, ErrorCode.PermissionDenied, "Заклинания можно изучить только у подходящего учителя.", cancellationToken);
+        }
+
         if (item.PriceTickets is > 0 || item.PriceGalleons <= 0)
         {
             return await InvalidPurchaseAsync(playerId, request, ErrorCode.InvalidPayload, "Товар нельзя купить за галлеоны.", cancellationToken);
         }
 
         return await store.PurchaseAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken);
+    }
+
+    public Task EnsureMagicItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            throw new ArgumentException("Player id must not be empty.", nameof(playerId));
+        }
+
+        return store.EnsureItemsAsync(playerId, itemIds, cancellationToken);
+    }
+
+    public async Task<PurchaseResultDto> LearnSpellAsync(Guid playerId, PurchaseRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            return new PurchaseResultDto(false, ErrorCode.Unauthenticated, request.ItemId, 1, EmptyWallet(playerId), null, "Игрок не авторизован.");
+        }
+
+        if (!EconomyValidation.IsValidIdempotencyKey(request.IdempotencyKey))
+        {
+            return await InvalidPurchaseAsync(playerId, request, ErrorCode.InvalidPayload, "Требуется корректный ключ идемпотентности (1..128 печатных символов).", cancellationToken);
+        }
+
+        if (!catalog.TryGet(request.ItemId, out var item) || item.Kind != ShopItemKind.Spell)
+        {
+            return await InvalidPurchaseAsync(playerId, request, ErrorCode.NotFound, "Заклинание не найдено.", cancellationToken);
+        }
+
+        return await store.PurchaseAsync(playerId, item, 1, request.IdempotencyKey, cancellationToken);
     }
 
     public async Task<RedeemResultDto> RedeemAsync(Guid playerId, RedeemRequestDto request, CancellationToken cancellationToken = default)

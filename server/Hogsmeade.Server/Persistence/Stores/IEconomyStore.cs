@@ -6,6 +6,8 @@ public interface IEconomyStore
 {
     Task<WalletDto> EnsureWalletAsync(Guid playerId, string? displayName = null, CancellationToken cancellationToken = default);
 
+    Task EnsureItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default);
+
     Task<PurchaseResultDto> PurchaseAsync(
         Guid playerId,
         ShopItemDto item,

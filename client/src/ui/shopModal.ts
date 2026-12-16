@@ -146,6 +146,7 @@ export class EconomyModal {
 
     const grid = el('div', 'shop-grid');
     for (const item of this.catalog) {
+      if (item.kind === ShopItemKind.SPELL) continue;
       grid.append(this.buildShopCard(item));
     }
     this.body.append(grid);
@@ -153,6 +154,8 @@ export class EconomyModal {
 
   private buildShopCard(item: ShopItemDto): HTMLElement {
     const isTicketReward = Boolean(item.priceTickets && item.priceTickets > 0);
+    const isWand = item.kind === ShopItemKind.WAND;
+    const isWandOwned = () => isWand && Boolean(worldStore.magic?.wands.find((wand) => wand.itemId === item.itemId)?.owned);
     const card = el('div', 'shop-card');
     card.dataset.testid = `shop-item-${item.itemId}`;
     const head = el('div', 'shop-card__head');
@@ -174,8 +177,9 @@ export class EconomyModal {
     qty.value = '1';
     qty.setAttribute('aria-label', `Количество: ${item.title}`);
     qty.dataset.testid = `shop-qty-${item.itemId}`;
+    qty.hidden = isWand;
 
-    const buyBtn = button(isTicketReward ? 'Обменять' : 'Купить', 'btn btn--primary', async () => {
+    const buyBtn = button(isTicketReward ? 'Обменять' : isWandOwned() ? 'Куплено' : 'Купить', 'btn btn--primary', async () => {
       this.audio.unlock();
       const quantity = isTicketReward ? 1 : Math.max(1, Math.min(99, Math.floor(Number(qty.value) || 1)));
       const scope = isTicketReward ? `redeem:${item.itemId}` : `ws-buy:${item.itemId}:${quantity}`;
@@ -230,13 +234,16 @@ export class EconomyModal {
         }
       } finally {
         qty.disabled = false;
-        buyBtn.disabled = false;
-        buyBtn.textContent = isTicketReward ? 'Обменять' : 'Купить';
+        buyBtn.disabled = isWandOwned();
+        buyBtn.textContent = isTicketReward ? 'Обменять' : isWandOwned() ? 'Куплено' : 'Купить';
       }
     });
+    buyBtn.disabled = isWandOwned();
 
     buyBtn.dataset.testid = isTicketReward ? `shop-redeem-${item.itemId}` : `shop-buy-${item.itemId}`;
     if (isTicketReward) {
+      actions.append(buyBtn);
+    } else if (isWand) {
       actions.append(buyBtn);
     } else {
       actions.append(qty, buyBtn);
@@ -278,15 +285,23 @@ export class EconomyModal {
     const icon = el('span', 'shop-card__icon');
     this.atlas.applyIcon(icon, `icon_${entry.itemId}`, 1);
     const textWrap = el('div');
+    const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
     textWrap.append(
-      el('div', 'list-row__title', itemTitle(entry.itemId)),
+      el('div', 'list-row__title', catalogItem?.title ?? itemTitle(entry.itemId)),
       el('div', 'list-row__sub', `Количество: ${entry.quantity}`),
     );
     main.append(icon, textWrap);
 
-    const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
     if (catalogItem?.kind === ShopItemKind.COSMETIC) {
       row.append(main, this.buildEquipButton(entry, catalogItem));
+      return row;
+    }
+
+    if (catalogItem?.kind === ShopItemKind.WAND || catalogItem?.kind === ShopItemKind.SPELL) {
+      const status = catalogItem.kind === ShopItemKind.WAND
+        ? worldStore.magic?.activeWandId === entry.itemId ? 'Активна' : 'В инвентаре'
+        : 'Выучено';
+      row.append(main, el('div', 'hint', status));
       return row;
     }
 

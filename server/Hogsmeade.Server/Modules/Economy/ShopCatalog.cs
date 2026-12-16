@@ -1,4 +1,5 @@
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Magic;
 
 namespace Hogsmeade.Server.Modules.Economy;
 
@@ -15,8 +16,8 @@ public sealed class ServerShopCatalog : IShopCatalog
     public const int MaxItemIdLength = 48;
     public const uint MaxQuantityPerOperation = 999;
 
-    private static readonly IReadOnlyList<ShopItemDto> CatalogItems =
-    [
+    private static readonly IReadOnlyList<ShopItemDto> CatalogItems = new List<ShopItemDto>
+    {
         new ShopItemDto(
             ButterbeerItemId,
             "Сливочное пиво",
@@ -94,7 +95,7 @@ public sealed class ServerShopCatalog : IShopCatalog
             "robe_midnight_snow",
             """{"slot":"robe_color","value":"midnight_snow"}""",
             PriceTickets: 5),
-    ];
+    }.Concat(MagicCatalog.ShopItems).ToArray();
 
     private static readonly Dictionary<string, ShopItemDto> ById =
         CatalogItems.ToDictionary(x => x.ItemId, StringComparer.Ordinal);
@@ -102,7 +103,7 @@ public sealed class ServerShopCatalog : IShopCatalog
     public static readonly IReadOnlySet<string> CosmeticSlots =
         new HashSet<string>(["skin_id", "robe_color", "accessory_id", "wand_trail"], StringComparer.Ordinal);
 
-    public ulong CatalogVersion => 2;
+    public ulong CatalogVersion => 3;
 
     public IReadOnlyList<ShopItemDto> Items => CatalogItems;
 

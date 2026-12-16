@@ -1,0 +1,272 @@
+using System.Text.Json;
+using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Economy;
+
+namespace Hogsmeade.Server.Modules.Magic;
+
+public sealed record WandDefinition(
+    string ItemId,
+    string Name,
+    string Description,
+    float Speed,
+    float Power,
+    float Duration,
+    long PriceGalleons)
+{
+    public string IconKey => $"icon_{ItemId}";
+}
+
+public sealed record TeacherDefinition(
+    string TeacherId,
+    string Name,
+    string Biome,
+    string BiomeName);
+
+public sealed record SpellDefinition(
+    string SpellId,
+    string Name,
+    string Description,
+    string IconKey,
+    string EffectKey,
+    string TeacherId,
+    string Biome,
+    long PriceGalleons,
+    uint CooldownMs,
+    float DurationSeconds,
+    float Power)
+{
+    public string ItemId => $"spell_{SpellId}";
+}
+
+public static class MagicCatalog
+{
+    public const string StarterWandId = "wand_rowan";
+    public const string LightSpellId = "light";
+    public const string SnowmanSpellId = "snowman";
+    public const float MaxTargetDistancePx = 320f;
+    public const int MaxActiveEffectsPerInstance = 128;
+
+    public static readonly IReadOnlyList<WandDefinition> Wands =
+    [
+        new(StarterWandId, "Учебная рябиновая палочка", "Простая палочка новичка: скорость ×1, сила ×1, длительность ×1.", 1f, 1f, 1f, 0),
+        new("wand_willow", "Ивовая палочка", "Быстрые движения и более долгие безобидные чары.", 1.2f, 1.1f, 1.25f, 35),
+        new("wand_holly", "Палочка из остролиста", "Заметно усиливает толчки и зрелищные эффекты.", 1.35f, 1.5f, 1.35f, 80),
+        new("wand_yew", "Тисовая палочка", "Высокая скорость произнесения и стойкие иллюзии.", 1.65f, 1.65f, 1.7f, 160),
+        new("wand_elder", "Бузинная палочка мастера", "Лучшие характеристики: скорость ×2, сила ×2, длительность ×2.", 2f, 2f, 2f, 320),
+    ];
+
+    public static readonly IReadOnlyList<TeacherDefinition> Teachers =
+    [
+        new("village_charms", "Профессор Пухль", "village", "Заснеженная деревня"),
+        new("village_tricks", "Мадам Лучезарная", "village", "Заснеженная деревня"),
+        new("forest_creatures", "Магистр Трюфель", "forest", "Чарованный лес"),
+        new("forest_growth", "Профессор Ветвистая", "forest", "Чарованный лес"),
+        new("lake_ice", "Леди Изморозь", "frozen_lake", "Морозное озеро"),
+        new("lake_water", "Профессор Плесень", "frozen_lake", "Морозное озеро"),
+        new("mountain_wind", "Магистр Вихревой", "highlands", "Ветреные холмы"),
+        new("mountain_echo", "Профессор Гулькина", "highlands", "Ветреные холмы"),
+        new("castle_transfiguration", "Мадам Чашкина", "castle", "Заколдованный двор"),
+        new("castle_illusions", "Профессор Мираж", "castle", "Заколдованный двор"),
+    ];
+
+    public static readonly IReadOnlyList<SpellDefinition> Spells = BuildSpells();
+    public static readonly IReadOnlyList<string> StarterItemIds =
+    [
+        StarterWandId,
+        $"spell_{LightSpellId}",
+        $"spell_{SnowmanSpellId}",
+    ];
+
+    private static readonly Dictionary<string, SpellDefinition> SpellById =
+        Spells.ToDictionary(x => x.SpellId, StringComparer.Ordinal);
+    private static readonly Dictionary<string, SpellDefinition> SpellByItemId =
+        Spells.ToDictionary(x => x.ItemId, StringComparer.Ordinal);
+    private static readonly Dictionary<string, WandDefinition> WandById =
+        Wands.ToDictionary(x => x.ItemId, StringComparer.Ordinal);
+    private static readonly Dictionary<string, TeacherDefinition> TeacherById =
+        Teachers.ToDictionary(x => x.TeacherId, StringComparer.Ordinal);
+
+    public static IReadOnlyList<ShopItemDto> ShopItems { get; } = BuildShopItems();
+
+    public static bool TryGetSpell(string? spellId, out SpellDefinition spell) =>
+        SpellById.TryGetValue(spellId ?? string.Empty, out spell!);
+
+    public static bool TryGetSpellByItemId(string? itemId, out SpellDefinition spell) =>
+        SpellByItemId.TryGetValue(itemId ?? string.Empty, out spell!);
+
+    public static bool TryGetWand(string? itemId, out WandDefinition wand) =>
+        WandById.TryGetValue(itemId ?? string.Empty, out wand!);
+
+    public static bool TryGetTeacher(string? teacherId, out TeacherDefinition teacher) =>
+        TeacherById.TryGetValue(teacherId ?? string.Empty, out teacher!);
+
+    public static TeacherDefinition TeacherForChunk(int chunkX, int chunkY)
+    {
+        var biomeIndex = FloorMod(chunkX + chunkY * 2, 5);
+        var variant = FloorMod(chunkX / 2 + chunkY / 2, 2);
+        return Teachers[biomeIndex * 2 + variant];
+    }
+
+    public static MagicState BuildMagicState(IEnumerable<InventoryItemDto> inventory)
+    {
+        var owned = inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId).ToHashSet(StringComparer.Ordinal);
+        var activeWand = Wands.Where(w => owned.Contains(w.ItemId)).OrderByDescending(w => w.PriceGalleons).FirstOrDefault() ?? Wands[0];
+        var state = new MagicState { ActiveWandId = activeWand.ItemId };
+        state.Wands.Add(Wands.Select(w => new WandDescriptor
+        {
+            ItemId = w.ItemId,
+            Name = w.Name,
+            Description = w.Description,
+            IconKey = w.IconKey,
+            Speed = w.Speed,
+            Power = w.Power,
+            Duration = w.Duration,
+            PriceGalleons = w.PriceGalleons,
+            Owned = owned.Contains(w.ItemId),
+        }));
+        state.Spells.Add(Spells.Select(s => new SpellDescriptor
+        {
+            SpellId = s.SpellId,
+            Name = s.Name,
+            Description = s.Description,
+            IconKey = s.IconKey,
+            EffectKey = s.EffectKey,
+            TeacherId = s.TeacherId,
+            Biome = s.Biome,
+            PriceGalleons = s.PriceGalleons,
+            Learned = owned.Contains(s.ItemId),
+            CooldownMs = s.CooldownMs,
+            DurationSeconds = s.DurationSeconds,
+            Power = s.Power,
+        }));
+        return state;
+    }
+
+    private static IReadOnlyList<SpellDefinition> BuildSpells()
+    {
+        var spells = new List<SpellDefinition>(52)
+        {
+            Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12),
+            Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60),
+        };
+
+        string[,] learned =
+        {
+            { "push", "Толчок", "Безболезненно отодвигает другого персонажа на небольшое расстояние.", "💨", "push" },
+            { "bubbles", "Мыльные пузыри", "Выпускает стайку переливающихся пузырей.", "🫧", "bubbles" },
+            { "feathers", "Перьевой вихрь", "Подбрасывает мягкие перья, которые медленно опускаются.", "🪶", "feathers" },
+            { "giggle", "Хихикающие чары", "Над целью появляются весёлые нотки смеха.", "😄", "giggle" },
+            { "confetti", "Конфетти-вспышка", "Устраивает безобидный взрыв разноцветного конфетти.", "🎊", "confetti" },
+
+            { "snowflakes", "Снежный хоровод", "Закручивает снежинки в маленький хоровод.", "❄️", "snowflakes" },
+            { "sparkle", "Звёздная пыль", "Осыпает выбранное место мерцающей пылью.", "🌟", "sparkle" },
+            { "rainbow", "Карманная радуга", "На несколько секунд рисует маленькую радугу.", "🌈", "rainbow" },
+            { "butterflies", "Светлые бабочки", "Призывает порхающих сказочных бабочек.", "🦋", "butterflies" },
+            { "music", "Мелодия метлы", "Проигрывает видимую мелодию из золотых нот.", "🎵", "music" },
+
+            { "toad", "Совесть жабы", "Призывает жабу, которая один раз важно квакает.", "🐸", "summon" },
+            { "rabbit", "Снежный кролик", "Создаёт кролика, оставляющего исчезающие следы.", "🐇", "summon" },
+            { "owl", "Почтовая сова", "Сова здоровается и показывает пустое письмо.", "🦉", "summon" },
+            { "cat", "Кот-напоказ", "Призывает кота, который гордо принимает позу.", "🐈", "summon" },
+            { "mouse", "Мышь-невидимка", "Мышь появляется, пищит и снова исчезает.", "🐁", "summon" },
+
+            { "flower", "Мгновенный цветок", "Выращивает цветок даже в сугробе.", "🌻", "nature" },
+            { "leaf", "Танец листьев", "Поднимает в воздух кружение золотых листьев.", "🍂", "nature" },
+            { "mushroom", "Сказочный гриб", "Выращивает безобидный светящийся гриб.", "🍄", "nature" },
+            { "acorn", "Жёлудь-попрыгун", "Призывает жёлудь, который весело подпрыгивает.", "🌰", "nature" },
+            { "pinecone", "Шишка-зонтик", "Раскрывает шишку в крошечный декоративный зонтик.", "🌲", "nature" },
+
+            { "ice_sparkle", "Ледяной блеск", "Покрывает место узорами сверкающего инея.", "💎", "ice" },
+            { "snow_angel", "Снежный ангел", "Оставляет временный отпечаток крыльев на снегу.", "👼", "snowflakes" },
+            { "icicle", "Сосулька-свистулька", "Создаёт сосульку, которая мелодично свистит.", "🧊", "ice" },
+            { "skate", "Коньковый след", "Рисует на земле причудливую ледяную восьмёрку.", "⛸️", "ice" },
+            { "frost_runes", "Морозные руны", "Высвечивает несколько таинственных ледяных рун.", "❄️", "ice" },
+
+            { "fish", "Золотая рыбка", "Призывает рыбку, плывущую по воздуху кругами.", "🐟", "water" },
+            { "water_orb", "Водяной шар", "Создаёт прозрачный шар с крошечной волной внутри.", "🔮", "water" },
+            { "mist", "Туманная завеса", "Напускает небольшое облако мягкого тумана.", "🌫️", "mist" },
+            { "droplets", "Дождь наоборот", "Заставляет капли подниматься вверх.", "💧", "water" },
+            { "paper_boat", "Бумажный кораблик", "Запускает кораблик, плывущий по невидимой луже.", "⛵", "water" },
+
+            { "gust", "Ветер в рукавах", "Поднимает забавный вихрь из снежной пыли.", "🌬️", "wind" },
+            { "cloud", "Облако для шляпы", "Создаёт облачко, которое пытается стать шляпой.", "☁️", "mist" },
+            { "kite", "Воздушный змей", "Запускает змея на невидимой нити.", "🪁", "wind" },
+            { "scarf", "Шарф-призрак", "Показывает парящий шарф, который развевается сам.", "🧣", "wind" },
+            { "paper_bird", "Бумажная птица", "Складывает из света порхающую птицу.", "🕊️", "butterflies" },
+
+            { "echo", "Визуальное эхо", "Показывает три постепенно исчезающих отголоска заклинания.", "📣", "echo" },
+            { "drum", "Барабанная дробь", "Вызывает круги от неслышной торжественной дроби.", "🥁", "echo" },
+            { "bell", "Серебряный колокольчик", "Над целью расходятся музыкальные круги.", "🔔", "music" },
+            { "hooting", "Совиный хор", "Три ноты отвечают друг другу как совы.", "🎶", "music" },
+            { "thunder", "Гром в перчатке", "Показывает крошечную безопасную молнию и облачко.", "⚡", "sparkle" },
+
+            { "teacup", "Чашка-пируэт", "Призывает чашку, исполняющую чайное па.", "🍵", "summon" },
+            { "hat", "Шляпный фокус", "Шляпа подпрыгивает и изображает поклон.", "🎩", "summon" },
+            { "book", "Книга-бабочка", "Раскрытая книга машет страницами как крыльями.", "📖", "butterflies" },
+            { "candle", "Танцующая свеча", "Свеча плавает в воздухе и рисует круги светом.", "🕯️", "light" },
+            { "clock", "Часы-торопыги", "Часы на мгновение показывают время чаепития.", "🕰️", "echo" },
+
+            { "ghost", "Призрак-конфетка", "Милый призрак появляется и смущённо машет.", "👻", "mist" },
+            { "mirror", "Зеркальный двойник", "Создаёт мерцающий силуэт, повторяющий поклон.", "🪞", "echo" },
+            { "stars", "Созвездие дня", "Складывает звёзды в временное смешное созвездие.", "⭐", "sparkle" },
+            { "moon", "Луна на верёвочке", "Опускает маленькую светящуюся луну над целью.", "🌙", "light" },
+            { "fireworks", "Фейерверк без бабаха", "Запускает тихий фейерверк из искр и сердечек.", "🎆", "fireworks" },
+        };
+
+        for (var i = 0; i < learned.GetLength(0); i++)
+        {
+            var teacher = Teachers[i / 5];
+            spells.Add(new SpellDefinition(
+                learned[i, 0],
+                learned[i, 1],
+                learned[i, 2],
+                learned[i, 3],
+                learned[i, 4],
+                teacher.TeacherId,
+                teacher.Biome,
+                8 + (i / 5) * 3 + (i % 5) * 2,
+                (uint)(900 + (i % 5) * 100),
+                6 + (i % 5),
+                1f + (i % 5) * 0.15f));
+        }
+
+        return spells;
+    }
+
+    private static SpellDefinition Starter(
+        string id,
+        string name,
+        string description,
+        string icon,
+        string effect,
+        float duration) =>
+        new(id, name, description, icon, effect, string.Empty, "village", 0, id == LightSpellId ? 700u : 1200u, duration, 1f);
+
+    private static IReadOnlyList<ShopItemDto> BuildShopItems()
+    {
+        var items = new List<ShopItemDto>(Wands.Count + Spells.Count);
+        items.AddRange(Wands.Select(w => new ShopItemDto(
+            w.ItemId,
+            w.Name,
+            w.Description,
+            ShopItemKind.Wand,
+            w.PriceGalleons,
+            w.IconKey,
+            JsonSerializer.Serialize(new { speed = w.Speed, power = w.Power, duration = w.Duration }))));
+        items.AddRange(Spells.Select(s => new ShopItemDto(
+            s.ItemId,
+            s.Name,
+            s.Description,
+            ShopItemKind.Spell,
+            s.PriceGalleons,
+            s.IconKey,
+            JsonSerializer.Serialize(new { spellId = s.SpellId, teacherId = s.TeacherId, biome = s.Biome }))));
+        return items;
+    }
+
+    private static int FloorMod(int value, int divisor)
+    {
+        var result = value % divisor;
+        return result < 0 ? result + divisor : result;
+    }
+}

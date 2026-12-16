@@ -16,6 +16,7 @@ export interface InputCallbacks {
   onEscape: () => void;
   onToggleMenu: () => void;
   onToggleInventory: () => void;
+  onToggleSpellbook: () => void;
   onInteract: () => void;
 }
 
@@ -54,6 +55,7 @@ export class GameInputController {
   private lastSentFacing: Direction = Direction.DOWN;
   private lastSentAtMs = Number.NEGATIVE_INFINITY;
   private clientTick = 0n;
+  private lastSpellCastAtMs = Number.NEGATIVE_INFINITY;
   private facing: Direction = Direction.DOWN;
   private enabled = true;
   private readonly scratchWorldPoint = new Phaser.Math.Vector2();
@@ -85,6 +87,8 @@ export class GameInputController {
       throwQueued: this.throwQueued,
       mouseThrowHeld: this.mouseThrowHeld,
       snowballCooldownRemainingMs: this.snowballCooldown.remainingMs(performance.now()),
+      selectedSpellId: worldStore.selectedSpellId,
+      spellCooldownRemainingMs: Math.max(0, Math.ceil(this.lastSpellCastAtMs + this.selectedSpellCooldownMs() - performance.now())),
       joystick: { x: this.joystickX, y: this.joystickY },
       keysDown: down,
       lastSentAgeMs: Number.isFinite(this.lastSentAtMs) ? Math.round(performance.now() - this.lastSentAtMs) : null,
@@ -109,11 +113,13 @@ export class GameInputController {
         ESC: Phaser.Input.Keyboard.KeyCodes.ESC,
         M: Phaser.Input.Keyboard.KeyCodes.M,
         I: Phaser.Input.Keyboard.KeyCodes.I,
+        B: Phaser.Input.Keyboard.KeyCodes.B,
       }) as Record<string, Phaser.Input.Keyboard.Key>;
       this.bindKeyDown('E', () => { this.interactQueued = true; });
       this.bindKeyDown('ESC', () => this.callbacks.onEscape());
       this.bindKeyDown('M', () => this.callbacks.onToggleMenu());
       this.bindKeyDown('I', () => this.callbacks.onToggleInventory());
+      this.bindKeyDown('B', () => this.callbacks.onToggleSpellbook());
     }
 
     scene.input.on('pointermove', this.onPointerMove, this);
@@ -302,16 +308,32 @@ export class GameInputController {
 
   private throwSnowball(fromX: number, fromY: number, nowMs: number): boolean {
     if (worldStore.seatId) return false;
-    if (!this.snowballCooldown.canThrow(nowMs)) return false;
+    const spell = worldStore.getSelectedSpell();
+    if (!spell && !this.snowballCooldown.canThrow(nowMs)) return false;
+    if (spell && nowMs - this.lastSpellCastAtMs < this.selectedSpellCooldownMs()) return false;
     const dx = this.aim.worldX - fromX;
     const dy = this.aim.worldY - fromY;
     if (Math.hypot(dx, dy) < 8) return true;
-    if (!this.snowballCooldown.tryAcquire(nowMs)) return false;
     const throwDir = directionFromVector(dx, dy, this.facing);
     this.facing = throwDir;
     const seq = realtimeClient.predictor.lastIssuedSeq;
-    realtimeClient.sendThrowSnowball(seq, { x: Math.round(this.aim.worldX), y: Math.round(this.aim.worldY) }, throwDir);
+    const target = { x: Math.round(this.aim.worldX), y: Math.round(this.aim.worldY) };
+    if (spell) {
+      if (!worldStore.getActiveWand()) return true;
+      this.lastSpellCastAtMs = nowMs;
+      realtimeClient.sendCastSpell(seq, spell.spellId, target, throwDir);
+    } else {
+      if (!this.snowballCooldown.tryAcquire(nowMs)) return false;
+      realtimeClient.sendThrowSnowball(seq, target, throwDir);
+    }
     return true;
+  }
+
+  private selectedSpellCooldownMs(): number {
+    const spell = worldStore.getSelectedSpell();
+    if (!spell) return 0;
+    const speed = worldStore.getActiveWand()?.speed ?? 1;
+    return Math.max(275, spell.cooldownMs / Math.max(0.1, speed));
   }
 
   private updateClearSnow(nowMs: number, selfX: number, selfY: number): void {

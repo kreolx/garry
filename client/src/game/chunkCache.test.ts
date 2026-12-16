@@ -41,6 +41,7 @@ function makeChunk(
     npcs: [],
     snowDeltas: snow,
     interiors,
+    biome: 'village',
   };
 }
 

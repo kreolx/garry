@@ -8,6 +8,7 @@ export interface HudActions {
   onOpenShop: () => void;
   onOpenInventory: () => void;
   onOpenGames: () => void;
+  onOpenSpells: () => void;
   onOpenMenu: () => void;
   onOpenPayments: () => void;
   paymentsLabel?: string | null;
@@ -27,6 +28,7 @@ export class Hud {
   private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
+  private spellButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
   private promptKey!: HTMLElement;
   private promptLabel!: HTMLElement;
@@ -96,6 +98,7 @@ export class Hud {
       ['🛒 Магазин', 'hud-shop', () => { this.audio.play('ui'); this.actions.onOpenShop(); }],
       ['🎒 Инвентарь', 'hud-inventory', () => { this.audio.play('ui'); this.actions.onOpenInventory(); }],
       ['🎲 Игры', 'hud-games', () => { this.audio.play('ui'); this.actions.onOpenGames(); }],
+      ['📖 Заклинания', 'hud-spells', () => { this.audio.play('ui'); this.actions.onOpenSpells(); }],
     ];
     if (this.actions.paymentsLabel) {
       navDefs.push([
@@ -115,6 +118,7 @@ export class Hud {
       btn.setAttribute('aria-label', label);
       btn.title = label;
       btn.dataset.testid = testId;
+      if (testId === 'hud-spells') this.spellButton = btn;
       nav.append(btn);
     }
     topRight.append(wallet, nav);
@@ -139,6 +143,8 @@ export class Hud {
       worldStore.on('status', () => this.refreshStatus()),
       worldStore.on('instance', () => this.refreshInstance()),
       worldStore.on('wallet', () => this.refreshWallet()),
+      worldStore.on('magic', () => this.refreshMagic()),
+      worldStore.on('magic-selection', () => this.refreshMagic()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
         if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
@@ -173,6 +179,20 @@ export class Hud {
     this.refreshStatus();
     this.refreshInstance();
     this.refreshWallet();
+    this.refreshMagic();
+  }
+
+  private refreshMagic(): void {
+    if (!this.spellButton) return;
+    const spell = worldStore.getSelectedSpell();
+    const label = spell ? `${spell.iconKey} ${spell.name}` : '📖 Заклинания';
+    const [icon, text] = splitNavLabel(label);
+    clear(this.spellButton);
+    this.spellButton.append(
+      el('span', 'hud-nav__icon', icon),
+      el('span', 'hud-nav__text', text),
+    );
+    this.spellButton.setAttribute('aria-label', spell ? `Книга заклинаний. Выбрано: ${spell.name}` : 'Книга заклинаний');
   }
 
   setTouchMode(isTouch: boolean): void {

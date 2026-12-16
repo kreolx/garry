@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CastSpell,
   ChunkRequest,
   ClientHello,
   ClearSnow,
   Envelope,
   ErrorCode,
   InputCommand,
+  MagicState,
   MessageType,
   MiniGameCommand,
   PurchaseRequest,
   Snapshot,
+  SpellEffect,
   ThrowSnowball,
   TransferBegin,
   TransferComplete,
@@ -105,6 +108,33 @@ describe('protocol codec', () => {
     const wallet = decodeEnvelope(frames[7]).payload as WalletBalance;
     expect(wallet.galleons).toBe(100n);
     expect(wallet.tickets).toBe(3n);
+  });
+
+  it('roundtrips magic catalog, cast command and server effect', () => {
+    const cast = decodeEnvelope(encodeEnvelope(MessageType.CAST_SPELL, CastSpell.create({
+      inputSeq: 9n,
+      spellId: 'snowman',
+      targetPosition: { x: 944, y: 1040 },
+    })));
+    expect((cast.payload as CastSpell).spellId).toBe('snowman');
+    expect((cast.payload as CastSpell).inputSeq).toBe(9n);
+
+    const state = decodeEnvelope(encodeEnvelope(MessageType.MAGIC_STATE, MagicState.create({
+      activeWandId: 'wand_rowan',
+      spells: [{ spellId: 'light', name: 'Свет', iconKey: '✨', learned: true }],
+      wands: [{ itemId: 'wand_rowan', speed: 1, power: 1, duration: 1, owned: true }],
+    })));
+    expect((state.payload as MagicState).spells[0].learned).toBe(true);
+
+    const effect = decodeEnvelope(encodeEnvelope(MessageType.SPELL_EFFECT, SpellEffect.create({
+      effectId: 'fx-1',
+      spellId: 'light',
+      ownerPlayerId: 'player-1',
+      expiresAtUnixMs: 123456n,
+      power: 1.5,
+    })));
+    expect((effect.payload as SpellEffect).expiresAtUnixMs).toBe(123456n);
+    expect((effect.payload as SpellEffect).power).toBe(1.5);
   });
 
   it('rejects empty, oversized, wrong-version and unspecified frames', () => {

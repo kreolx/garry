@@ -26,6 +26,10 @@ const DIALOGUES: Record<string, string[]> = {
     'В Взрывающейся шашке пара с фейерверком отнимает два очка. Память здесь важнее скорости.',
     'Слышали про шахматные задачи? Три неверных хода — и придётся начинать заново.',
   ],
+  spell_teacher: [
+    'Каждое заклинание здесь безопасно и предназначено только для веселья. Выбирайте урок — и галлеоны спишутся один раз.',
+    'После обучения откройте книгу заклинаний клавишей B и выберите нужные чары.',
+  ],
   villager: [
     'Чтобы встретиться с другом, введите его ID экземпляра на экране входа или в меню.',
     'Снежки безвредны: попадания просто считаются над головой. Никакого урона, только зимнее веселье!',
@@ -100,6 +104,10 @@ export class NpcDialogue {
       }));
     }
 
+    if (npc.role === 'spell_teacher') {
+      this.appendTeacherSpells(actions, npc);
+    }
+
     actions.append(
       button('💬 Поговорить', 'btn btn--ghost', () => {
         this.audio.play('ui');
@@ -112,6 +120,49 @@ export class NpcDialogue {
     box.append(actions);
     this.box = box;
     this.root.append(box);
+  }
+
+  private appendTeacherSpells(actions: HTMLElement, npc: NpcDescriptor): void {
+    const spells = worldStore.magic?.spells.filter((spell) => spell.teacherId === npc.dialogueId) ?? [];
+    const lessons = el('div', 'teacher-lessons');
+    for (const spell of spells) {
+      const learnBtn = button(
+        spell.learned ? `${spell.iconKey} ${spell.name} · выучено` : `${spell.iconKey} ${spell.name} · ${spell.priceGalleons} гал.`,
+        'btn btn--sm teacher-lesson',
+        async () => {
+          if (this.buyPending || spell.learned) return;
+          this.buyPending = true;
+          learnBtn.disabled = true;
+          learnBtn.textContent = `${spell.iconKey} ${spell.name} · обучение…`;
+          try {
+            const result = await realtimeClient.requestInteraction(npc.npcId, InteractionKind.LEARN_SPELL, spell.spellId);
+            this.setLine(result.message);
+            if (result.success) {
+              this.audio.play('purchase');
+              spell.learned = true;
+              learnBtn.textContent = `${spell.iconKey} ${spell.name} · выучено`;
+            } else {
+              learnBtn.disabled = false;
+              learnBtn.textContent = `${spell.iconKey} ${spell.name} · ${spell.priceGalleons} гал.`;
+            }
+          } catch (error) {
+            this.setLine(error instanceof Error ? error.message : 'Сервер не ответил. Попробуйте ещё раз.');
+            learnBtn.disabled = false;
+            learnBtn.textContent = `${spell.iconKey} ${spell.name} · ${spell.priceGalleons} гал.`;
+          } finally {
+            this.buyPending = false;
+          }
+        },
+      );
+      learnBtn.disabled = spell.learned;
+      learnBtn.title = spell.description;
+      learnBtn.dataset.testid = `learn-${spell.spellId}`;
+      lessons.append(learnBtn);
+    }
+    if (spells.length === 0) {
+      lessons.append(el('div', 'hint', 'Список уроков появится после загрузки книги заклинаний.'));
+    }
+    actions.append(lessons);
   }
 
   close(): void {
@@ -146,6 +197,7 @@ function roleLabel(role: string): string {
     case 'shopkeeper': return 'Торговец';
     case 'resident': return 'Житель';
     case 'patron': return 'Посетитель';
+    case 'spell_teacher': return 'Учитель заклинаний';
     default: return 'Житель деревни';
   }
 }

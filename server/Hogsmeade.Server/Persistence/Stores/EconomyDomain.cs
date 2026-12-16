@@ -72,6 +72,21 @@ internal static class EconomyDomain
                 null);
         }
 
+        if (item.Kind is ShopItemKind.Wand or ShopItemKind.Spell)
+        {
+            if (quantity != 1)
+            {
+                return Failure(ErrorCode.InvalidPayload, "Палочки и заклинания приобретаются по одному.");
+            }
+
+            if (snapshot.CurrentInventoryQuantity > 0)
+            {
+                return Failure(ErrorCode.Conflict, item.Kind == ShopItemKind.Spell
+                    ? "Это заклинание уже выучено."
+                    : "Эта палочка уже есть в инвентаре.");
+            }
+        }
+
         if (item.PriceTickets is > 0 || item.PriceGalleons <= 0)
         {
             return Failure(ErrorCode.InvalidPayload, "Товар нельзя купить за галлеоны.");

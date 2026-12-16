@@ -22,6 +22,7 @@ import { EconomyModal } from './ui/shopModal';
 import { detectTouchDevice, TouchControls } from './ui/touchControls';
 import { WinterAtlas } from './art/atlas';
 import { NpcDialogue } from './ui/dialogue';
+import { MagicModal } from './ui/magicModal';
 
 class HogsmeadeApp {
   private readonly gameContainer: HTMLElement;
@@ -42,6 +43,7 @@ class HogsmeadeApp {
   private hud: Hud | null = null;
   private touchControls: TouchControls | null = null;
   private economyModal: EconomyModal | null = null;
+  private magicModal: MagicModal | null = null;
   private devMockModal: DevMockModal | null = null;
   private vkVotesModal: VkVotesModal | null = null;
   private authConfig: AuthConfigDto | null = null;
@@ -157,6 +159,7 @@ class HogsmeadeApp {
           settings: this.settings,
           settingsSync: this.settingsSync,
         });
+        this.magicModal = new MagicModal(modalRoot, this.audio);
         if (this.isTouch) {
           this.enableTouchControls();
         }
@@ -183,12 +186,14 @@ class HogsmeadeApp {
       onEscape: () => this.handleEscape(),
       onToggleMenu: () => this.menuModal?.open(),
       onToggleInventory: () => this.economyModal?.open('inventory'),
+      onToggleSpellbook: () => this.magicModal?.open(),
     });
 
     this.hud = new Hud(hudRoot, this.audio, {
       onOpenShop: () => this.economyModal?.open('shop'),
       onOpenInventory: () => this.economyModal?.open('inventory'),
       onOpenGames: () => this.minigames?.open(),
+      onOpenSpells: () => this.magicModal?.open(),
       onOpenMenu: () => this.menuModal?.open(),
       onOpenPayments: () => {
         this.vkVotesModal?.open();
@@ -258,6 +263,7 @@ class HogsmeadeApp {
     if (this.vkVotesModal?.isOpen) { this.vkVotesModal.close(); return; }
     if (this.devMockModal?.isOpen) { this.devMockModal.close(); return; }
     if (this.economyModal?.isOpen) { this.economyModal.close(); return; }
+    if (this.magicModal?.isOpen) { this.magicModal.close(); return; }
     if (this.menuModal?.isOpen) { this.menuModal.close(); return; }
     if (this.dialogue?.isOpen) { this.dialogue.close(); return; }
     this.menuModal?.open();
@@ -265,7 +271,7 @@ class HogsmeadeApp {
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    const anyModalOpen = this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.devMockModal?.isOpen || this.economyModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
+    const anyModalOpen = this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.devMockModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
     if (anyModalOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -303,6 +309,8 @@ class HogsmeadeApp {
     this.vkVotesModal = null;
     this.activeSession = null;
     this.economyModal?.destroy();
+    this.magicModal?.destroy();
+    this.magicModal = null;
     this.menuModal?.destroy();
     this.dialogue?.destroy();
     this.touchControls?.destroy();

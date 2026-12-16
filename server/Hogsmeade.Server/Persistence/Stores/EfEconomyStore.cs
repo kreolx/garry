@@ -28,6 +28,44 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
+    public Task EnsureItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            await EnsureAccountAsync(db, playerId, null, now, ct);
+            var uniqueIds = itemIds.Distinct(StringComparer.Ordinal).ToArray();
+            var existing = await db.InventoryItems
+                .Where(x => x.PlayerId == playerId && uniqueIds.Contains(x.ItemId))
+                .ToDictionaryAsync(x => x.ItemId, StringComparer.Ordinal, ct);
+            foreach (var itemId in uniqueIds)
+            {
+                if (existing.TryGetValue(itemId, out var item))
+                {
+                    if (item.Quantity <= 0)
+                    {
+                        item.Quantity = 1;
+                        item.UpdatedAtUtc = now;
+                    }
+                    continue;
+                }
+
+                db.InventoryItems.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    PlayerId = playerId,
+                    ItemId = itemId,
+                    Quantity = 1,
+                    AcquiredAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+            }
+
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, logger, cancellationToken);
+    }
+
     public Task<PurchaseResultDto> PurchaseAsync(
         Guid playerId,
         ShopItemDto item,

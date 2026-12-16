@@ -1,5 +1,6 @@
 import { GameInputController } from '../game/input';
 import { el } from './dom';
+import { worldStore } from '../game/worldStore';
 
 export function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
@@ -17,10 +18,15 @@ export class TouchControls {
   private aimKnob!: HTMLElement;
   private clearBtn!: HTMLButtonElement;
   private interactBtn!: HTMLButtonElement;
+  private throwBtn!: HTMLButtonElement;
+  private readonly unsubscribeMagic: () => void;
+  private readonly unsubscribeSelection: () => void;
 
   constructor(root: HTMLElement, input: GameInputController) {
     this.root = root;
     this.input = input;
+    this.unsubscribeMagic = worldStore.on('magic', () => this.refreshThrowButton());
+    this.unsubscribeSelection = worldStore.on('magic-selection', () => this.refreshThrowButton());
   }
 
   mount(): void {
@@ -44,17 +50,17 @@ export class TouchControls {
     this.interactBtn.setAttribute('aria-label', 'Взаимодействовать');
     this.interactBtn.dataset.testid = 'touch-interact';
 
-    const throwBtn = el('button', 'touch-btn touch-btn--throw', '❄') as HTMLButtonElement;
-    throwBtn.type = 'button';
-    throwBtn.setAttribute('aria-label', 'Бросить снежок');
-    throwBtn.dataset.testid = 'touch-throw';
+    this.throwBtn = el('button', 'touch-btn touch-btn--throw', '❄') as HTMLButtonElement;
+    this.throwBtn.type = 'button';
+    this.throwBtn.dataset.testid = 'touch-throw';
+    this.refreshThrowButton();
 
     this.clearBtn = el('button', 'touch-btn touch-btn--clear', '🧹') as HTMLButtonElement;
     this.clearBtn.type = 'button';
     this.clearBtn.setAttribute('aria-label', 'Удерживать для очистки снега');
     this.clearBtn.dataset.testid = 'touch-clear';
 
-    actions.append(this.interactBtn, throwBtn, this.clearBtn);
+    actions.append(this.interactBtn, this.throwBtn, this.clearBtn);
     wrap.append(moveStick, aimStick, actions);
     this.root.append(wrap);
 
@@ -68,12 +74,19 @@ export class TouchControls {
     }, (id) => { this.aimPointerId = id; }, () => this.aimPointerId, 34, true);
 
     this.bindButton(this.interactBtn, () => this.input.queueInteract());
-    this.bindButton(throwBtn, () => this.input.queueThrow());
+    this.bindButton(this.throwBtn, () => this.input.queueThrow());
     this.bindHoldButton(this.clearBtn, (held) => this.input.setClearHeld(held));
   }
 
   setContextLabel(label: string): void {
     if (this.interactBtn) this.interactBtn.textContent = label;
+  }
+
+  private refreshThrowButton(): void {
+    if (!this.throwBtn) return;
+    const spell = worldStore.getSelectedSpell();
+    this.throwBtn.textContent = spell?.iconKey ?? '❄';
+    this.throwBtn.setAttribute('aria-label', spell ? `Применить заклинание: ${spell.name}` : 'Бросить снежок');
   }
 
   private bindStick(
@@ -168,6 +181,8 @@ export class TouchControls {
   }
 
   destroy(): void {
+    this.unsubscribeMagic();
+    this.unsubscribeSelection();
     this.input.setJoystick(0, 0);
     this.input.setClearHeld(false);
   }

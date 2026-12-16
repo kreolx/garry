@@ -1,5 +1,6 @@
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Persistence.Stores;
 
 namespace Hogsmeade.Tests.Economy;
@@ -45,7 +46,7 @@ public sealed class EconomyServiceTests
         Assert.True(butterbeer.ConsumeEffect.CosmeticOnly);
         Assert.Contains(catalog.Items, x => x.Kind == ShopItemKind.Cosmetic);
         Assert.DoesNotContain(catalog.Items, x => x.ItemId.Contains("ticket", StringComparison.OrdinalIgnoreCase));
-        Assert.All(catalog.Items, x => Assert.True(x.PriceGalleons > 0 || x.PriceTickets > 0));
+        Assert.All(catalog.Items, x => Assert.True(x.PriceGalleons > 0 || x.PriceTickets > 0 || MagicCatalog.StarterItemIds.Contains(x.ItemId)));
     }
 
     [Fact]

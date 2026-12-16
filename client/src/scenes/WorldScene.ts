@@ -6,6 +6,7 @@ import {
   InteractionKind,
   NpcDescriptor,
   SeatDescriptor,
+  SpellEffect,
 } from '../generated/game';
 import { CHUNK_SIZE_PX, MAX_DPR, TILE_SIZE_PX } from '../config';
 import { ATLAS_KEY, normalizeRobeKey, WinterAtlas } from '../art/atlas';
@@ -48,6 +49,7 @@ export interface WorldSceneHooks {
   onEscape: () => void;
   onToggleMenu: () => void;
   onToggleInventory: () => void;
+  onToggleSpellbook: () => void;
 }
 
 export const RENDERER_INFO_REGISTRY_KEY = 'rendererInfo';
@@ -76,6 +78,10 @@ interface PlayerView {
   currentAnim: string;
   lastX: number;
   lastY: number;
+}
+
+interface SpellEffectView {
+  container: Phaser.GameObjects.Container;
 }
 
 interface Particle {
@@ -123,6 +129,7 @@ export class WorldScene extends Phaser.Scene {
   private outdoorNpcLruCounter = 0;
   private readonly snowballSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly previousSnowballPositions = new Map<string, { x: number; y: number }>();
+  private readonly spellEffectViews = new Map<string, SpellEffectView>();
 
   private snowballPool!: ObjectPool<Phaser.GameObjects.Sprite>;
   private particles!: ObjectPool<Particle>;
@@ -208,6 +215,7 @@ export class WorldScene extends Phaser.Scene {
       onEscape: () => this.hooks.onEscape(),
       onToggleMenu: () => this.hooks.onToggleMenu(),
       onToggleInventory: () => this.hooks.onToggleInventory(),
+      onToggleSpellbook: () => this.hooks.onToggleSpellbook(),
       onInteract: () => this.performInteraction(),
     });
 
@@ -257,6 +265,14 @@ export class WorldScene extends Phaser.Scene {
           this.audio.play('hit', 0.6);
         }
         void hits;
+      }),
+      worldStore.on('spell-effect', (effect) => {
+        const pos = vec2OrZero(effect.position);
+        const frame = effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
+          : effect.effectKey === 'snowflakes' || effect.effectKey === 'ice' ? 'fx_flake_2'
+            : effect.effectKey === 'mist' ? 'fx_steam' : 'fx_sparkle';
+        this.spawnBurst(pos.x, pos.y - 20, frame, Math.round(8 * effect.power), 65, 0.9, 30);
+        if (effect.ownerPlayerId === worldStore.playerId) this.audio.play('consume', 0.65);
       }),
       worldStore.on('instance', () => {
         // District handoff / reconnect: drop desired bounds and sync on the next
@@ -312,6 +328,7 @@ export class WorldScene extends Phaser.Scene {
     this.syncOutdoorNpcsProgress(now);
     this.renderPlayers(dt, now);
     this.renderSnowballs();
+    this.renderSpellEffects();
     this.updateParticles(dt);
     this.updateSnowfall(dt, time);
     this.updateCosmeticEffects(dt, now);
@@ -807,6 +824,73 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  private renderSpellEffects(): void {
+    const nowUnixMs = realtimeClient.interpolator.estimateServerUnixMs();
+    for (const [id, effect] of worldStore.spellEffects) {
+      if (Number(effect.expiresAtUnixMs) <= nowUnixMs) {
+        worldStore.spellEffects.delete(id);
+        this.spellEffectViews.get(id)?.container.destroy();
+        this.spellEffectViews.delete(id);
+        continue;
+      }
+
+      let view = this.spellEffectViews.get(id);
+      if (!view) {
+        view = { container: this.createSpellEffectView(effect) };
+        this.spellEffectViews.set(id, view);
+      }
+
+      let position = vec2OrZero(effect.position);
+      if (effect.effectKey === 'light') {
+        position = effect.ownerPlayerId === worldStore.playerId
+          ? { ...realtimeClient.predictor.renderPosition }
+          : worldStore.players.get(effect.ownerPlayerId) ?? position;
+      } else if (effect.targetPlayerId) {
+        const target = effect.targetPlayerId === worldStore.playerId
+          ? realtimeClient.predictor.renderPosition
+          : worldStore.players.get(effect.targetPlayerId);
+        if (target) position = target;
+      }
+      view.container.setPosition(position.x, position.y).setDepth(worldDepth(position.y, 400));
+      const remaining = Number(effect.expiresAtUnixMs) - nowUnixMs;
+      view.container.setAlpha(remaining < 700 ? Math.max(0, remaining / 700) : 1);
+    }
+
+    for (const [id, view] of this.spellEffectViews) {
+      if (!worldStore.spellEffects.has(id)) {
+        view.container.destroy();
+        this.spellEffectViews.delete(id);
+      }
+    }
+  }
+
+  private createSpellEffectView(effect: SpellEffect): Phaser.GameObjects.Container {
+    if (effect.effectKey === 'snowman') {
+      const snowman = this.add.image(0, 0, ATLAS_KEY, 'decor_snowman').setOrigin(0.5, 0.92);
+      return this.add.container(0, 0, [snowman]);
+    }
+
+    const spell = worldStore.magic?.spells.find((candidate) => candidate.spellId === effect.spellId);
+    const children: Phaser.GameObjects.GameObject[] = [];
+    if (effect.effectKey === 'light') {
+      const glow = this.add.image(0, -38, ATLAS_KEY, 'fx_glow_warm')
+        .setScale(0.65 * Math.max(0.8, effect.power))
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.85);
+      children.push(glow);
+    }
+    const icon = this.add.text(0, effect.effectKey === 'light' ? -44 : -24, spell?.iconKey ?? '✨', {
+      fontFamily: 'system-ui, sans-serif',
+      fontSize: `${Math.round(22 * Math.min(1.8, Math.max(0.8, effect.power)))}px`,
+    }).setOrigin(0.5);
+    children.push(icon);
+    const container = this.add.container(0, 0, children);
+    if (!this.settings.reducedMotion) {
+      this.tweens.add({ targets: icon, y: icon.y - 7, duration: 700, yoyo: true, repeat: -1 });
+    }
+    return container;
+  }
+
   private syncInterior(now: number): void {
     const interiorId = worldStore.interiorId;
     if (!interiorId) return;
@@ -977,7 +1061,7 @@ export class WorldScene extends Phaser.Scene {
           return {
             type: 'npc',
             id: npc.npcId,
-            label: npc.role === 'barkeeper' ? `${npc.displayName} (пиво / разговор)` : `Поговорить: ${npc.displayName}`,
+            label: npc.role === 'barkeeper' ? `${npc.displayName} (пиво / разговор)` : npc.role === 'spell_teacher' ? `Учиться: ${npc.displayName}` : `Поговорить: ${npc.displayName}`,
             x: np.x,
             y: np.y,
             npc,
@@ -1048,7 +1132,7 @@ export class WorldScene extends Phaser.Scene {
         bestNpc = {
           type: 'npc',
           id: view.npcId,
-          label: `Поговорить: ${view.descriptor.displayName}`,
+          label: view.descriptor.role === 'spell_teacher' ? `Учиться: ${view.descriptor.displayName}` : `Поговорить: ${view.descriptor.displayName}`,
           x: np.x,
           y: np.y,
           npc: view.descriptor,
@@ -1207,6 +1291,8 @@ export class WorldScene extends Phaser.Scene {
     this.outdoorNpcLastUsedAt.clear();
     this.desiredOutdoorNpcs.clear();
     this.pendingOutdoorNpcs.clear();
+    for (const view of this.spellEffectViews.values()) view.container.destroy();
+    this.spellEffectViews.clear();
   }
 }
 

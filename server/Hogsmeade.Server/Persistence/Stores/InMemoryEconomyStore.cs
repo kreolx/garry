@@ -12,6 +12,31 @@ public sealed class InMemoryEconomyStore(InMemoryEconomyDatabase database) : IEc
         return InMemoryEconomyDatabase.ToDto(wallet);
     }
 
+    public async Task EnsureItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = PostgresTransactionRunner.UtcNow();
+        GetOrCreateWallet(playerId, null, now);
+        foreach (var itemId in itemIds.Distinct(StringComparer.Ordinal))
+        {
+            var key = (playerId, itemId);
+            if (database.Inventory.TryGetValue(key, out var existing) && existing.Quantity > 0)
+            {
+                continue;
+            }
+
+            database.Inventory[key] = new InventoryItem
+            {
+                Id = existing?.Id ?? Guid.NewGuid(),
+                PlayerId = playerId,
+                ItemId = itemId,
+                Quantity = 1,
+                AcquiredAtUtc = existing?.AcquiredAtUtc ?? now,
+                UpdatedAtUtc = now,
+            };
+        }
+    }
+
     public async Task<PurchaseResultDto> PurchaseAsync(
         Guid playerId,
         ShopItemDto item,

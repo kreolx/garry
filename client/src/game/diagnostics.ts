@@ -98,6 +98,20 @@ export function getDiagnostics() {
       itemId: item.itemId,
       priceGalleons: item.priceGalleons.toString(),
     })),
+    magic: worldStore.magic ? {
+      activeWandId: worldStore.magic.activeWandId,
+      selectedSpellId: worldStore.selectedSpellId,
+      learnedSpells: worldStore.magic.spells.filter((spell) => spell.learned).map((spell) => spell.spellId),
+      spellCount: worldStore.magic.spells.length,
+    } : null,
+    spellEffects: Array.from(worldStore.spellEffects.values()).map((effect) => ({
+      effectId: effect.effectId,
+      spellId: effect.spellId,
+      ownerPlayerId: effect.ownerPlayerId,
+      targetPlayerId: effect.targetPlayerId,
+      x: effect.position?.x ?? 0,
+      y: effect.position?.y ?? 0,
+    })),
     interactionTarget: worldStore.interactionTarget ? { ...worldStore.interactionTarget } : null,
     minigame: minigame
       ? {
