@@ -52,6 +52,7 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-hogsmeade};Username=${POSTGRES_USER:-hogsmeade};Password=${POSTGRES_PASSWORD:-hogsmeade_dev_password}
       ConnectionStrings__Redis: redis:6379
+      DataProtection__UseRedis: "true"
       World__PublicEndpointUrl: ${PUBLIC_WS_URL:-ws://localhost:8080/ws}
       DevAuth__Enabled: ${DEV_AUTH_ENABLED:-false}
       MockPayments__Enabled: ${MOCK_PAYMENTS_ENABLED:-false}

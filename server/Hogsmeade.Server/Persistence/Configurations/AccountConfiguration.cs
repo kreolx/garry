@@ -17,6 +17,7 @@ public sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
         builder.Property(x => x.Provider).HasMaxLength(32).IsRequired();
         builder.Property(x => x.ExternalId).HasMaxLength(128).IsRequired();
         builder.Property(x => x.DisplayName).HasMaxLength(64).IsRequired();
+        builder.Property(x => x.PasswordHash).HasMaxLength(512);
         builder.Property(x => x.SettingsJson).HasColumnType("jsonb").IsRequired().HasDefaultValue("{}");
         builder.Property(x => x.EquippedCosmeticsJson).HasColumnType("jsonb").IsRequired().HasDefaultValue("{}");
         builder.HasIndex(x => new { x.Provider, x.ExternalId }).IsUnique();
