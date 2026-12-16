@@ -1,7 +1,7 @@
 import { api, ApiError, AuthConfigDto, SessionInfo } from '../net/http';
 import { getVkLaunchParams, getVkMiniAppDisplayName } from '../net/vkMiniApp';
 import { AudioManager } from '../audio/audio';
-import { button, clear, el } from './dom';
+import { button, clear, createRulesLink, el } from './dom';
 
 export interface AuthResult {
   displayName: string;
@@ -73,7 +73,10 @@ export class AuthScreen {
       'Фанатский некоммерческий прототип без официальной связи с правообладателями. Все текстуры, модели и звуки созданы процедурно специально для этого проекта. Сессия хранится только в HttpOnly-cookie; токены VK в браузере не сохраняются.',
     );
 
-    card.append(emblem, title, subtitle, statusRow, errorBox, infoBox, instanceField, disclaimer);
+    const rulesLink = createRulesLink('rules-link auth-rules');
+    rulesLink.dataset.testid = 'auth-rules';
+
+    card.append(emblem, title, subtitle, statusRow, errorBox, infoBox, instanceField, disclaimer, rulesLink);
     screen.append(card);
     this.root.append(screen);
 

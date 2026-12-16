@@ -1,4 +1,25 @@
 import { defineConfig } from 'vitest/config';
+import type { Plugin } from 'vite';
+
+const rulesRoute: Plugin = {
+  name: 'rules-route',
+  configureServer(server) {
+    server.middlewares.use((request, _response, next) => {
+      if (request.url === '/rules' || request.url?.startsWith('/rules?')) {
+        request.url = request.url.replace('/rules', '/rules/index.html');
+      }
+      next();
+    });
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use((request, _response, next) => {
+      if (request.url === '/rules' || request.url?.startsWith('/rules?')) {
+        request.url = request.url.replace('/rules', '/rules/index.html');
+      }
+      next();
+    });
+  },
+};
 
 const serverTarget = process.env.HOGSMEADE_SERVER_URL ?? 'http://localhost:8080';
 const proxy = {
@@ -14,6 +35,7 @@ const proxy = {
 };
 
 export default defineConfig({
+  plugins: [rulesRoute],
   server: {
     port: 5173,
     proxy,
