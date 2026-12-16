@@ -21,7 +21,7 @@ internal static class PaymentDomain
             order.AmountMinorUnits,
             order.Currency,
             order.ProviderPaymentId,
-            confirmationUrl,
+            confirmationUrl ?? order.ConfirmationUrl,
             order.CreatedAtUtc,
             order.CompletedAtUtc,
             isReplay,

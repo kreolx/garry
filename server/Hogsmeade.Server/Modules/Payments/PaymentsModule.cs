@@ -29,6 +29,29 @@ public sealed class VkVotesOptions
         && !string.IsNullOrWhiteSpace(Secret);
 }
 
+public sealed class YooKassaOptions
+{
+    public const string DefaultBaseUrl = "https://api.yookassa.ru/v3";
+
+    public bool Enabled { get; set; }
+    public string? ShopId { get; set; }
+    public string? SecretKey { get; set; }
+    public string? ReturnUrl { get; set; }
+    public string BaseUrl { get; set; } = DefaultBaseUrl;
+
+    public bool HasOfficialConfiguration =>
+        Enabled
+        && !string.IsNullOrWhiteSpace(ShopId)
+        && !string.IsNullOrWhiteSpace(SecretKey)
+        && !string.IsNullOrWhiteSpace(ReturnUrl)
+        && IsAbsoluteHttpUrl(ReturnUrl)
+        && IsAbsoluteHttpUrl(BaseUrl);
+
+    private static bool IsAbsoluteHttpUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+}
+
 public static class PaymentsModule
 {
     public static IServiceCollection AddPaymentsModule(this IServiceCollection services, IConfiguration configuration)
@@ -47,18 +70,34 @@ public static class PaymentsModule
             options.Secret = configuration["VkVotes:Secret"];
             options.ItemPhotoUrl = configuration["VkVotes:ItemPhotoUrl"];
         });
+        services.Configure<YooKassaOptions>(options =>
+        {
+            var section = configuration.GetSection("YooKassa");
+            options.Enabled = section.GetValue("Enabled", false);
+            options.ShopId = section["ShopId"];
+            options.SecretKey = section["SecretKey"];
+            options.ReturnUrl = section["ReturnUrl"];
+            options.BaseUrl = section["BaseUrl"] is { Length: > 0 } baseUrl ? baseUrl : YooKassaOptions.DefaultBaseUrl;
+        });
 
         services.TryAddSingleton<InMemoryEconomyDatabase>();
         services.TryAddSingleton<IPaymentCatalog, ServerPaymentCatalog>();
         services.TryAddSingleton<IPaymentStore>(sp => EconomyStoreRegistration.CreateDefaultPaymentStore(sp));
         services.AddSingleton<IPaymentProvider, MockPaymentProvider>();
         services.AddSingleton<IPaymentProvider, VkVotesPaymentProvider>();
+        services.AddSingleton<IPaymentProvider, YooKassaPaymentProvider>();
+        services.AddHttpClient<IYooKassaApiClient, YooKassaApiClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.TryAddSingleton<IPaymentProviderResolver, PaymentProviderResolver>();
         services.TryAddSingleton<IPaymentService, PaymentService>();
         services.TryAddSingleton<VkVotesCallbackVerifier>();
         services.TryAddSingleton<IVkVotesCallbackVerifier>(sp => sp.GetRequiredService<VkVotesCallbackVerifier>());
         services.TryAddSingleton<IVkVotesOrderClient, VkVotesOrderClient>();
         services.TryAddSingleton<VkVotesNotificationHandler>();
+        services.TryAddSingleton<IYooKassaNotificationVerifier, YooKassaNotificationVerifier>();
+        services.TryAddSingleton<YooKassaNotificationHandler>();
         services.TryAddSingleton<IPaymentsModule, PaymentsModuleMarker>();
         return services;
     }
@@ -70,11 +109,13 @@ public static class PaymentsModule
         group.MapGet("/packages", (IPaymentService payments) =>
             Results.Ok(payments.GetPackages())).RequireAuthorization();
 
-        group.MapGet("/capabilities", (IOptions<VkVotesOptions> vkVotesOptions) =>
+        group.MapGet("/capabilities", (IOptions<VkVotesOptions> vkVotesOptions, IOptions<YooKassaOptions> yooKassaOptions) =>
             Results.Ok(new
             {
                 vkVotesEnabled = vkVotesOptions.Value.HasOfficialConfiguration,
                 vkVotesRequiresMiniApp = true,
+                yookassaEnabled = yooKassaOptions.Value.HasOfficialConfiguration,
+                yookassaRequiresStandalone = true,
             })).RequireAuthorization();
 
         group.MapPost("/orders", async (
@@ -87,6 +128,17 @@ public static class PaymentsModule
             if (!EconomyModule.TryGetPlayerId(user, out var playerId))
             {
                 return Results.Unauthorized();
+            }
+
+            if (string.Equals(request.Provider?.Trim(), YooKassaPaymentProvider.ProviderName, StringComparison.OrdinalIgnoreCase)
+                && YooKassaPaymentProvider.IsVkMiniAppSession(user))
+            {
+                var restricted = new PaymentOrderResultDto(
+                    false,
+                    PaymentErrorCode.ProviderRestricted,
+                    null,
+                    YooKassaPaymentProvider.MiniAppRestrictedMessage);
+                return ToHttpResult(restricted, restricted.ErrorCode);
             }
 
             var idempotencyKey = EconomyModule.ResolveIdempotencyKey(context, request.IdempotencyKey);
@@ -170,12 +222,18 @@ public static class PaymentsModule
             HttpContext context,
             IPaymentService payments,
             VkVotesNotificationHandler vkVotesHandler,
+            YooKassaNotificationHandler yooKassaHandler,
             CancellationToken cancellationToken) =>
         {
             if (string.Equals(provider, VkVotesPaymentProvider.ProviderName, StringComparison.OrdinalIgnoreCase))
             {
                 var vkResult = await vkVotesHandler.HandleAsync(context, cancellationToken);
                 return Results.Json(vkResult.Payload, vkVotesHandler.SerializerOptions, statusCode: vkResult.StatusCode);
+            }
+
+            if (string.Equals(provider, YooKassaPaymentProvider.ProviderName, StringComparison.OrdinalIgnoreCase))
+            {
+                return await yooKassaHandler.HandleAsync(context, cancellationToken);
             }
 
             var result = await payments.HandleCallbackAsync(provider, context, cancellationToken);
@@ -190,10 +248,11 @@ public static class PaymentsModule
         var statusCode = errorCode switch
         {
             PaymentErrorCode.None => StatusCodes.Status200OK,
-            PaymentErrorCode.InvalidUser => StatusCodes.Status403Forbidden,
+            PaymentErrorCode.InvalidUser or PaymentErrorCode.ProviderRestricted => StatusCodes.Status403Forbidden,
             PaymentErrorCode.OrderNotFound => StatusCodes.Status404NotFound,
             PaymentErrorCode.IdempotencyConflict or PaymentErrorCode.OrderNotPayable or PaymentErrorCode.ProviderMismatch => StatusCodes.Status409Conflict,
             PaymentErrorCode.ProviderNotConfigured => StatusCodes.Status503ServiceUnavailable,
+            PaymentErrorCode.ProviderUnavailable => StatusCodes.Status502BadGateway,
             PaymentErrorCode.ProviderUnsupported => StatusCodes.Status501NotImplemented,
             PaymentErrorCode.Overflow => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,

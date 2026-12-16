@@ -69,6 +69,11 @@ services:
       VkVotes__AppId: ${VK_VOTES_APP_ID:-}
       VkVotes__Secret: ${VK_VOTES_SECRET:-}
       VkVotes__ItemPhotoUrl: ${VK_VOTES_ITEM_PHOTO_URL:-}
+      YooKassa__Enabled: ${YOOKASSA_ENABLED:-false}
+      YooKassa__ShopId: ${YOOKASSA_SHOP_ID:-}
+      YooKassa__SecretKey: ${YOOKASSA_SECRET_KEY:-}
+      YooKassa__ReturnUrl: ${YOOKASSA_RETURN_URL:-}
+      YooKassa__BaseUrl: ${YOOKASSA_BASE_URL:-https://api.yookassa.ru/v3}
       PhoneAuth__Enabled: ${PHONE_AUTH_ENABLED:-false}
       P1Sms__ApiKey: ${P1SMS_API_KEY:-}
       P1Sms__Channel: ${P1SMS_CHANNEL:-digit}
