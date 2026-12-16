@@ -17,6 +17,8 @@ export interface InterpolatedPlayer {
   snowballHits: bigint;
   snowballsThrown: bigint;
   robeColor: string;
+  scarfColor: string;
+  hatColor: string;
   accessoryId: string;
   skinId: string;
   lastGeneration?: number;
@@ -180,6 +182,8 @@ export class SnapshotInterpolator {
           snowballHits: 0n,
           snowballsThrown: 0n,
           robeColor: appearance?.robeColor ?? '',
+          scarfColor: appearance?.scarfColor ?? '',
+          hatColor: appearance?.hatColor ?? '',
           accessoryId: appearance?.accessoryId ?? '',
           skinId: appearance?.skinId ?? '',
           lastGeneration: generation,
@@ -212,6 +216,8 @@ export class SnapshotInterpolator {
       entity.snowballHits = nextPlayer.snowballHits;
       entity.snowballsThrown = nextPlayer.snowballsThrown;
       entity.robeColor = appearance?.robeColor ?? '';
+      entity.scarfColor = appearance?.scarfColor ?? '';
+      entity.hatColor = appearance?.hatColor ?? '';
       entity.accessoryId = appearance?.accessoryId ?? '';
       entity.skinId = appearance?.skinId ?? '';
       entity.lastGeneration = generation;

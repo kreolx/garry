@@ -1,4 +1,12 @@
 import Phaser from 'phaser';
+import {
+  HAT_COLORS,
+  HatPalette,
+  ROBE_COLORS,
+  RobePalette,
+  SCARF_COLORS,
+  ScarfPalette,
+} from '../game/cosmetics';
 import { hash2D } from '../game/math';
 
 export const ATLAS_KEY = 'hogsmeade-winter-atlas';
@@ -9,22 +17,6 @@ export interface AtlasFrame {
   y: number;
   width: number;
   height: number;
-}
-
-export const ROBE_PALETTES: Record<string, { robe: string; dark: string; light: string; scarf: string; scarfStripe: string; hat: string }> = {
-  navy: { robe: '#3b4d75', dark: '#253454', light: '#5b709c', scarf: '#c2410c', scarfStripe: '#fdba74', hat: '#2c3c60' },
-  festive_burgundy: { robe: '#7f1d2d', dark: '#4c101b', light: '#a83548', scarf: '#d4a017', scarfStripe: '#fef08a', hat: '#631624' },
-  emerald: { robe: '#1f4d3a', dark: '#123024', light: '#357a5e', scarf: '#b91c1c', scarfStripe: '#fecaca', hat: '#173d2d' },
-  plum: { robe: '#4c2a5c', dark: '#2e173a', light: '#704385', scarf: '#3b82f6', scarfStripe: '#bfdbfe', hat: '#3b1f4a' },
-  midnight_snow: { robe: '#1e293b', dark: '#0f172a', light: '#475569', scarf: '#38bdf8', scarfStripe: '#e0f2fe', hat: '#020617' },
-};
-
-export const DEFAULT_ROBE = 'navy';
-
-export function normalizeRobeKey(robeColor: string): string {
-  if (!robeColor) return DEFAULT_ROBE;
-  const normalized = robeColor.toLowerCase().replace(/^robe_/, '');
-  return ROBE_PALETTES[normalized] ? normalized : DEFAULT_ROBE;
 }
 
 export class WinterAtlas {
@@ -285,14 +277,37 @@ function buildInteriorTiles(atlas: WinterAtlas): void {
   });
 }
 
+type CharacterDirection = 'down' | 'left' | 'right' | 'up';
+type CharacterPose = 'idle' | 'walk0' | 'walk1' | 'sit';
+
 function buildCharacters(atlas: WinterAtlas): void {
-  const dirs = ['down', 'left', 'right', 'up'] as const;
-  const poses = ['idle', 'walk0', 'walk1', 'sit'] as const;
-  for (const [robeKey, palette] of Object.entries(ROBE_PALETTES)) {
+  const dirs: readonly CharacterDirection[] = ['down', 'left', 'right', 'up'];
+  const poses: readonly CharacterPose[] = ['idle', 'walk0', 'walk1', 'sit'];
+  for (const [robeKey, palette] of Object.entries(ROBE_COLORS)) {
     for (const dir of dirs) {
       for (const pose of poses) {
-        atlas.add(`char_${robeKey}_${dir}_${pose}`, 32, 48, (ctx, ox, oy) => {
-          drawWizard(ctx, ox, oy, dir, pose, palette);
+        atlas.add(`char_body_${robeKey}_${dir}_${pose}`, 32, 48, (ctx, ox, oy) => {
+          drawWizardBody(ctx, ox, oy, dir, pose, palette);
+        });
+      }
+    }
+  }
+
+  for (const [scarfKey, palette] of Object.entries(SCARF_COLORS)) {
+    for (const dir of dirs) {
+      for (const pose of poses) {
+        atlas.add(`char_scarf_${scarfKey}_${dir}_${pose}`, 32, 48, (ctx, ox, oy) => {
+          drawWizardScarf(ctx, ox, oy, dir, pose, palette);
+        });
+      }
+    }
+  }
+
+  for (const [hatKey, palette] of Object.entries(HAT_COLORS)) {
+    for (const dir of dirs) {
+      for (const pose of poses) {
+        atlas.add(`char_hat_${hatKey}_${dir}_${pose}`, 32, 48, (ctx, ox, oy) => {
+          drawWizardHat(ctx, ox, oy, dir, pose, palette);
         });
       }
     }
@@ -307,9 +322,9 @@ function buildCharacters(atlas: WinterAtlas): void {
   ];
   for (const [key, coat, apron, hat] of npcConfigs) {
     atlas.add(key, 32, 48, (ctx, ox, oy) => {
-      drawWizard(ctx, ox, oy, 'down', 'idle', {
-        robe: coat, dark: '#1f2937', light: apron, scarf: apron, scarfStripe: hat, hat,
-      });
+      drawWizardBody(ctx, ox, oy, 'down', 'idle', { robe: coat, dark: '#1f2937', light: apron });
+      drawWizardScarf(ctx, ox, oy, 'down', 'idle', { scarf: apron, scarfStripe: hat });
+      drawWizardHat(ctx, ox, oy, 'down', 'idle', { hat, hatLight: apron });
     });
   }
 
@@ -323,13 +338,13 @@ function buildCharacters(atlas: WinterAtlas): void {
   });
 }
 
-function drawWizard(
+function drawWizardBody(
   ctx: CanvasRenderingContext2D,
   ox: number,
   oy: number,
-  dir: 'down' | 'left' | 'right' | 'up',
-  pose: 'idle' | 'walk0' | 'walk1' | 'sit',
-  p: { robe: string; dark: string; light: string; scarf: string; scarfStripe: string; hat: string },
+  dir: CharacterDirection,
+  pose: CharacterPose,
+  p: RobePalette,
 ): void {
   const bob = pose === 'walk0' ? -1 : pose === 'walk1' ? 0 : 0;
   const legOffset = pose === 'walk0' ? 2 : pose === 'walk1' ? -2 : 0;
@@ -403,6 +418,22 @@ function drawWizard(
     rect(ctx, '#5c3b26', ox + 10, headY + 5, 12, 4);
   }
 
+  // Snow dust on shoulders
+  rect(ctx, '#e2e8f0', ox + 9, robeTop, 4, 1);
+  rect(ctx, '#e2e8f0', ox + 19, robeTop, 4, 1);
+}
+
+function drawWizardScarf(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  dir: CharacterDirection,
+  pose: CharacterPose,
+  p: ScarfPalette,
+): void {
+  const bob = pose === 'walk0' ? -1 : pose === 'walk1' ? 0 : 0;
+  const baseY = oy + (pose === 'sit' ? 6 : 0);
+
   // Winter scarf wrapped around neck with trailing tail
   const scarfY = baseY + 23 + bob;
   rect(ctx, p.scarf, ox + 9, scarfY, 14, 3);
@@ -414,6 +445,19 @@ function drawWizard(
     rect(ctx, p.scarf, ox + 9, scarfY + 2, 3, 7);
     rect(ctx, p.scarfStripe, ox + 9, scarfY + 5, 3, 1);
   }
+}
+
+function drawWizardHat(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  dir: CharacterDirection,
+  pose: CharacterPose,
+  p: HatPalette,
+): void {
+  const bob = pose === 'walk0' ? -1 : pose === 'walk1' ? 0 : 0;
+  const baseY = oy + (pose === 'sit' ? 6 : 0);
+  const headY = baseY + 14 + bob;
 
   // Pointed winter hat with snowy brim and pompom
   const hatY = headY - 1;
@@ -424,11 +468,8 @@ function drawWizard(
   rect(ctx, p.hat, ox + 10, hatY - 6, 12, 4);
   rect(ctx, p.hat, ox + 12 + lean, hatY - 10, 8, 4);
   rect(ctx, p.hat, ox + 14 + lean * 2, hatY - 13, 4, 3);
-  rect(ctx, p.light, ox + 10, hatY - 6, 2, 4);
+  rect(ctx, p.hatLight, ox + 10, hatY - 6, 2, 4);
   rect(ctx, '#ffffff', ox + 13 + lean * 2, hatY - 15, 4, 3);
-  // Snow dust on shoulders
-  rect(ctx, '#e2e8f0', ox + 9, robeTop, 4, 1);
-  rect(ctx, '#e2e8f0', ox + 19, robeTop, 4, 1);
 }
 
 function buildOutdoorDecor(atlas: WinterAtlas): void {
@@ -906,6 +947,36 @@ function buildItemIcons(atlas: WinterAtlas): void {
     rect(ctx, '#e0f2fe', ox + 19, oy + 19, 2, 2);
     rect(ctx, '#7dd3fc', ox + 16, oy + 23, 2, 2);
   });
+  atlas.add('icon_robe_emerald', 32, 32, (ctx, ox, oy) => {
+    drawRobeIcon(ctx, ox, oy, ROBE_COLORS.emerald);
+  });
+  atlas.add('icon_robe_plum', 32, 32, (ctx, ox, oy) => {
+    drawRobeIcon(ctx, ox, oy, ROBE_COLORS.plum);
+  });
+  atlas.add('icon_scarf_gold', 32, 32, (ctx, ox, oy) => {
+    drawScarfIcon(ctx, ox, oy, SCARF_COLORS.gold);
+  });
+  atlas.add('icon_scarf_crimson', 32, 32, (ctx, ox, oy) => {
+    drawScarfIcon(ctx, ox, oy, SCARF_COLORS.crimson);
+  });
+  atlas.add('icon_scarf_frost', 32, 32, (ctx, ox, oy) => {
+    drawScarfIcon(ctx, ox, oy, SCARF_COLORS.frost);
+  });
+  atlas.add('icon_scarf_pine', 32, 32, (ctx, ox, oy) => {
+    drawScarfIcon(ctx, ox, oy, SCARF_COLORS.pine);
+  });
+  atlas.add('icon_hat_burgundy', 32, 32, (ctx, ox, oy) => {
+    drawHatIcon(ctx, ox, oy, HAT_COLORS.burgundy);
+  });
+  atlas.add('icon_hat_forest', 32, 32, (ctx, ox, oy) => {
+    drawHatIcon(ctx, ox, oy, HAT_COLORS.forest);
+  });
+  atlas.add('icon_hat_plum', 32, 32, (ctx, ox, oy) => {
+    drawHatIcon(ctx, ox, oy, HAT_COLORS.plum);
+  });
+  atlas.add('icon_hat_snow', 32, 32, (ctx, ox, oy) => {
+    drawHatIcon(ctx, ox, oy, HAT_COLORS.snow);
+  });
   atlas.add('acc_scarf_frost_knit', 20, 12, (ctx, ox, oy) => {
     rect(ctx, '#075985', ox + 2, oy + 1, 16, 4);
     rect(ctx, '#38bdf8', ox + 3, oy + 2, 14, 2);
@@ -933,4 +1004,37 @@ function buildItemIcons(atlas: WinterAtlas): void {
     rect(ctx, '#94a3b8', ox + 8, oy + 20, 16, 8);
     rect(ctx, '#e2e8f0', ox + 9, oy + 21, 14, 3);
   });
+}
+
+function drawRobeIcon(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: RobePalette): void {
+  rect(ctx, p.dark, ox + 9, oy + 8, 14, 20);
+  rect(ctx, p.robe, ox + 10, oy + 9, 12, 18);
+  rect(ctx, p.robe, ox + 4, oy + 10, 6, 12);
+  rect(ctx, p.robe, ox + 22, oy + 10, 6, 12);
+  rect(ctx, p.dark, ox + 4, oy + 20, 6, 2);
+  rect(ctx, p.dark, ox + 22, oy + 20, 6, 2);
+  rect(ctx, p.light, ox + 11, oy + 11, 2, 12);
+  rect(ctx, '#3f2d20', ox + 10, oy + 17, 12, 2);
+  rect(ctx, '#fbbf24', ox + 15, oy + 17, 2, 2);
+  rect(ctx, '#e2e8f0', ox + 10, oy + 25, 12, 2);
+}
+
+function drawScarfIcon(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: ScarfPalette): void {
+  rect(ctx, p.scarf, ox + 5, oy + 7, 22, 7);
+  rect(ctx, p.scarfStripe, ox + 9, oy + 7, 2, 7);
+  rect(ctx, p.scarfStripe, ox + 19, oy + 7, 2, 7);
+  rect(ctx, p.scarf, ox + 18, oy + 13, 7, 15);
+  rect(ctx, p.scarfStripe, ox + 18, oy + 18, 7, 2);
+  rect(ctx, p.scarfStripe, ox + 19, oy + 28, 1, 3);
+  rect(ctx, p.scarfStripe, ox + 22, oy + 28, 1, 3);
+}
+
+function drawHatIcon(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: HatPalette): void {
+  rect(ctx, p.hat, ox + 6, oy + 22, 20, 4);
+  rect(ctx, p.hatLight, ox + 6, oy + 22, 20, 1);
+  rect(ctx, p.hat, ox + 9, oy + 15, 14, 7);
+  rect(ctx, p.hat, ox + 13, oy + 9, 9, 6);
+  rect(ctx, p.hat, ox + 16, oy + 5, 5, 4);
+  rect(ctx, p.hatLight, ox + 9, oy + 15, 3, 7);
+  rect(ctx, '#ffffff', ox + 17, oy + 3, 4, 3);
 }

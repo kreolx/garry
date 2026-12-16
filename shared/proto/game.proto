@@ -109,6 +109,8 @@ message PlayerAppearance {
   string skin_id = 1;
   string robe_color = 2;
   string accessory_id = 3;
+  string scarf_color = 4;
+  string hat_color = 5;
 }
 
 message PlayerState {

@@ -7,6 +7,7 @@ import { button, clear, el, formatNumber, setHidden } from './dom';
 export interface HudActions {
   onOpenShop: () => void;
   onOpenInventory: () => void;
+  onOpenWardrobe: () => void;
   onOpenGames: () => void;
   onOpenMenu: () => void;
   onOpenPayments: () => void;
@@ -95,6 +96,7 @@ export class Hud {
     const navDefs: Array<[string, string, () => void]> = [
       ['🛒 Магазин', 'hud-shop', () => { this.audio.play('ui'); this.actions.onOpenShop(); }],
       ['🎒 Инвентарь', 'hud-inventory', () => { this.audio.play('ui'); this.actions.onOpenInventory(); }],
+      ['👕 Гардероб', 'hud-wardrobe', () => { this.audio.play('ui'); this.actions.onOpenWardrobe(); }],
       ['🎲 Игры', 'hud-games', () => { this.audio.play('ui'); this.actions.onOpenGames(); }],
     ];
     if (this.actions.paymentsLabel) {
