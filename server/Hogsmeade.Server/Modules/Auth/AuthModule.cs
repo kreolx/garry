@@ -28,6 +28,9 @@ public static class AuthModule
 
         services.Configure<VkIdOptions>(configuration.GetSection("VkId"));
         services.Configure<VkMiniAppOptions>(configuration.GetSection("VkMiniApp"));
+        services.Configure<PhoneAuthOptions>(configuration.GetSection("PhoneAuth"));
+        services.Configure<P1SmsOptions>(configuration.GetSection("P1Sms"));
+        services.Configure<CaptchaOptions>(configuration.GetSection("Captcha"));
 
         services.TryAddSingleton<InMemoryEconomyDatabase>();
         services.TryAddSingleton<IAccountStore>(sp =>
@@ -38,6 +41,14 @@ public static class AuthModule
         services.TryAddSingleton<VkIdCorrelationStore>();
         services.TryAddSingleton<VkLaunchParamsVerifier>();
         services.AddHttpClient<VkIdOAuthClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+
+        services.TryAddSingleton<ICaptchaService, BuiltInCaptchaService>();
+        services.TryAddSingleton<NicknameModerator>();
+        services.TryAddSingleton<IPhoneVerificationService, PhoneVerificationService>();
+        services.AddHttpClient<IPhoneSmsSender, P1SmsClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
@@ -80,15 +91,20 @@ public static class AuthModule
         group.MapGet("/config", (
             IOptions<VkIdOptions> vkIdOptions,
             IOptions<VkMiniAppOptions> miniAppOptions,
+            IOptions<PhoneAuthOptions> phoneOptions,
+            IOptions<P1SmsOptions> p1smsOptions,
             IConfiguration configuration,
             IHostEnvironment environment) =>
         {
             var devAuthEnabled = environment.IsDevelopment() && configuration.GetValue("DevAuth:Enabled", false);
+            var phoneAuthEnabled = phoneOptions.Value.IsConfigured(p1smsOptions.Value);
             return Results.Ok(new
             {
                 vkIdEnabled = vkIdOptions.Value.IsConfigured(environment),
                 vkMiniAppEnabled = miniAppOptions.Value.IsConfigured,
                 devAuthEnabled,
+                phoneAuthEnabled,
+                captchaRequired = phoneAuthEnabled,
             });
         }).AllowAnonymous();
 
@@ -274,6 +290,155 @@ public static class AuthModule
             return Results.NoContent();
         }).AllowAnonymous();
 
+        group.MapGet("/phone/captcha", (
+            IOptions<PhoneAuthOptions> phoneOptions,
+            IOptions<P1SmsOptions> p1smsOptions,
+            ICaptchaService captcha) =>
+        {
+            if (!phoneOptions.Value.IsConfigured(p1smsOptions.Value))
+            {
+                return Results.NotFound();
+            }
+
+            return Results.Ok(captcha.Issue());
+        }).AllowAnonymous();
+
+        group.MapPost("/phone/send-code", async (
+            PhoneSendCodeRequest request,
+            HttpContext context,
+            IOptions<PhoneAuthOptions> phoneOptions,
+            IOptions<P1SmsOptions> p1smsOptions,
+            IPhoneVerificationService phoneVerification,
+            CancellationToken cancellationToken) =>
+        {
+            if (!phoneOptions.Value.IsConfigured(p1smsOptions.Value))
+            {
+                return Results.NotFound();
+            }
+
+            var remoteIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var result = await phoneVerification.SendCodeAsync(
+                request.Phone,
+                request.CaptchaId,
+                request.CaptchaAnswer,
+                remoteIp,
+                cancellationToken);
+
+            if (result.Success)
+            {
+                return Results.Ok(new
+                {
+                    success = true,
+                    result.ExpiresInSeconds,
+                    result.ResendAfterSeconds,
+                });
+            }
+
+            return result.Error switch
+            {
+                PhoneAuthError.InvalidPhone => Results.BadRequest(new { error = "invalid_phone", result.Message }),
+                PhoneAuthError.InvalidCaptcha => Results.BadRequest(new { error = "invalid_captcha", result.Message }),
+                PhoneAuthError.RateLimited => RateLimited(context, "sms_rate_limited", result.Message, result.RetryAfterSeconds),
+                PhoneAuthError.ProviderUnavailable => Results.Json(
+                    new { error = "sms_unavailable", result.Message },
+                    statusCode: StatusCodes.Status502BadGateway),
+                _ => Results.BadRequest(new { error = "invalid_phone", result.Message }),
+            };
+        }).AllowAnonymous();
+
+        group.MapPost("/phone/verify", async (
+            PhoneVerifyRequest request,
+            HttpContext context,
+            IOptions<PhoneAuthOptions> phoneOptions,
+            IOptions<P1SmsOptions> p1smsOptions,
+            IPhoneVerificationService phoneVerification,
+            IAccountStore accountStore,
+            CancellationToken cancellationToken) =>
+        {
+            if (!phoneOptions.Value.IsConfigured(p1smsOptions.Value))
+            {
+                return Results.NotFound();
+            }
+
+            var result = await phoneVerification.VerifyCodeAsync(request.Phone, request.Code, cancellationToken);
+            if (result.Success)
+            {
+                var account = await accountStore.ResolveExternalAccountAsync(
+                    "phone",
+                    result.NormalizedPhone!,
+                    null,
+                    cancellationToken);
+                await SignInAsync(context, account.Id, account.DisplayName, "phone", null, null);
+                return Results.Ok(new { accountId = account.Id, displayName = account.DisplayName });
+            }
+
+            return result.Error switch
+            {
+                PhoneAuthError.InvalidPhone => Results.BadRequest(new { error = "invalid_phone", result.Message }),
+                PhoneAuthError.InvalidCode => Results.BadRequest(new { error = "invalid_code", result.Message, result.AttemptsRemaining }),
+                PhoneAuthError.CodeExpired => Results.BadRequest(new { error = "code_expired", result.Message }),
+                PhoneAuthError.TooManyAttempts => RateLimited(context, "too_many_attempts", result.Message, result.RetryAfterSeconds),
+                PhoneAuthError.RateLimited => RateLimited(context, "sms_rate_limited", result.Message, result.RetryAfterSeconds),
+                PhoneAuthError.ProviderUnavailable => Results.Json(
+                    new { error = "sms_unavailable", result.Message },
+                    statusCode: StatusCodes.Status502BadGateway),
+                _ => Results.BadRequest(new { error = "invalid_code", result.Message }),
+            };
+        }).AllowAnonymous();
+
+        group.MapPut("/profile", async (
+            HttpContext context,
+            NicknameModerator nicknameModerator,
+            IAccountStore accountStore,
+            CancellationToken cancellationToken) =>
+        {
+            UpdateProfileRequest? request;
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<UpdateProfileRequest>(cancellationToken);
+            }
+            catch (Exception ex) when (ex is BadHttpRequestException or JsonException or NotSupportedException)
+            {
+                return Results.BadRequest(new
+                {
+                    success = false,
+                    error = "invalid_nickname",
+                    message = "Некорректное тело запроса.",
+                });
+            }
+
+            var validation = nicknameModerator.Validate(request?.DisplayName);
+            if (!validation.IsValid)
+            {
+                return Results.BadRequest(new
+                {
+                    success = false,
+                    error = validation.Error,
+                    message = validation.Message,
+                });
+            }
+
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var updated = await accountStore.UpdateDisplayNameAsync(accountId, validation.DisplayName!, cancellationToken);
+            if (updated is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            var claims = context.User.Claims
+                .Where(claim => claim.Type != ClaimTypes.Name)
+                .ToList();
+            claims.Add(new Claim(ClaimTypes.Name, updated.DisplayName));
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+            await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
+
+            return Results.Ok(new { accountId = updated.Id, displayName = updated.DisplayName });
+        }).RequireAuthorization();
+
         return endpoints;
     }
 
@@ -445,6 +610,15 @@ public static class AuthModule
         return true;
     }
 
+    private static IResult RateLimited(HttpContext context, string error, string? message, int? retryAfterSeconds)
+    {
+        var retryAfter = Math.Max(1, retryAfterSeconds ?? 1);
+        context.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
+        return Results.Json(
+            new { error, message, retryAfterSeconds = retryAfter },
+            statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
     private static Task SignInAsync(
         HttpContext context,
         Guid accountId,
@@ -491,5 +665,8 @@ public static class AuthModule
 
     private sealed record DevLoginRequest(string? DisplayName);
     private sealed record VkMiniAppSessionRequest(string? LaunchParams, string? DisplayName = null);
+    private sealed record PhoneSendCodeRequest(string? Phone, string? CaptchaId, string? CaptchaAnswer);
+    private sealed record PhoneVerifyRequest(string? Phone, string? Code);
+    private sealed record UpdateProfileRequest(string? DisplayName);
     private sealed class AuthModuleMarker : IAuthModule;
 }

@@ -69,6 +69,10 @@ services:
       VkVotes__AppId: ${VK_VOTES_APP_ID:-}
       VkVotes__Secret: ${VK_VOTES_SECRET:-}
       VkVotes__ItemPhotoUrl: ${VK_VOTES_ITEM_PHOTO_URL:-}
+      PhoneAuth__Enabled: ${PHONE_AUTH_ENABLED:-false}
+      P1Sms__ApiKey: ${P1SMS_API_KEY:-}
+      P1Sms__Channel: ${P1SMS_CHANNEL:-digit}
+      P1Sms__BaseUrl: ${P1SMS_BASE_URL:-https://admin.p1sms.ru}
 
   client:
     profiles: ["app"]
