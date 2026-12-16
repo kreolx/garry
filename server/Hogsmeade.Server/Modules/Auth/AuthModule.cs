@@ -56,6 +56,7 @@ public static class AuthModule
         }
 
         services.Configure<VkIdOptions>(configuration.GetSection("VkId"));
+        services.Configure<YandexIdOptions>(configuration.GetSection("YandexId"));
         services.Configure<VkMiniAppOptions>(configuration.GetSection("VkMiniApp"));
         services.Configure<PhoneAuthOptions>(configuration.GetSection("PhoneAuth"));
         services.Configure<PasswordAuthOptions>(configuration.GetSection("PasswordAuth"));
@@ -71,6 +72,11 @@ public static class AuthModule
         services.TryAddSingleton<VkIdCorrelationStore>();
         services.TryAddSingleton<VkLaunchParamsVerifier>();
         services.AddHttpClient<VkIdOAuthClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.TryAddSingleton<YandexIdCorrelationStore>();
+        services.AddHttpClient<YandexIdOAuthClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
         });
@@ -121,6 +127,7 @@ public static class AuthModule
 
         group.MapGet("/config", (
             IOptions<VkIdOptions> vkIdOptions,
+            IOptions<YandexIdOptions> yandexIdOptions,
             IOptions<VkMiniAppOptions> miniAppOptions,
             IOptions<PhoneAuthOptions> phoneOptions,
             IOptions<PasswordAuthOptions> passwordOptions,
@@ -133,6 +140,7 @@ public static class AuthModule
             return Results.Ok(new
             {
                 vkIdEnabled = vkIdOptions.Value.IsConfigured(environment),
+                yandexIdEnabled = yandexIdOptions.Value.IsConfigured(environment),
                 vkMiniAppEnabled = miniAppOptions.Value.IsConfigured,
                 devAuthEnabled,
                 phoneAuthEnabled,
@@ -241,6 +249,100 @@ public static class AuthModule
                         ex.GetType().Name,
                         ex.Message);
                 return Results.Redirect("/?authError=vk_unavailable");
+            }
+        }).AllowAnonymous();
+
+        group.MapGet("/yandex/login", (
+            string? returnTo,
+            HttpContext context,
+            IOptions<YandexIdOptions> yandexIdOptions,
+            IHostEnvironment environment,
+            YandexIdCorrelationStore correlationStore,
+            YandexIdOAuthClient oauthClient) =>
+        {
+            var options = yandexIdOptions.Value;
+            if (!options.IsConfigured(environment))
+            {
+                return Results.NotFound();
+            }
+
+            var state = CreateRandomToken();
+            correlationStore.Issue(context, new YandexIdCorrelation(
+                state,
+                options.RedirectUri!,
+                SanitizeReturnTo(returnTo),
+                DateTimeOffset.UtcNow));
+
+            return Results.Redirect(oauthClient.BuildAuthorizationUri(state).ToString());
+        }).AllowAnonymous();
+
+        group.MapGet("/yandex/callback", async (
+            HttpContext context,
+            IOptions<YandexIdOptions> yandexIdOptions,
+            IHostEnvironment environment,
+            YandexIdCorrelationStore correlationStore,
+            YandexIdOAuthClient oauthClient,
+            IAccountStore accountStore,
+            ILoggerFactory loggerFactory,
+            CancellationToken cancellationToken) =>
+        {
+            var options = yandexIdOptions.Value;
+            if (!options.IsConfigured(environment))
+            {
+                return Results.NotFound();
+            }
+
+            var correlation = correlationStore.ReadAndDelete(context);
+            if (correlation is null)
+            {
+                return Results.Redirect("/?authError=yandex_state");
+            }
+
+            if (context.Request.Query.ContainsKey("error"))
+            {
+                return Results.Redirect("/?authError=yandex_denied");
+            }
+
+            if (!TryGetSingleQueryValue(context.Request.Query, "code", out var code)
+                || !TryGetSingleQueryValue(context.Request.Query, "state", out var state)
+                || string.IsNullOrWhiteSpace(code)
+                || string.IsNullOrWhiteSpace(state)
+                || !YandexIdCorrelationStore.FixedTimeEquals(correlation.State, state))
+            {
+                return Results.Redirect("/?authError=yandex_state");
+            }
+
+            try
+            {
+                var token = await oauthClient.ExchangeCodeAsync(code, cancellationToken);
+                var profile = await oauthClient.GetUserInfoAsync(token.AccessToken, cancellationToken);
+                var displayName = SanitizeYandexDisplayName(profile.Login, profile.DisplayName, profile.UserId);
+                var account = await accountStore.ResolveExternalAccountAsync(
+                    "yandex",
+                    profile.UserId,
+                    displayName,
+                    cancellationToken);
+
+                await SignInAsync(context, account.Id, account.DisplayName, "yandex", profile.UserId, null);
+                return Results.Redirect(SanitizeReturnTo(correlation.ReturnTo));
+            }
+            catch (YandexIdOAuthException ex)
+            {
+                loggerFactory.CreateLogger("Hogsmeade.Server.Modules.Auth.YandexId")
+                    .LogWarning(
+                        "Yandex ID authentication failed with code {ErrorCode} (diagnostic {DiagnosticCode}).",
+                        ex.SafeCode,
+                        ex.DiagnosticCode ?? "none");
+                return Results.Redirect("/?authError=yandex_exchange");
+            }
+            catch (HttpRequestException ex)
+            {
+                loggerFactory.CreateLogger("Hogsmeade.Server.Modules.Auth.YandexId")
+                    .LogWarning(
+                        "Yandex ID authentication failed due to an upstream HTTP error ({ExceptionType}: {ExceptionMessage}).",
+                        ex.GetType().Name,
+                        ex.Message);
+                return Results.Redirect("/?authError=yandex_unavailable");
             }
         }).AllowAnonymous();
 
@@ -581,6 +683,87 @@ public static class AuthModule
 
         return builder.Length == 0 ? null : builder.ToString();
     }
+
+    internal static string SanitizeYandexDisplayName(string? login, string? fallbackDisplayName, string userId)
+    {
+        var normalizedLogin = NormalizeYandexNamePart(login);
+        if (normalizedLogin.Length > 0)
+        {
+            return normalizedLogin;
+        }
+
+        var normalizedFallback = NormalizeYandexNamePart(fallbackDisplayName);
+        if (normalizedFallback.Length > 0)
+        {
+            return normalizedFallback;
+        }
+
+        var fallback = $"Пользователь Яндекс {userId}";
+        return fallback.Length <= 64 ? fallback : fallback[..64];
+    }
+
+    private static string NormalizeYandexNamePart(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(Math.Min(value.Length, 64));
+        var pendingSpace = false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (char.IsWhiteSpace(c))
+            {
+                pendingSpace = builder.Length > 0;
+                continue;
+            }
+
+            if (char.IsControl(c) || IsZeroWidthCharacter(c))
+            {
+                continue;
+            }
+
+            var charCount = 1;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
+                {
+                    continue;
+                }
+
+                charCount = 2;
+            }
+            else if (char.IsLowSurrogate(c))
+            {
+                continue;
+            }
+
+            var spaceCount = pendingSpace ? 1 : 0;
+            if (builder.Length + spaceCount + charCount > 64)
+            {
+                break;
+            }
+
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            builder.Append(c);
+            if (charCount == 2)
+            {
+                builder.Append(value[++i]);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsZeroWidthCharacter(char c) =>
+        c is '\u200B' or '\u200C' or '\u200D' or '\uFEFF' or '\u2060';
 
     internal static string SanitizeReturnTo(string? returnTo)
     {

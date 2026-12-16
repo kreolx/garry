@@ -17,6 +17,10 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   vk_exchange: 'Не удалось обменять код авторизации VK ID. Попробуйте позже.',
   vk_unavailable: 'Сервис VK ID временно недоступен. Попробуйте позже.',
   vk_profile: 'Не удалось подтвердить профиль VK ID.',
+  yandex_state: 'Сессия входа Яндекс ID истекла или не прошла проверку state. Попробуйте войти ещё раз.',
+  yandex_denied: 'Вход через Яндекс ID отменён пользователем.',
+  yandex_exchange: 'Не удалось обменять код авторизации Яндекс ID. Попробуйте позже.',
+  yandex_unavailable: 'Сервис Яндекс ID временно недоступен. Попробуйте позже.',
 };
 
 export class AuthScreen {
@@ -70,13 +74,14 @@ export class AuthScreen {
     const urlError = new URLSearchParams(window.location.search).get('authError');
     if (urlError) {
       errorBox.hidden = false;
-      errorBox.textContent = AUTH_ERROR_MESSAGES[urlError] ?? 'Не удалось войти через VK ID.';
+      errorBox.textContent = AUTH_ERROR_MESSAGES[urlError] ?? 'Не удалось войти.';
       const cleanUrl = new URL(window.location.href);
       cleanUrl.searchParams.delete('authError');
       window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
     }
 
     let config: AuthConfigDto = {
+      yandexIdEnabled: false,
       vkIdEnabled: false,
       vkMiniAppEnabled: false,
       devAuthEnabled: false,
@@ -179,7 +184,7 @@ export class AuthScreen {
     }
 
     statusDot.className = 'status-dot status-dot--warn';
-    statusText.textContent = config.vkIdEnabled || config.devAuthEnabled
+    statusText.textContent = config.yandexIdEnabled || config.vkIdEnabled || config.devAuthEnabled
       ? 'Сервер доступен. Требуется вход.'
       : 'Сервер доступен, но способы входа не настроены.';
     this.renderLoginMethods(card, disclaimer, config, errorBox);
@@ -191,7 +196,16 @@ export class AuthScreen {
     config: AuthConfigDto,
     errorBox: HTMLElement,
   ): void {
-    if (config.vkIdEnabled) {
+    if (config.yandexIdEnabled) {
+      const yandexBtn = button('Войти через Яндекс ID', 'btn btn--primary btn--yandex', () => {
+        this.audio.unlock();
+        window.location.assign(`/api/auth/yandex/login?returnTo=${encodeURIComponent('/')}`);
+      });
+      yandexBtn.dataset.testid = 'auth-yandex-login';
+      yandexBtn.style.width = '100%';
+      yandexBtn.style.marginTop = '8px';
+      card.insertBefore(yandexBtn, disclaimer);
+    } else if (config.vkIdEnabled) {
       const vkBtn = button('Войти через VK ID', 'btn btn--primary btn--vk', () => {
         this.audio.unlock();
         window.location.assign(`/api/auth/vk/login?returnTo=${encodeURIComponent('/')}`);
@@ -226,8 +240,8 @@ export class AuthScreen {
       card.insertBefore(loginBtn, disclaimer);
     }
 
-    if (!config.vkIdEnabled && !config.devAuthEnabled && !config.vkMiniAppEnabled) {
-      const hint = el('div', 'hint', 'Вход через VK ID не настроен на сервере. Откройте приложение внутри VK Mini App или включите Dev Auth в режиме разработки.');
+    if (!config.yandexIdEnabled && !config.vkIdEnabled && !config.devAuthEnabled && !config.vkMiniAppEnabled) {
+      const hint = el('div', 'hint', 'Вход через Яндекс ID не настроен на сервере. Откройте приложение внутри VK Mini App или включите Dev Auth в режиме разработки.');
       card.insertBefore(hint, disclaimer);
     }
   }

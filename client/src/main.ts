@@ -146,6 +146,7 @@ class HogsmeadeApp {
     });
     this.minigames = new MinigamesHub(modalRoot, this.audio);
     this.authConfig ??= await api.getAuthConfig().catch(() => ({
+      yandexIdEnabled: false,
       vkIdEnabled: false,
       vkMiniAppEnabled: false,
       devAuthEnabled: false,

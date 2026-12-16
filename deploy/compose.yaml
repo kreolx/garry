@@ -63,6 +63,10 @@ services:
       VkId__ClientId: ${VK_ID_CLIENT_ID:-}
       VkId__ServiceToken: ${VK_ID_SERVICE_TOKEN:-}
       VkId__RedirectUri: ${VK_ID_REDIRECT_URI:-}
+      YandexId__Enabled: ${YANDEX_ID_ENABLED:-true}
+      YandexId__ClientId: ${YANDEX_ID_CLIENT_ID:-}
+      YandexId__ClientSecret: ${YANDEX_ID_CLIENT_SECRET:-}
+      YandexId__RedirectUri: ${YANDEX_ID_REDIRECT_URI:-}
       VkMiniApp__Enabled: ${VK_MINI_APP_ENABLED:-false}
       VkMiniApp__AppId: ${VK_MINI_APP_APP_ID:-}
       VkMiniApp__Secret: ${VK_MINI_APP_SECRET:-}

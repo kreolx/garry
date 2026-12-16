@@ -259,6 +259,17 @@ body {
   background: linear-gradient(180deg, #3b98ff 0%, #1684f7 100%);
 }
 
+.btn--yandex {
+  background: linear-gradient(180deg, #ff5a3c 0%, #fc3f1d 100%);
+  border-color: #ff8a75;
+  color: #ffffff;
+  text-shadow: none;
+}
+
+.btn--yandex:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff7359 0%, #ff5a3c 100%);
+}
+
 .btn--danger {
   border-color: rgba(248, 113, 113, 0.45);
   color: #fecaca;

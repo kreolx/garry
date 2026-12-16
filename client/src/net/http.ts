@@ -9,6 +9,7 @@ export interface SessionInfo {
 }
 
 export interface AuthConfigDto {
+  yandexIdEnabled: boolean;
   vkIdEnabled: boolean;
   vkMiniAppEnabled: boolean;
   devAuthEnabled: boolean;
@@ -502,6 +503,7 @@ export const api = {
   async getAuthConfig(): Promise<AuthConfigDto> {
     const raw = await requestJson<AuthConfigDto>('/api/auth/config');
     return {
+      yandexIdEnabled: Boolean(raw?.yandexIdEnabled),
       vkIdEnabled: Boolean(raw?.vkIdEnabled),
       vkMiniAppEnabled: Boolean(raw?.vkMiniAppEnabled),
       devAuthEnabled: Boolean(raw?.devAuthEnabled),

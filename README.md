@@ -147,11 +147,13 @@ docker compose --env-file .env -f deploy/compose.yaml --profile app up -d --buil
 
 > **Важно:** `.env.example` содержит учебный пароль `hogsmeade_dev_password` и включает `DEV_AUTH_ENABLED=true` / `MOCK_PAYMENTS_ENABLED=true`. **Никогда не используйте `.env.example` или эти значения в production.**
 
-## VK ID и голоса ВК
+## VK ID, Яндекс ID и голоса ВК
 
-Реализованы OAuth 2.1 + PKCE для VK ID, проверка launch-подписи Mini App (обязательные `vk_user_id`, `vk_app_id`, `vk_ts`, `sign`), серверные `order_status_change`/`get_item`, проверка `sig`, exactly-once начисление и обработка возврата. На экране входа VK ID — единственный самостоятельный способ входа (кнопка «Войти через VK ID»); форма логина/пароля удалена, а Dev Auth доступен только в Development. Обычный standalone-браузер не предлагает покупку за голоса: этот сценарий работает через VK Mini App.
+Основной самостоятельный способ входа — Яндекс ID: при `yandexIdEnabled=true` на экране входа показывается кнопка «Войти через Яндекс ID» (`/api/auth/yandex/login?returnTo=/`), а никнейм берётся из логина Яндекса (`login`, запасной вариант — `display_name`, затем «Пользователь Яндекс {id}») и санитизируется до 64 символов. Вход настраивается секцией `YandexId` (`YANDEX_ID_ENABLED`, `YANDEX_ID_CLIENT_ID`, `YANDEX_ID_CLIENT_SECRET`, `YANDEX_ID_REDIRECT_URI`); callback-адрес для production — `https://garry.white-games.ru/api/auth/yandex/callback` и должен точно совпадать с Redirect URI в приложении Яндекс OAuth, локальный пример — в `.env.example`. Если Яндекс ID выключен, кнопка «Войти через VK ID» остаётся запасным вариантом; формы входа по логину/паролю и по телефону скрыты, а Dev Auth доступен только в Development.
 
-VK ID включён в конфигурации (`VK_ID_ENABLED=true`), но остаётся неактивным, пока не заданы `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN` и корректный `VK_ID_REDIRECT_URI`; без приложения, секретов и модерации остальные VK-функции и голоса выключены, а Mock не подтверждает боевой платёжный контур. Переменные `VK_*` задаются только в локальном `.env` или секрет-хранилище. Точная настройка и живой чек-лист: `docs/vk-integration.md`.
+Реализованы OAuth 2.1 + PKCE для VK ID, проверка launch-подписи Mini App (обязательные `vk_user_id`, `vk_app_id`, `vk_ts`, `sign`), серверные `order_status_change`/`get_item`, проверка `sig`, exactly-once начисление и обработка возврата. VK ID сохраняет OAuth-код и остаётся запасным способом входа, когда Яндекс ID недоступен; обычный standalone-браузер не предлагает покупку за голоса: этот сценарий работает через VK Mini App.
+
+VK ID включён в конфигурации (`VK_ID_ENABLED=true`), но остаётся неактивным, пока не заданы `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN` и корректный `VK_ID_REDIRECT_URI`; без приложения, секретов и модерации остальные VK-функции и голоса выключены, а Mock не подтверждает боевой платёжный контур. Переменные `VK_*` и `YANDEX_ID_*` задаются только в локальном `.env` или секрет-хранилище. Точная настройка и живой чек-лист: `docs/vk-integration.md`.
 
 ## ЮKassa (оплата вне VK)
 

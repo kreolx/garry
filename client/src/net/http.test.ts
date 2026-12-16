@@ -161,6 +161,7 @@ describe('requestJson', () => {
   it('normalizes passwordAuthEnabled in auth config', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
+        yandexIdEnabled: false,
         vkIdEnabled: false,
         vkMiniAppEnabled: false,
         devAuthEnabled: false,
@@ -169,6 +170,7 @@ describe('requestJson', () => {
         captchaRequired: false,
       }))
       .mockResolvedValueOnce(jsonResponse({
+        yandexIdEnabled: 1,
         vkIdEnabled: true,
         vkMiniAppEnabled: false,
         devAuthEnabled: false,
@@ -178,6 +180,7 @@ describe('requestJson', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(api.getAuthConfig()).resolves.toEqual({
+      yandexIdEnabled: false,
       vkIdEnabled: false,
       vkMiniAppEnabled: false,
       devAuthEnabled: false,
@@ -186,6 +189,7 @@ describe('requestJson', () => {
       captchaRequired: false,
     });
     await expect(api.getAuthConfig()).resolves.toEqual({
+      yandexIdEnabled: true,
       vkIdEnabled: true,
       vkMiniAppEnabled: false,
       devAuthEnabled: false,

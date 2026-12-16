@@ -234,6 +234,11 @@ VK_ID_ENABLED=true
 # VK_VOTES_APP_ID=
 # VK_VOTES_SECRET=
 # VK_VOTES_ITEM_PHOTO_URL=
+# Yandex ID OAuth (callback URL: https://${PUBLIC_DOMAIN}/api/auth/yandex/callback)
+# YANDEX_ID_ENABLED=true
+# YANDEX_ID_CLIENT_ID=
+# YANDEX_ID_CLIENT_SECRET=
+# YANDEX_ID_REDIRECT_URI=https://${PUBLIC_DOMAIN}/api/auth/yandex/callback
 EOF
   chmod 600 "$ENV_FILE"
   chown "$DEPLOY_USER:$DEPLOY_USER" "$ENV_FILE"
