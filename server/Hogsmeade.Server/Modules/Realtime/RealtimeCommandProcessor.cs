@@ -27,7 +27,9 @@ public sealed class RealtimeCommandProcessor(
     TimeProvider timeProvider,
     IOptions<RealtimeOptions> options,
     IOptions<WorldOptions> worldOptions,
-    ILogger<RealtimeCommandProcessor> logger)
+    ILogger<RealtimeCommandProcessor> logger,
+    IAccountSettingsService? accountSettings = null,
+    IShopCatalog? catalog = null)
 {
     private const int MiniGameEntryLockStripes = 64;
     private const float DefaultSnowballMaxTargetDistancePx = 512f;
@@ -511,11 +513,13 @@ public sealed class RealtimeCommandProcessor(
         }
 
         var assignment = result.Value!;
+        var appearance = await ResolveAppearanceAsync(session.AccountId, ct).ConfigureAwait(false);
         var player = new PlayerRuntimeState
         {
             PlayerId = session.PlayerId,
             AccountId = session.AccountId,
             DisplayName = session.DisplayName,
+            Appearance = appearance,
             District = assignment.District,
             InstanceId = assignment.InstanceId,
             Position = assignment.SpawnPoint,
@@ -562,11 +566,14 @@ public sealed class RealtimeCommandProcessor(
             return;
         }
 
+        var appearance = await ResolveAppearanceAsync(session.AccountId, ct).ConfigureAwait(false);
+
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             player.ActiveSession = session;
             player.DisconnectedAtMs = null;
             player.DisplayName = session.DisplayName;
+            player.Appearance = appearance;
             player.FencingSessionId = worldPlayer.FencingSessionId;
             player.District = worldPlayer.District;
             player.InstanceId = worldPlayer.InstanceId;
@@ -609,6 +616,29 @@ public sealed class RealtimeCommandProcessor(
             session.PlayerId,
             worldPlayer.InstanceId,
             worldPlayer.FencingSessionId);
+    }
+
+    private async Task<PlayerAppearance> ResolveAppearanceAsync(Guid accountId, CancellationToken ct)
+    {
+        if (accountSettings is null || catalog is null)
+        {
+            return PlayerAppearanceResolver.Resolve(null, catalog);
+        }
+
+        try
+        {
+            var result = await accountSettings.GetAsync(accountId, ct).ConfigureAwait(false);
+            if (result.Success && result.Settings is not null)
+            {
+                return PlayerAppearanceResolver.Resolve(result.Settings.EquippedCosmetics, catalog);
+            }
+        }
+        catch
+        {
+            // Fall back to defaults; do not break join.
+        }
+
+        return PlayerAppearanceResolver.Resolve(null, catalog);
     }
 
     private async Task SendJoinPayloadAsync(RealtimeSession session, PlayerRuntimeState player, InstanceAssigned assigned, string requestId, CancellationToken ct)

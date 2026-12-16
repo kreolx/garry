@@ -33,7 +33,10 @@ public interface IAccountSettingsService
     Task<AccountSettingsResultDto> UpdateAsync(Guid playerId, UpdateAccountSettingsRequestDto request, CancellationToken cancellationToken = default);
 }
 
-public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCatalog catalog) : IAccountSettingsService
+public sealed class AccountSettingsService(
+    IAccountSettingsStore store,
+    IShopCatalog catalog,
+    IAccountCosmeticsNotifier? cosmeticsNotifier = null) : IAccountSettingsService
 {
     public const int MaxSettingsJsonLength = 4096;
     public const int MaxEquippedCosmeticsJsonLength = 2048;
@@ -165,6 +168,8 @@ public sealed class AccountSettingsService(IAccountSettingsStore store, IShopCat
                 null,
                 $"Косметика '{writeResult.UnownedItemId}' не принадлежит игроку.");
         }
+
+        cosmeticsNotifier?.Notify(playerId, new Dictionary<string, string>(equipped, StringComparer.Ordinal));
 
         return new AccountSettingsResultDto(true, ErrorCode.Unspecified, ParseSnapshot(writeResult.Snapshot));
     }

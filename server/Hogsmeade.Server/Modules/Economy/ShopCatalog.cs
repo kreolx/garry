@@ -95,15 +95,107 @@ public sealed class ServerShopCatalog : IShopCatalog
             "robe_midnight_snow",
             """{"slot":"robe_color","value":"midnight_snow"}""",
             PriceTickets: 5),
+
+        new ShopItemDto(
+            "robe_emerald",
+            "Изумрудная мантия",
+            "Глубокая изумрудная мантия с тёплой зимней отделкой.",
+            ShopItemKind.Cosmetic,
+            45,
+            "robe_emerald",
+            """{"slot":"robe_color","value":"emerald"}"""),
+
+        new ShopItemDto(
+            "robe_plum",
+            "Сливовая мантия",
+            "Насыщенная сливовая мантия для зимних прогулок по Хогсмиду.",
+            ShopItemKind.Cosmetic,
+            50,
+            "robe_plum",
+            """{"slot":"robe_color","value":"plum"}"""),
+
+        new ShopItemDto(
+            "scarf_gold",
+            "Золотой шарф",
+            "Тёплый золотистый шарф с праздничной искрой.",
+            ShopItemKind.Cosmetic,
+            25,
+            "scarf_gold",
+            """{"slot":"scarf_color","value":"gold"}"""),
+
+        new ShopItemDto(
+            "scarf_crimson",
+            "Алый шарф",
+            "Яркий алый шарф, заметный даже в снегопад.",
+            ShopItemKind.Cosmetic,
+            30,
+            "scarf_crimson",
+            """{"slot":"scarf_color","value":"crimson"}"""),
+
+        new ShopItemDto(
+            "scarf_frost",
+            "Ледяной шарф",
+            "Прохладный голубой шарф с морозным узором.",
+            ShopItemKind.Cosmetic,
+            35,
+            "scarf_frost",
+            """{"slot":"scarf_color","value":"frost"}"""),
+
+        new ShopItemDto(
+            "scarf_pine",
+            "Хвойный шарф",
+            "Тёмно-зелёный шарф цвета зимней ели.",
+            ShopItemKind.Cosmetic,
+            40,
+            "scarf_pine",
+            """{"slot":"scarf_color","value":"pine"}"""),
+
+        new ShopItemDto(
+            "hat_burgundy",
+            "Бордовый колпак",
+            "Остроконечный бордовый колпак с пушистым помпоном.",
+            ShopItemKind.Cosmetic,
+            25,
+            "hat_burgundy",
+            """{"slot":"hat_color","value":"burgundy"}"""),
+
+        new ShopItemDto(
+            "hat_forest",
+            "Лесной колпак",
+            "Зелёный колпак в цвет хвойного леса.",
+            ShopItemKind.Cosmetic,
+            30,
+            "hat_forest",
+            """{"slot":"hat_color","value":"forest"}"""),
+
+        new ShopItemDto(
+            "hat_plum",
+            "Сливовый колпак",
+            "Уютный колпак глубокого сливового оттенка.",
+            ShopItemKind.Cosmetic,
+            35,
+            "hat_plum",
+            """{"slot":"hat_color","value":"plum"}"""),
+
+        new ShopItemDto(
+            "hat_snow",
+            "Снежный колпак",
+            "Светлый колпак, припорошённый зимним снегом.",
+            ShopItemKind.Cosmetic,
+            40,
+            "hat_snow",
+            """{"slot":"hat_color","value":"snow"}"""),
     }.Concat(MagicCatalog.ShopItems).ToArray();
 
     private static readonly Dictionary<string, ShopItemDto> ById =
         CatalogItems.ToDictionary(x => x.ItemId, StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> CosmeticSlots =
-        new HashSet<string>(["skin_id", "robe_color", "accessory_id", "wand_trail"], StringComparer.Ordinal);
+        new HashSet<string>(
+            ["skin_id", "robe_color", "accessory_id", "wand_trail", "scarf_color", "hat_color"],
+            StringComparer.Ordinal);
 
-    public ulong CatalogVersion => 3;
+    public ulong CatalogVersion => 4;
 
     public IReadOnlyList<ShopItemDto> Items => CatalogItems;
 

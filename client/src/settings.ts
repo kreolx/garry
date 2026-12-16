@@ -1,3 +1,5 @@
+import { COSMETIC_ITEM_VALUES } from './game/cosmetics';
+
 export type QualityLevel = 'high' | 'low';
 
 export interface ClientSettings {
@@ -61,14 +63,10 @@ export function saveSettings(settings: ClientSettings): void {
   }
 }
 
-const KNOWN_COSMETIC_ROBES: Record<string, string> = {
-  festive_robe: 'festive_burgundy',
-  robe_midnight_snow: 'midnight_snow',
-};
-
 export function resolveLocalRobeColor(equipped: Record<string, string>, serverRobeColor: string): string {
   const robeItemId = equipped.robe_color;
-  return (robeItemId && KNOWN_COSMETIC_ROBES[robeItemId]) || serverRobeColor;
+  const mapping = robeItemId ? COSMETIC_ITEM_VALUES[robeItemId] : undefined;
+  return (mapping?.slot === 'robe_color' ? mapping.value : undefined) || serverRobeColor;
 }
 
 export function parseCosmeticSlot(metadataJson: string): string | null {

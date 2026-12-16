@@ -9,7 +9,8 @@ import {
   SpellEffect,
 } from '../generated/game';
 import { CHUNK_SIZE_PX, MAX_DPR, TILE_SIZE_PX } from '../config';
-import { ATLAS_KEY, normalizeRobeKey, WinterAtlas } from '../art/atlas';
+import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
+import { resolveLocalAppearance, type ResolvedAppearance } from '../game/cosmetics';
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
 import { resolveBarInteraction } from '../game/interactions';
@@ -27,7 +28,7 @@ import {
 import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
-import { ClientSettings, getEffectiveDpr, resolveLocalRobeColor } from '../settings';
+import { ClientSettings, getEffectiveDpr } from '../settings';
 import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer } from './chunkRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 
@@ -71,6 +72,8 @@ interface DesiredOutdoorNpc {
 interface PlayerView {
   container: Phaser.GameObjects.Container;
   sprite: Phaser.GameObjects.Sprite;
+  scarfLayer: Phaser.GameObjects.Sprite;
+  hatLayer: Phaser.GameObjects.Sprite;
   nameText: Phaser.GameObjects.Text;
   hitsText: Phaser.GameObjects.Text;
   foam: Phaser.GameObjects.Image;
@@ -680,6 +683,7 @@ export class WorldScene extends Phaser.Scene {
       const facing = selfState && selfState.direction !== Direction.UNSPECIFIED
         ? selfState.direction
         : Direction.DOWN;
+      const appearance = resolveLocalAppearance(worldStore.equippedCosmetics, selfState?.appearance ?? {});
       this.updatePlayerView(
         worldStore.playerId,
         worldStore.displayName || 'Вы',
@@ -687,7 +691,7 @@ export class WorldScene extends Phaser.Scene {
         selfPos.y,
         facing,
         moving && !worldStore.seatId,
-        resolveLocalRobeColor(worldStore.equippedCosmetics, selfState?.appearance?.robeColor ?? ''),
+        appearance,
         worldStore.seatId,
         Number(selfState?.snowballHits ?? 0n),
         localInterior,
@@ -700,6 +704,13 @@ export class WorldScene extends Phaser.Scene {
       if (id === worldStore.playerId) continue;
       if ((player.interiorId || '') !== localInterior) continue;
       activeIds.add(id);
+      const appearance = resolveLocalAppearance({}, {
+        robeColor: player.robeColor,
+        scarfColor: player.scarfColor,
+        hatColor: player.hatColor,
+        accessoryId: player.accessoryId,
+        skinId: player.skinId,
+      });
       this.updatePlayerView(
         id,
         player.displayName,
@@ -707,7 +718,7 @@ export class WorldScene extends Phaser.Scene {
         player.y,
         player.direction,
         player.moving && !player.seatId,
-        player.robeColor,
+        appearance,
         player.seatId,
         Number(player.snowballHits),
         player.interiorId,
@@ -730,14 +741,16 @@ export class WorldScene extends Phaser.Scene {
     y: number,
     direction: Direction,
     moving: boolean,
-    robeColor: string,
+    appearance: ResolvedAppearance,
     seatId: string,
     hits: number,
     interiorId: string,
   ): void {
     let view = this.playerViews.get(id);
     if (!view) {
-      const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'char_navy_down_idle').setOrigin(0.5, 0.92);
+      const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'char_body_navy_down_idle').setOrigin(0.5, 0.92);
+      const scarfLayer = this.add.sprite(0, 0, ATLAS_KEY, 'char_scarf_ember_down_idle').setOrigin(0.5, 0.92);
+      const hatLayer = this.add.sprite(0, 0, ATLAS_KEY, 'char_hat_midnight_down_idle').setOrigin(0.5, 0.92);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
       const nameText = this.add.text(0, -50, name, {
         fontFamily: 'system-ui, sans-serif',
@@ -755,8 +768,8 @@ export class WorldScene extends Phaser.Scene {
       }).setOrigin(0.5, 1).setResolution(resolution);
       const foam = this.add.image(2, -27, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
       const scarf = this.add.image(0, -21, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
-      const container = this.add.container(x, y, [sprite, scarf, foam, nameText, hitsText]);
-      view = { container, sprite, nameText, hitsText, foam, scarf, currentAnim: '', lastX: x, lastY: y };
+      const container = this.add.container(x, y, [sprite, scarfLayer, hatLayer, scarf, foam, nameText, hitsText]);
+      view = { container, sprite, scarfLayer, hatLayer, nameText, hitsText, foam, scarf, currentAnim: '', lastX: x, lastY: y };
       this.playerViews.set(id, view);
     }
 
@@ -765,30 +778,43 @@ export class WorldScene extends Phaser.Scene {
     const hitLabel = hits > 0 ? `Снежки: ${hits}` : '';
     if (view.hitsText.text !== hitLabel) view.hitsText.setText(hitLabel);
 
-    const robe = normalizeRobeKey(robeColor);
+    const { robeColor, scarfColor, hatColor } = appearance;
     const dirName = directionToName(direction);
+    const layers = [
+      { sprite: view.sprite, prefix: 'body', colorKey: robeColor },
+      { sprite: view.scarfLayer, prefix: 'scarf', colorKey: scarfColor },
+      { sprite: view.hatLayer, prefix: 'hat', colorKey: hatColor },
+    ];
     if (seatId) {
-      view.sprite.stop();
-      view.sprite.setFrame(`char_${robe}_${dirName}_sit`);
-      view.currentAnim = '';
+      if (view.currentAnim !== '') {
+        for (const layer of layers) layer.sprite.stop();
+        view.currentAnim = '';
+      }
+      for (const layer of layers) {
+        layer.sprite.setFrame(`char_${layer.prefix}_${layer.colorKey}_${dirName}_sit`);
+      }
     } else if (moving) {
-      const animKey = `walk_${robe}_${dirName}`;
+      const animKey = `${robeColor}:${scarfColor}:${hatColor}:${dirName}`;
       if (view.currentAnim !== animKey) {
-        view.sprite.play(animKey);
+        for (const layer of layers) {
+          layer.sprite.play(`walk_${layer.prefix}_${layer.colorKey}_${dirName}`);
+        }
         view.currentAnim = animKey;
       }
     } else {
       if (view.currentAnim !== '') {
-        view.sprite.stop();
+        for (const layer of layers) layer.sprite.stop();
         view.currentAnim = '';
       }
-      view.sprite.setFrame(`char_${robe}_${dirName}_idle`);
+      for (const layer of layers) {
+        layer.sprite.setFrame(`char_${layer.prefix}_${layer.colorKey}_${dirName}_idle`);
+      }
     }
 
     const hasFoam = id === worldStore.playerId && this.foamUntil > performance.now();
     view.foam.setVisible(hasFoam && !worldStore.seatId);
-    const hasFrostScarf = id === worldStore.playerId && worldStore.equippedCosmetics.accessory_id === 'scarf_frost_knit';
-    view.scarf.setVisible(hasFrostScarf && !worldStore.seatId);
+    const hasFrostScarf = appearance.accessoryId === 'scarf_frost_knit';
+    view.scarf.setVisible(hasFrostScarf && !seatId);
     void interiorId;
   }
 

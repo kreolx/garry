@@ -10,7 +10,7 @@ function player(id: string, x: number, y: number): PlayerState {
     velocity: { x: 0, y: 0 },
     direction: Direction.RIGHT,
     moving: true,
-    appearance: { skinId: 'default', robeColor: 'blue', accessoryId: '' },
+    appearance: { skinId: 'default', robeColor: 'blue', accessoryId: '', scarfColor: 'ember', hatColor: 'midnight' },
     interiorId: '',
     fencingSessionId: 1n,
     snowballHits: 0n,
@@ -114,6 +114,39 @@ describe('SnapshotInterpolator', () => {
     const out = new Map<string, InterpolatedPlayer>();
     interp.samplePlayers(500, out);
     expect(out.get('p1')?.x).toBe(10);
+  });
+
+  it('propagates appearance updates without position changes', () => {
+    const interp = new SnapshotInterpolator(120);
+    interp.syncClock(1_000, 10n, 0, 0);
+    const first = player('p1', 50, 50);
+    first.appearance = {
+      skinId: 'default',
+      robeColor: 'navy',
+      scarfColor: 'ember',
+      hatColor: 'midnight',
+      accessoryId: 'none',
+    };
+    interp.pushSnapshot(snapshot(10n, [first]), 10n, 0);
+
+    const second = player('p1', 50, 50);
+    second.appearance = {
+      skinId: 'default',
+      robeColor: 'festive_burgundy',
+      scarfColor: 'gold',
+      hatColor: 'burgundy',
+      accessoryId: 'scarf_frost_knit',
+    };
+    interp.pushSnapshot(snapshot(12n, [second]), 12n, 50);
+
+    const out = new Map<string, InterpolatedPlayer>();
+    interp.samplePlayers(500, out);
+    const entity = out.get('p1');
+    expect(entity?.robeColor).toBe('festive_burgundy');
+    expect(entity?.scarfColor).toBe('gold');
+    expect(entity?.hatColor).toBe('burgundy');
+    expect(entity?.accessoryId).toBe('scarf_frost_knit');
+    expect(entity?.skinId).toBe('default');
   });
 
   it('estimates server unix time using best-RTT clock offset', () => {
