@@ -1,6 +1,13 @@
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+process.stdout.on('error', (error) => {
+  if (error.code === 'EPIPE') {
+    process.exit(0);
+  }
+  throw error;
+});
+
 const PBKDF2_ITERATIONS = 210000;
 const PBKDF2_KEY_LENGTH = 32;
 const PBKDF2_DIGEST = 'sha256';

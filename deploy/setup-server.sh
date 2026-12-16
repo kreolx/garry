@@ -219,12 +219,14 @@ POSTGRES_DB=hogsmeade
 POSTGRES_USER=hogsmeade
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 
-# VK ID, VK Mini App and VK Votes are disabled by default.
-# Uncomment and fill in the VK_* variables below to enable VK features, then redeploy:
-# VK_ID_ENABLED=false
+# VK ID is enabled by default. Fill in VK_ID_CLIENT_ID and VK_ID_SERVICE_TOKEN from the
+# VK ID business cabinet for VK login to become active, then redeploy:
+VK_ID_ENABLED=true
 # VK_ID_CLIENT_ID=
 # VK_ID_SERVICE_TOKEN=
 # VK_ID_REDIRECT_URI=https://${PUBLIC_DOMAIN}/api/auth/vk/callback
+# VK Mini App and VK Votes are disabled by default. Uncomment and fill in the variables below
+# to enable them, then redeploy:
 # VK_MINI_APP_ENABLED=false
 # VK_MINI_APP_APP_ID=
 # VK_MINI_APP_SECRET=

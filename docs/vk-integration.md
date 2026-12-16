@@ -1,7 +1,7 @@
 # Интеграция VK ID и голосов ВК
 
 **Дата проверки документации и кода:** 2026-12-14.
-**Статус:** серверные и клиентские адаптеры VK ID (OAuth 2.1 + PKCE) и голосов ВК (VK Mini App) **реализованы и покрыты автоматическими тестами**, но по умолчанию **выключены** и **не проверены на реальном внешнем контуре VK** — для этого нужны зарегистрированные приложения, секреты, модерация и боевой smoke-тест.
+**Статус:** серверные и клиентские адаптеры VK ID (OAuth 2.1 + PKCE) и голосов ВК (VK Mini App) **реализованы и покрыты автоматическими тестами**. VK ID **включён в конфигурации** (`VkId:Enabled=true`, `VK_ID_ENABLED=true`), но остаётся неактивным, пока не заполнены `ClientId`, `ServiceToken` и корректный `RedirectUri` (`IsConfigured`); голоса ВК по умолчанию по-прежнему выключены. Реальный внешний контур VK **не проверен** — для этого нужны зарегистрированные приложения, секреты, модерация и боевой smoke-тест.
 
 > Фанатский некоммерческий прототип (`docs/plan.md`). В репозитории нет реальных секретов VK; все HTTP-вызовы VK в тестах выполняются через fake `HttpMessageHandler` или локальный `TestServer`, реальные платежи не вызывались.
 
@@ -42,7 +42,7 @@
     - `POST /api/auth/dev-login` (только Development + `DevAuth:Enabled=true`): нормализует имя (`SanitizeDevDisplayName`, схлопывание пробелов, ≤ 64 символов) и восстанавливает **тот же** dev-аккаунт через `IAccountStore` (`Provider="dev"`, `ExternalId=<NAME_UPPER_INVARIANT>`), чтобы прогресс не терялся после logout; разные имена дают разные аккаунты.
   - CSRF-защита `POST /api/auth/logout`: при `SameSite=None` в Mini App cross-site запросы (`Sec-Fetch-Site: cross-site` или чужой `Origin`) отклоняются с `403`, обычный same-origin logout работает.
 - **`VkIdOptions.cs`** (`VkId__*`):
-  - `Enabled` (по умолчанию `false`), `ClientId`, `ServiceToken`, `RedirectUri`, `Authority` (только `https://id.vk.ru`), `Scope` (`vkid.personal_info`), `CorrelationTtlSeconds` (300, ограничено 60..900).
+  - `Enabled` (включён в конфигурации: `appsettings.json` → `VkId:Enabled=true`, `.env` → `VK_ID_ENABLED=true`), `ClientId`, `ServiceToken`, `RedirectUri`, `Authority` (только `https://id.vk.ru`), `Scope` (`vkid.personal_info`), `CorrelationTtlSeconds` (300, ограничено 60..900).
   - Без полной конфигурации и валидного HTTPS `RedirectUri` (в Development допускается `http://localhost`) провайдер считается выключенным (`404` на login/callback, `vkIdEnabled=false` в `/config`).
 - **`VkIdCorrelationStore.cs` / `Base64UrlCodec.cs`**:
   - JSON `{ State, Nonce, CodeVerifier, RedirectUri, ReturnTo, IssuedAtUtc }` шифруется и подписывается через ASP.NET Core Data Protection (`CreateProtector("Hogsmeade.Auth.VkId.Correlation.v1")`).
@@ -123,7 +123,9 @@
 - **`net/http.ts`**: типы `AuthConfigDto`, `PaymentCapabilitiesDto`, `votesAmount`, `appOrderId`, `externalItemId`, `isTestMode`, статус `refunded`, методы `getAuthConfig`, `loginVkMiniApp`, `getPaymentCapabilities`.
 - **`net/vkMiniApp.ts`**: определение launch-параметров `vk_user_id`/`vk_app_id`/`sign` и ленивый `import('@vkontakte/vk-bridge')` (официальный пакет `@vkontakte/vk-bridge@3.1.0`, вызов `bridge.send('VKWebAppShowOrderBox', { type: 'item', item })`).
 - **`ui/authScreen.ts` + `ui/styles.css`**:
-  - Кнопка «Войти через VK ID» показывается только при `vkIdEnabled=true` из `/api/auth/config`; перед переходом сохраняется только `preferredInstanceId`.
+  - Экран входа больше не рендерит блок входа по номеру телефона и капчу; флаг `phoneAuthEnabled` из `/api/auth/config` клиентским UI игнорируется.
+  - Кнопка «Войти через VK ID» — основной самостоятельный способ входа, показывается при `vkIdEnabled=true` из `/api/auth/config`; перед переходом сохраняется только `preferredInstanceId`.
+  - Форма входа по логину и паролю рендерится напрямую (без вкладок) при `passwordAuthEnabled=true`.
   - При открытии внутри VK Mini App (`vkMiniAppEnabled=true` и наличии `sign`) выполняется автоматический вход через `/api/auth/vk-mini-app/session`.
   - Dev Auth-форма показывается только при `devAuthEnabled=true`.
   - При активной сессии кнопка «Продолжить как …» входит в игру напрямую, без повторного `dev-login`.
@@ -174,12 +176,15 @@
    - указать боевой базовый домен и доверенный `Redirect URI`, например `https://<host>/api/auth/vk/callback`;
    - выбрать уровень конфиденциальности **«Конфиденциальное»** и внести публичный IP-адрес (или CIDR) бэкенда в «Ключи доступа → IP-адрес сервера»;
    - оставить базовый доступ `vkid.personal_info`.
-3. Задать переменные окружения (в `.env` для Compose или user-secrets/secret-store):
+3. Задать переменные окружения (в `.env` для Compose или user-secrets/secret-store). `VK_ID_ENABLED=true` уже включён в конфигурации проекта, но без непустых `VK_ID_CLIENT_ID` и `VK_ID_SERVICE_TOKEN` провайдер остаётся неактивным (`IsConfigured=false`):
    ```dotenv
    VK_ID_ENABLED=true
    VK_ID_CLIENT_ID=<ID приложения>
    VK_ID_SERVICE_TOKEN=<Сервисный ключ доступа>
-   VK_ID_REDIRECT_URI=https://<host>/api/auth/vk/callback
+   # локальная разработка (Vite на 5173 проксирует /api на сервер):
+   VK_ID_REDIRECT_URI=http://localhost:5173/api/auth/vk/callback
+   # production (обязательно HTTPS):
+   # VK_ID_REDIRECT_URI=https://<host>/api/auth/vk/callback
    ```
 4. Для нескольких реплик или пересоздания контейнеров настроить общее хранилище ключей **ASP.NET Core Data Protection**: в Docker Compose (`deploy/compose.yaml`) ключи хранятся в Redis (`DataProtection__UseRedis=true`, персистентный volume `redis-data` с AOF), опционально — на файловой системе через `DataProtection:KeysPath`. Это сохраняет как `hogsmeade_session`, так и короткоживущие correlation-cookie VK (`hogsmeade_vk_correlation`) после redeploy контейнеров и делает их общими для нескольких реплик. Также нужны sticky sessions / распределённый кэш для кэша использованных `state`.
 

@@ -140,7 +140,7 @@ SET display_name = EXCLUDED.display_name, password_hash = EXCLUDED.password_hash
 
 ### 4.3. Выполнить SQL в PostgreSQL
 
-Локально через `psql` (параметры подключения — из локальной конфигурации):
+Локально через `psql` (параметры подключения — из локальной конфигурации; переменные `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` из `.env` должны быть экспортированы в текущий shell, например: `set -a; . ./.env; set +a`):
 
 ```bash
 node scripts/add-password-user.mjs moderator1 "Модератор ЮKassa" - < password.txt > moderator1.sql
@@ -148,11 +148,11 @@ psql "postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/$POSTGRES_DB
 rm moderator1.sql
 ```
 
-Через Docker Compose (проект `postgres` из `deploy/compose.yaml`):
+Через Docker Compose (проект `postgres` из `deploy/compose.yaml`): переменные `POSTGRES_USER` и `POSTGRES_DB` подставляются внутри контейнера из его окружения, поэтому экспортировать `.env` в shell не нужно:
 
 ```bash
 docker compose --env-file .env -f deploy/compose.yaml exec -T postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < moderator1.sql
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < moderator1.sql
 ```
 
 Проще всего передать SQL в `psql` по конвейеру, не сохраняя файл:
@@ -160,10 +160,10 @@ docker compose --env-file .env -f deploy/compose.yaml exec -T postgres \
 ```bash
 node scripts/add-password-user.mjs moderator1 "Модератор ЮKassa" - < password.txt \
   | docker compose --env-file .env -f deploy/compose.yaml exec -T postgres \
-      psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+      sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-Убедитесь, что `POSTGRES_USER` и `POSTGRES_DB` заданы в текущем shell (например, после `set -a; . ./.env; set +a`) или подставьте значения из `.env` вручную.
+`--env-file .env` подставляет значения при запуске Compose (в интерполяцию compose-файла), но не экспортирует переменные из `.env` в вызывающий shell. Поэтому форма с `sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` предпочтительна: `psql` берёт `POSTGRES_USER` и `POSTGRES_DB` из окружения самого контейнера `postgres`. Если же выполнять `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"` напрямую в shell хоста, сначала экспортируйте `.env` (`set -a; . ./.env; set +a`) или подставьте значения из `.env` вручную — иначе переменные раскроются в пустые строки, `psql` возьмёт имя роли по OS-пользователю (например, `root`) и завершится ошибкой `role "root" does not exist`.
 
 ### 4.4. Ручной INSERT (пример)
 

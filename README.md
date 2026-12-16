@@ -149,9 +149,9 @@ docker compose --env-file .env -f deploy/compose.yaml --profile app up -d --buil
 
 ## VK ID и голоса ВК
 
-Реализованы OAuth 2.1 + PKCE для VK ID, проверка launch-подписи Mini App (обязательные `vk_user_id`, `vk_app_id`, `vk_ts`, `sign`), серверные `order_status_change`/`get_item`, проверка `sig`, exactly-once начисление и обработка возврата. Обычный standalone-браузер не предлагает покупку за голоса: этот сценарий работает через VK Mini App.
+Реализованы OAuth 2.1 + PKCE для VK ID, проверка launch-подписи Mini App (обязательные `vk_user_id`, `vk_app_id`, `vk_ts`, `sign`), серверные `order_status_change`/`get_item`, проверка `sig`, exactly-once начисление и обработка возврата. На экране входа VK ID — основной способ входа (кнопка «Войти через VK ID»), а форма логина/пароля и Dev Auth показываются рядом при включении соответствующих флагов. Обычный standalone-браузер не предлагает покупку за голоса: этот сценарий работает через VK Mini App.
 
-Без зарегистрированного приложения, секретов и модерации VK-функции выключены, а Mock не подтверждает боевой платёжный контур. Переменные `VK_*` задаются только в локальном `.env` или секрет-хранилище. Точная настройка и живой чек-лист: `docs/vk-integration.md`.
+VK ID включён в конфигурации (`VK_ID_ENABLED=true`), но остаётся неактивным, пока не заданы `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN` и корректный `VK_ID_REDIRECT_URI`; без приложения, секретов и модерации остальные VK-функции и голоса выключены, а Mock не подтверждает боевой платёжный контур. Переменные `VK_*` задаются только в локальном `.env` или секрет-хранилище. Точная настройка и живой чек-лист: `docs/vk-integration.md`.
 
 ## ЮKassa (оплата вне VK)
 
@@ -171,7 +171,7 @@ YOOKASSA_BASE_URL=https://api.yookassa.ru/v3
 
 ## Вход по логину и паролю (аккаунты из БД)
 
-Регистрации нет: парольные аккаунты (в первую очередь для модераторов ЮKassa) вручную добавляются в PostgreSQL с `provider='password'` и PBKDF2-хэшем пароля. SQL для вставки или обновления такого аккаунта генерирует `node scripts/add-password-user.mjs`, а применяется он через `psql`/`docker compose exec`. Контракт API, схема БД, миграция `AddPasswordAccounts` и заметки по безопасности — в `docs/password-auth.md`.
+Регистрации нет: парольные аккаунты (в первую очередь для модераторов ЮKassa) вручную добавляются в PostgreSQL с `provider='password'` и PBKDF2-хэшем пароля. SQL для вставки или обновления такого аккаунта генерирует `node scripts/add-password-user.mjs`, а применяется он через `psql`/`docker compose exec`. В командах Docker Compose читайте `POSTGRES_USER`/`POSTGRES_DB` внутри контейнера `postgres` (например, `sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`): `--env-file` не экспортирует `.env` в shell хоста. Контракт API, схема БД, миграция `AddPasswordAccounts` и заметки по безопасности — в `docs/password-auth.md`.
 
 ## Production-замечания
 
