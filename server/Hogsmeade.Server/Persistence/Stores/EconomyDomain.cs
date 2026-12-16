@@ -327,9 +327,7 @@ internal static class EconomyDomain
                 now,
                 mana.RegenerationPercentPerMinute);
             var restored = regenerated + mana.MaxMana * item.ConsumeEffect.ManaRestorePercent / 100.0 * quantity;
-            var maxAfterConsumption = remaining == 0
-                ? Math.Max(ManaDomain.BaseMaxMana, mana.MaxMana - item.MaxManaBonus)
-                : mana.MaxMana;
+            var maxAfterConsumption = mana.MaxMana;
             var updated = Math.Min(maxAfterConsumption, restored);
             var restoredAmount = Math.Max(0, updated - regenerated);
             manaCurrent = updated;

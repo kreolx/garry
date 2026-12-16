@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.Magic;
@@ -23,8 +24,26 @@ public sealed class ManaTests
         return (service, time, options);
     }
 
+    private static (EconomyService Economy, AccountSettingsService Settings, ManualTimeProvider Time, MutableOptionsMonitor<ManaOptions> Options) CreateServicesWithSettings()
+    {
+        var time = new ManualTimeProvider(Start);
+        var options = new MutableOptionsMonitor<ManaOptions>(new ManaOptions());
+        var db = new InMemoryEconomyDatabase();
+        var catalog = new ServerShopCatalog();
+        var store = new InMemoryEconomyStore(db, catalog, options, time);
+        var service = new EconomyService(store, catalog, options, time);
+        var settings = new AccountSettingsService(new InMemoryAccountSettingsStore(db), catalog);
+        return (service, settings, time, options);
+    }
+
     private static async Task GrantGalleonsAsync(EconomyService service, Guid playerId, long amount, string key) =>
         await service.GrantAsync(playerId, new GrantRequestDto(amount, 0, "test_grant", key));
+
+    private static async Task UpdateEquippedCosmeticsAsync(AccountSettingsService settings, Guid playerId, Dictionary<string, string> equipped)
+    {
+        var result = await settings.UpdateAsync(playerId, new UpdateAccountSettingsRequestDto("high", false, false, null, 0.7, equipped));
+        Assert.True(result.Success, result.Message);
+    }
 
     [Fact]
     public async Task NewPlayer_StartsWithFullBaseMana()
@@ -72,27 +91,114 @@ public sealed class ManaTests
     }
 
     [Fact]
-    public async Task MaxMana_SumsDistinctOwnedBonuses_OncePerConsumable()
+    public async Task MaxMana_UsesEquippedCosmeticsAndActiveWand_NotAllOwnedItems()
     {
-        var (service, _, _) = CreateService();
+        var (service, settings, _, _) = CreateServicesWithSettings();
         var playerId = Guid.NewGuid();
-        await GrantGalleonsAsync(service, playerId, 1000, "grant-1");
+        await service.EnsureMagicItemsAsync(playerId, MagicCatalog.StarterItemIds);
 
         var mana = await service.GetManaAsync(playerId);
         Assert.Equal(100.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
 
+        await GrantGalleonsAsync(service, playerId, 1000, "grant-1");
         await service.PurchaseAsync(playerId, new PurchaseRequestDto("robe_emerald", 1, "buy-robe"));
+        await service.PurchaseAsync(playerId, new PurchaseRequestDto("butterbeer", 3, "buy-beer"));
+        await service.LearnSpellAsync(playerId, new PurchaseRequestDto("spell_push", 1, "learn-push"));
+
+        mana = await service.GetManaAsync(playerId);
+        Assert.Equal(100.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
+
+        await UpdateEquippedCosmeticsAsync(settings, playerId, new Dictionary<string, string> { ["robe_color"] = "robe_emerald" });
         mana = await service.GetManaAsync(playerId);
         Assert.Equal(126.0, mana.MaxMana, 6);
         Assert.Equal(100.0, mana.CurrentMana, 6);
 
-        await service.PurchaseAsync(playerId, new PurchaseRequestDto("butterbeer", 3, "buy-beer"));
+        await service.PurchaseAsync(playerId, new PurchaseRequestDto("scarf_gold", 1, "buy-scarf"));
+        await service.PurchaseAsync(playerId, new PurchaseRequestDto("hat_burgundy", 1, "buy-hat"));
+        await UpdateEquippedCosmeticsAsync(settings, playerId, new Dictionary<string, string>
+        {
+            ["robe_color"] = "robe_emerald",
+            ["scarf_color"] = "scarf_gold",
+            ["hat_color"] = "hat_burgundy",
+        });
         mana = await service.GetManaAsync(playerId);
-        Assert.Equal(131.0, mana.MaxMana, 6);
+        Assert.Equal(202.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
 
-        await service.LearnSpellAsync(playerId, new PurchaseRequestDto("spell_push", 1, "learn-push"));
+        await UpdateEquippedCosmeticsAsync(settings, playerId, new Dictionary<string, string>
+        {
+            ["scarf_color"] = "scarf_gold",
+            ["hat_color"] = "hat_burgundy",
+        });
         mana = await service.GetManaAsync(playerId);
-        Assert.Equal(211.0, mana.MaxMana, 6);
+        Assert.Equal(176.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
+
+        await UpdateEquippedCosmeticsAsync(settings, playerId, new Dictionary<string, string>());
+        mana = await service.GetManaAsync(playerId);
+        Assert.Equal(100.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
+
+        var consume = await service.ConsumeAsync(playerId, new ConsumeRequestDto("butterbeer", "drink-beer"));
+        Assert.True(consume.Success);
+        Assert.NotNull(consume.Mana);
+        Assert.Equal(100.0, consume.Mana.MaxMana, 6);
+        mana = await service.GetManaAsync(playerId);
+        Assert.Equal(100.0, mana.MaxMana, 6);
+
+        await service.PurchaseAsync(playerId, new PurchaseRequestDto("wand_willow", 1, "buy-willow"));
+        mana = await service.GetManaAsync(playerId);
+        Assert.Equal(160.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
+
+        await service.PurchaseAsync(playerId, new PurchaseRequestDto("wand_holly", 1, "buy-holly"));
+        mana = await service.GetManaAsync(playerId);
+        Assert.Equal(163.0, mana.MaxMana, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
+    }
+
+    [Fact]
+    public void EquippedCosmeticsParser_ReturnsOnlyValidKnownUniqueItemIds()
+    {
+        var tooLong = new string('a', 65);
+        var validJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["robe_color"] = "robe_emerald",
+            ["scarf_color"] = "robe_emerald",
+            ["hat_color"] = "  hat_burgundy  ",
+            ["unknown_slot"] = "festive_robe",
+            ["wand_trail"] = 123,
+            ["accessory_id"] = false,
+            ["skin_id"] = "",
+        });
+
+        var parsed = EquippedCosmeticsParser.ParseEquippedItemIds(validJson);
+
+        Assert.Equal(2, parsed.Count);
+        Assert.Contains("robe_emerald", parsed);
+        Assert.Contains("hat_burgundy", parsed);
+
+        var invalidValuesJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["robe_color"] = "",
+            ["scarf_color"] = "   ",
+            ["hat_color"] = tooLong,
+            ["wand_trail"] = "wand_trail_\nstarlight",
+            ["accessory_id"] = "ctrl\u0001item",
+            ["skin_id"] = null,
+        });
+
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds(invalidValuesJson));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds(null));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds(string.Empty));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("   "));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("{not-json"));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("[]"));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("\"robe_emerald\""));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("42"));
+        Assert.Empty(EquippedCosmeticsParser.ParseEquippedItemIds("null"));
     }
 
     [Fact]
@@ -284,9 +390,9 @@ public sealed class ManaTests
         var drink = await service.ConsumeAsync(playerId, new ConsumeRequestDto(ServerShopCatalog.ManaPotionItemId, "drink-1"));
         Assert.True(drink.Success);
         Assert.NotNull(drink.Mana);
-        Assert.Equal(58.5, drink.ManaRestored, 6);
-        Assert.Equal(107.5, drink.Mana!.CurrentMana, 6);
-        Assert.Equal(117.0, drink.Mana.MaxMana, 6);
+        Assert.Equal(50.0, drink.ManaRestored, 6);
+        Assert.Equal(99.0, drink.Mana!.CurrentMana, 6);
+        Assert.Equal(100.0, drink.Mana.MaxMana, 6);
         Assert.Equal(1, drink.RemainingQuantity);
     }
 
@@ -339,10 +445,12 @@ public sealed class ManaTests
         }
 
         var first = await service.ConsumeAsync(playerId, new ConsumeRequestDto(ServerShopCatalog.ManaPotionItemId, "drink-1"));
+        Assert.True(first.Success);
         Assert.Equal(1, first.RemainingQuantity);
+        Assert.Equal(50.0, first.ManaRestored, 6);
         var stateAfterFirst = await service.GetManaAsync(playerId);
-        Assert.Equal(107.5, stateAfterFirst.CurrentMana, 6);
-        Assert.Equal(117.0, stateAfterFirst.MaxMana, 6);
+        Assert.Equal(99.0, stateAfterFirst.CurrentMana, 6);
+        Assert.Equal(100.0, stateAfterFirst.MaxMana, 6);
 
         time.Advance(TimeSpan.FromMinutes(10));
         var replay = await service.ConsumeAsync(playerId, new ConsumeRequestDto(ServerShopCatalog.ManaPotionItemId, "drink-1"));
@@ -353,8 +461,8 @@ public sealed class ManaTests
         Assert.Equal(first.ManaRestored, replay.ManaRestored);
 
         var current = await service.GetManaAsync(playerId);
-        Assert.Equal(117.0, current.CurrentMana, 6);
-        Assert.Equal(117.0, current.MaxMana, 6);
+        Assert.Equal(100.0, current.CurrentMana, 6);
+        Assert.Equal(100.0, current.MaxMana, 6);
         Assert.Equal(1, (await service.GetInventoryAsync(playerId)).Single(x => x.ItemId == ServerShopCatalog.ManaPotionItemId).Quantity);
     }
 

@@ -4,6 +4,7 @@ using System.Security.Claims;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Auth;
 using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.Payments;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -172,8 +173,50 @@ public sealed class EconomyEndpointsTests
         Assert.Equal(0, consumed.RemainingQuantity);
 
         var inventory = await client.GetFromJsonAsync<List<InventoryItemDto>>("/api/economy/inventory");
-        Assert.Equal(0, Assert.Single(inventory!).Quantity);
+        Assert.NotNull(inventory);
+        Assert.Empty(inventory);
     }
+
+    [Fact]
+    public async Task InventoryEndpoint_ExcludesSpellsAndConsumedItems_AndKeepsOwnedItems()
+    {
+        using var server = EconomyTestHost.CreateServer();
+        using var client = await EconomyTestHost.CreateAuthenticatedClientAsync(server);
+
+        var session = await client.GetFromJsonAsync<SessionDto>("/api/auth/session");
+        Assert.NotNull(session);
+        var accountId = Guid.Parse(session.AccountId);
+
+        var economy = server.Services.GetRequiredService<IEconomyService>();
+        await economy.EnsureMagicItemsAsync(accountId, MagicCatalog.StarterItemIds);
+
+        var grant = await client.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 100, tickets = 0, idempotencyKey = "grant-1" });
+        Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
+
+        var buyBeer = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "buy-beer" });
+        Assert.Equal(HttpStatusCode.OK, buyBeer.StatusCode);
+        var buyRobe = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "robe_emerald", quantity = 1, idempotencyKey = "buy-robe" });
+        Assert.Equal(HttpStatusCode.OK, buyRobe.StatusCode);
+
+        var consume = await client.PostAsJsonAsync("/api/economy/consume", new { itemId = "butterbeer", idempotencyKey = "consume-beer" });
+        Assert.Equal(HttpStatusCode.OK, consume.StatusCode);
+
+        var inventory = await client.GetFromJsonAsync<List<InventoryItemDto>>("/api/economy/inventory");
+        Assert.NotNull(inventory);
+        Assert.NotEmpty(inventory);
+        Assert.All(inventory, item => Assert.True(item.Quantity > 0, item.ItemId));
+        Assert.Contains(inventory, item => item.ItemId == MagicCatalog.StarterWandId && item.Quantity > 0);
+        Assert.Contains(inventory, item => item.ItemId == "robe_emerald" && item.Quantity > 0);
+        Assert.DoesNotContain(inventory, item => item.ItemId.StartsWith("spell_", StringComparison.Ordinal));
+        Assert.DoesNotContain(inventory, item => item.ItemId == "butterbeer");
+
+        var internalInventory = await economy.GetInventoryAsync(accountId);
+        Assert.Contains(internalInventory, item => item.ItemId == $"spell_{MagicCatalog.LightSpellId}" && item.Quantity > 0);
+        Assert.Contains(internalInventory, item => item.ItemId == $"spell_{MagicCatalog.SnowmanSpellId}" && item.Quantity > 0);
+        Assert.DoesNotContain(internalInventory, item => item.ItemId == "butterbeer");
+    }
+
+    private sealed record SessionDto(string AccountId, string DisplayName, string? Provider, bool VkMiniApp);
 
     [Fact]
     public async Task DevGrant_IsHiddenOutsideDevelopmentOrWhenFlagDisabled()

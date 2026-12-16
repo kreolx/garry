@@ -1,8 +1,11 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Tests.Realtime;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Hogsmeade.Tests.Integration;
@@ -321,6 +324,67 @@ public sealed class RealtimeMagicTests
         var updated = await alice.WaitForAsync(MessageType.MagicState, MagicState.Parser, state => state.Mana.MaxMana != initialMax);
         Assert.Equal(initialMax + wand.MaxManaBonus, updated.Mana.MaxMana);
         Assert.True(updated.Wands.Single(candidate => candidate.ItemId == wand.ItemId).Owned);
+    }
+
+    [Fact]
+    public async Task EquippingCosmeticPushesUpdatedMaxMana_AndUnequippingRestoresBase()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("Alice");
+        await using var alice = await server.ConnectAsync(cookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+
+        Assert.Equal(100d, alice.Magic!.Mana.MaxMana);
+        await server.GrantAsync(cookie, 100);
+
+        await alice.SendAsync(MessageType.PurchaseRequest, new PurchaseRequest
+        {
+            ItemId = "robe_emerald",
+            Quantity = 1,
+            IdempotencyKey = "buy-robe-mana",
+        }, requestId: "buy-robe-mana");
+        var purchase = await alice.WaitForAsync(MessageType.PurchaseResult, PurchaseResult.Parser, result => result.ItemId == "robe_emerald");
+        Assert.True(purchase.Success, $"{purchase.ErrorCode}");
+
+        using var http = server.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var equipRequest = new HttpRequestMessage(HttpMethod.Put, "/api/account/settings")
+        {
+            Content = JsonContent.Create(new
+            {
+                quality = "high",
+                reducedMotion = false,
+                mute = false,
+                volume = 0.7,
+                equippedCosmetics = new Dictionary<string, string> { ["robe_color"] = "robe_emerald" },
+            }),
+        };
+        equipRequest.Headers.Add("Cookie", cookie);
+        var equipResponse = await http.SendAsync(equipRequest);
+        Assert.Equal(HttpStatusCode.OK, equipResponse.StatusCode);
+
+        var equippedMana = await WaitForManaStateAsync(alice, state => state.MaxMana == 126);
+        Assert.Equal(126d, equippedMana.MaxMana);
+        Assert.InRange(equippedMana.CurrentMana, 100d, 126d);
+
+        using var unequipRequest = new HttpRequestMessage(HttpMethod.Put, "/api/account/settings")
+        {
+            Content = JsonContent.Create(new
+            {
+                quality = "high",
+                reducedMotion = false,
+                mute = false,
+                volume = 0.7,
+                equippedCosmetics = new Dictionary<string, string>(),
+            }),
+        };
+        unequipRequest.Headers.Add("Cookie", cookie);
+        var unequipResponse = await http.SendAsync(unequipRequest);
+        Assert.Equal(HttpStatusCode.OK, unequipResponse.StatusCode);
+
+        var baseMana = await WaitForManaStateAsync(alice, state => state.MaxMana == 100);
+        Assert.Equal(100d, baseMana.MaxMana);
+        Assert.Equal(100d, baseMana.CurrentMana);
     }
 
     private static Task<ManaState> WaitForManaStateAsync(WsTestClient client, Func<ManaState, bool>? predicate = null)

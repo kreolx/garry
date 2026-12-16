@@ -79,14 +79,21 @@ public static class EconomyModule
             return Results.Ok(await economy.GetManaAsync(playerId, cancellationToken));
         });
 
-        group.MapGet("/inventory", async (ClaimsPrincipal user, IEconomyService economy, CancellationToken cancellationToken) =>
+        group.MapGet("/inventory", async (
+            ClaimsPrincipal user,
+            IEconomyService economy,
+            IShopCatalog catalog,
+            CancellationToken cancellationToken) =>
         {
             if (!TryGetPlayerId(user, out var playerId))
             {
                 return Results.Unauthorized();
             }
 
-            return Results.Ok(await economy.GetInventoryAsync(playerId, cancellationToken));
+            var inventory = await economy.GetInventoryAsync(playerId, cancellationToken);
+            return Results.Ok(inventory
+                .Where(x => x.Quantity > 0 && !(catalog.TryGet(x.ItemId, out var item) && item.Kind == ShopItemKind.Spell))
+                .ToArray());
         });
 
         group.MapGet("/ledger", async (ClaimsPrincipal user, IEconomyService economy, int? limit, CancellationToken cancellationToken) =>

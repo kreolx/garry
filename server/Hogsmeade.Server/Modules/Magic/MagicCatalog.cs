@@ -111,10 +111,19 @@ public static class MagicCatalog
         return Teachers[biomeIndex * 2 + variant];
     }
 
+    public static WandDefinition ResolveActiveWand(IEnumerable<string> ownedItemIds)
+    {
+        var owned = new HashSet<string>(ownedItemIds, StringComparer.Ordinal);
+        return Wands
+            .Where(w => owned.Contains(w.ItemId))
+            .OrderByDescending(w => w.PriceGalleons)
+            .FirstOrDefault() ?? Wands[0];
+    }
+
     public static MagicState BuildMagicState(IEnumerable<InventoryItemDto> inventory, ManaStateDto? mana = null)
     {
         var owned = inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId).ToHashSet(StringComparer.Ordinal);
-        var activeWand = Wands.Where(w => owned.Contains(w.ItemId)).OrderByDescending(w => w.PriceGalleons).FirstOrDefault() ?? Wands[0];
+        var activeWand = ResolveActiveWand(owned);
         var state = new MagicState { ActiveWandId = activeWand.ItemId };
         state.Wands.Add(Wands.Select(w => new WandDescriptor
         {

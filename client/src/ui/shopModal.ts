@@ -26,7 +26,9 @@ export class EconomyModal {
 
   private backdrop: HTMLElement | null = null;
   private body: HTMLElement | null = null;
+  private titleEl: HTMLElement | null = null;
   private activeTab: EconomyTab = 'shop';
+  private shopFilter: 'all' | ShopItemKind = 'all';
   private catalog: ShopItemDto[] = [];
   private catalogLoaded = false;
 
@@ -45,8 +47,9 @@ export class EconomyModal {
     this.activeTab = tab;
     if (!this.backdrop) {
       this.buildShell();
+    } else if (this.titleEl) {
+      this.titleEl.textContent = this.tabTitle();
     }
-    this.renderTabs();
     void this.loadTab();
   }
 
@@ -54,6 +57,15 @@ export class EconomyModal {
     this.backdrop?.remove();
     this.backdrop = null;
     this.body = null;
+    this.titleEl = null;
+  }
+
+  private tabTitle(): string {
+    switch (this.activeTab) {
+      case 'inventory': return 'Инвентарь';
+      case 'ledger': return 'История';
+      default: return 'Магазин';
+    }
   }
 
   private buildShell(): void {
@@ -63,42 +75,20 @@ export class EconomyModal {
     modal.setAttribute('aria-modal', 'true');
 
     const header = el('div', 'modal__header');
-    header.append(el('h2', 'modal__title', 'Лавка и кошелёк'));
+    this.titleEl = el('h2', 'modal__title', this.tabTitle());
+    this.titleEl.dataset.testid = 'economy-modal-title';
+    header.append(this.titleEl);
     header.append(button('✕', 'btn btn--sm btn--ghost', () => this.close()));
 
-    const tabs = el('div', 'tabs');
-    tabs.dataset.role = 'tabs';
     this.body = el('div', 'modal__body');
 
-    modal.append(header, tabs, this.body);
+    modal.append(header, this.body);
     backdrop.append(modal);
     backdrop.addEventListener('pointerdown', (e) => {
       if (e.target === backdrop) this.close();
     });
     this.backdrop = backdrop;
     this.root.append(backdrop);
-  }
-
-  private renderTabs(): void {
-    const tabs = this.backdrop?.querySelector<HTMLElement>('[data-role="tabs"]');
-    if (!tabs) return;
-    clear(tabs);
-    const defs: Array<[EconomyTab, string]> = [
-      ['shop', '🛒 Магазин'],
-      ['inventory', '🎒 Инвентарь'],
-      ['ledger', '📜 История'],
-    ];
-    for (const [id, label] of defs) {
-      const tabBtn = button(label, `tab ${this.activeTab === id ? 'is-active' : ''}`, () => {
-        this.activeTab = id;
-        this.renderTabs();
-        void this.loadTab();
-      });
-      tabBtn.dataset.testid = `economy-tab-${id}`;
-      tabBtn.setAttribute('role', 'tab');
-      tabBtn.setAttribute('aria-selected', String(this.activeTab === id));
-      tabs.append(tabBtn);
-    }
   }
 
   private async loadTab(): Promise<void> {
@@ -143,9 +133,38 @@ export class EconomyModal {
       : 'Баланс загружается…';
     this.body.append(balance);
 
+    const filters = el('div', 'shop-filters');
+    filters.dataset.testid = 'shop-filters';
+    const filterDefs: Array<{ value: 'all' | ShopItemKind; label: string; testid: string }> = [
+      { value: 'all', label: 'Все', testid: 'shop-filter-all' },
+      { value: ShopItemKind.CONSUMABLE, label: 'Расходники', testid: 'shop-filter-consumable' },
+      { value: ShopItemKind.COSMETIC, label: 'Косметика', testid: 'shop-filter-cosmetic' },
+      { value: ShopItemKind.WAND, label: 'Палочки', testid: 'shop-filter-wand' },
+    ];
+    for (const def of filterDefs) {
+      const active = this.shopFilter === def.value;
+      const filterBtn = button(def.label, `btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'} shop-filter`, () => {
+        if (this.shopFilter === def.value) return;
+        this.shopFilter = def.value;
+        void this.loadTab();
+      });
+      filterBtn.dataset.testid = def.testid;
+      filterBtn.setAttribute('aria-pressed', String(active));
+      filters.append(filterBtn);
+    }
+    this.body.append(filters);
+
+    const items = this.catalog.filter((item) => {
+      if (item.kind === ShopItemKind.SPELL) return false;
+      if (this.shopFilter !== 'all' && item.kind !== this.shopFilter) return false;
+      return true;
+    });
+    if (items.length === 0) {
+      this.body.append(el('div', 'hint', 'Товаров этого типа пока нет.'));
+      return;
+    }
     const grid = el('div', 'shop-grid');
-    for (const item of this.catalog) {
-      if (item.kind === ShopItemKind.SPELL) continue;
+    for (const item of items) {
       grid.append(this.buildShopCard(item));
     }
     this.body.append(grid);
@@ -220,7 +239,7 @@ export class EconomyModal {
             });
           }
           this.toastLocal(
-            isTicketReward ? `Получено за билеты: ${item.title}. Наденьте во вкладке «Инвентарь»!` : `Куплено: ${item.title} ×${quantity}`,
+            isTicketReward ? `Получено за билеты: ${item.title}. Наденьте в окне «Инвентарь»!` : `Куплено: ${item.title} ×${quantity}`,
             'success',
           );
         } else {
@@ -228,7 +247,7 @@ export class EconomyModal {
           const msg = err instanceof Error ? err.message : 'Ошибка покупки.';
           this.toastLocal(msg, 'warning');
           if (err instanceof ApiError && err.status === 402 && !isTicketReward) {
-            this.toastLocal('Пополнить галлеоны можно во вкладке DEV MOCK.', 'info');
+            this.toastLocal('Пополнить галлеоны можно в окне DEV MOCK.', 'info');
           }
         }
       } finally {
@@ -273,13 +292,19 @@ export class EconomyModal {
     balance.textContent = `Баланс: ${formatNumber(wallet.galleons)} галлеонов · ${formatNumber(wallet.tickets)} билетов`;
     this.body.append(balance);
 
-    if (items.length === 0) {
+    const visibleItems = items.filter((entry) => {
+      if (entry.quantity <= 0) return false;
+      const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
+      return catalogItem?.kind !== ShopItemKind.SPELL;
+    });
+
+    if (visibleItems.length === 0) {
       this.body.append(el('div', 'hint', 'Инвентарь пока пуст. Загляните в магазин или закажите сливочное пиво у бармена в таверне.'));
       return;
     }
 
     const list = el('div', 'list');
-    for (const entry of items) {
+    for (const entry of visibleItems) {
       list.append(this.buildInventoryRow(entry));
     }
     this.body.append(list);
@@ -305,10 +330,8 @@ export class EconomyModal {
       return row;
     }
 
-    if (catalogItem?.kind === ShopItemKind.WAND || catalogItem?.kind === ShopItemKind.SPELL) {
-      const status = catalogItem.kind === ShopItemKind.WAND
-        ? worldStore.magic?.activeWandId === entry.itemId ? 'Активна' : 'В инвентаре'
-        : 'Выучено';
+    if (catalogItem?.kind === ShopItemKind.WAND) {
+      const status = worldStore.magic?.activeWandId === entry.itemId ? 'Активна' : 'В инвентаре';
       row.append(main, el('div', 'hint', status));
       return row;
     }
@@ -435,7 +458,8 @@ export class EconomyModal {
 function itemStatLines(item: ShopItemDto | undefined): string[] {
   const lines: string[] = [];
   if (!item) return lines;
-  if (item.maxManaBonus !== null && item.maxManaBonus !== undefined && item.maxManaBonus > 0) {
+  const equippable = item.kind === ShopItemKind.COSMETIC || item.kind === ShopItemKind.WAND;
+  if (equippable && item.maxManaBonus !== null && item.maxManaBonus !== undefined && item.maxManaBonus > 0) {
     lines.push(`+${item.maxManaBonus} к макс. мане`);
   }
   const restorePercent = item.consumeEffect?.manaRestorePercent;

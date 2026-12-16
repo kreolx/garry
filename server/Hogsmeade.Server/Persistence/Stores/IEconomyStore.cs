@@ -57,4 +57,5 @@ public interface IEconomyStore
 public sealed record ManaStoreState(
     double CurrentMana,
     DateTimeOffset ManaUpdatedAtUtc,
-    IReadOnlyList<string> OwnedItemIds);
+    IReadOnlyList<string> OwnedItemIds,
+    IReadOnlyList<string> EquippedItemIds);

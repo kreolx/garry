@@ -187,7 +187,7 @@ public sealed class EconomyService(
         }
 
         var state = await store.GetManaStateAsync(playerId, cancellationToken);
-        var maxMana = ManaDomain.ComputeMaxMana(state.OwnedItemIds, catalog);
+        var maxMana = ManaDomain.ComputeMaxMana(state.OwnedItemIds, state.EquippedItemIds, catalog);
         var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
         var currentMana = ManaDomain.ApplyRegeneration(
             state.CurrentMana,
