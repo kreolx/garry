@@ -394,6 +394,49 @@ body {
   text-align: center;
 }
 
+/* Phone auth */
+.phone-auth {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-auth .field {
+  margin-bottom: 0;
+}
+
+.phone-auth__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.phone-auth__code {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.captcha-image {
+  display: block;
+  max-width: 100%;
+  min-width: 120px;
+  height: 56px;
+  object-fit: contain;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
 /* HUD */
 .hud {
   position: absolute;
@@ -1885,6 +1928,22 @@ body {
     padding-top: 8px;
     font-size: 10px;
     line-height: 1.3;
+  }
+
+  .phone-auth {
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .captcha-image {
+    height: 44px;
+    min-width: 96px;
+  }
+
+  .captcha-row .btn {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
 
   /* Dialogue */

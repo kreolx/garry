@@ -12,6 +12,25 @@ export interface AuthConfigDto {
   vkIdEnabled: boolean;
   vkMiniAppEnabled: boolean;
   devAuthEnabled: boolean;
+  phoneAuthEnabled: boolean;
+  captchaRequired: boolean;
+}
+
+export interface PhoneCaptchaDto {
+  captchaId: string;
+  image: string;
+  expiresInSeconds: number;
+}
+
+export interface PhoneCodeSentDto {
+  success: boolean;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+}
+
+export interface AuthProfileDto {
+  accountId: string;
+  displayName: string;
 }
 
 export interface PaymentCapabilitiesDto {
@@ -359,9 +378,15 @@ export async function requestJson<T>(
           : typeof body === 'string' && body.length > 0 && body.length < 300
             ? body
             : `HTTP ${response.status} ${response.statusText}`;
-      const retryAfterSeconds = response.status === 429
+      const headerRetryAfter = response.status === 429
         ? parseRetryAfterSeconds(response.headers.get('Retry-After'))
         : undefined;
+      const bodyRetryAfter = response.status === 429
+        && typeof record?.retryAfterSeconds === 'number'
+        && Number.isFinite(record.retryAfterSeconds)
+        ? record.retryAfterSeconds
+        : undefined;
+      const retryAfterSeconds = headerRetryAfter ?? bodyRetryAfter;
       throw new ApiError(response.status, message, record?.errorCode as string | number | undefined, body, retryAfterSeconds);
     }
 
@@ -440,6 +465,51 @@ export const api = {
       vkIdEnabled: Boolean(raw?.vkIdEnabled),
       vkMiniAppEnabled: Boolean(raw?.vkMiniAppEnabled),
       devAuthEnabled: Boolean(raw?.devAuthEnabled),
+      phoneAuthEnabled: Boolean(raw?.phoneAuthEnabled),
+      captchaRequired: Boolean(raw?.captchaRequired),
+    };
+  },
+
+  async getPhoneCaptcha(): Promise<PhoneCaptchaDto> {
+    const raw = await requestJson<PhoneCaptchaDto>('/api/auth/phone/captcha');
+    return {
+      captchaId: String(raw?.captchaId ?? ''),
+      image: String(raw?.image ?? ''),
+      expiresInSeconds: Number(raw?.expiresInSeconds ?? 0),
+    };
+  },
+
+  async sendPhoneCode(phone: string, captchaId: string, captchaAnswer: string): Promise<PhoneCodeSentDto> {
+    const raw = await requestJson<PhoneCodeSentDto>('/api/auth/phone/send-code', {
+      method: 'POST',
+      body: JSON.stringify({ phone, captchaId, captchaAnswer }),
+    });
+    return {
+      success: Boolean(raw?.success),
+      expiresInSeconds: Number(raw?.expiresInSeconds ?? 0),
+      resendAfterSeconds: Number(raw?.resendAfterSeconds ?? 0),
+    };
+  },
+
+  async verifyPhoneCode(phone: string, code: string): Promise<AuthProfileDto> {
+    const raw = await requestJson<AuthProfileDto>('/api/auth/phone/verify', {
+      method: 'POST',
+      body: JSON.stringify({ phone, code }),
+    });
+    return {
+      accountId: String(raw?.accountId ?? ''),
+      displayName: String(raw?.displayName ?? ''),
+    };
+  },
+
+  async updateProfile(displayName: string): Promise<AuthProfileDto> {
+    const raw = await requestJson<AuthProfileDto>('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify({ displayName }),
+    });
+    return {
+      accountId: String(raw?.accountId ?? ''),
+      displayName: String(raw?.displayName ?? ''),
     };
   },
 

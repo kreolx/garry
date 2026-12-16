@@ -12,6 +12,11 @@ public interface IAccountStore
         string externalId,
         string? displayName,
         CancellationToken cancellationToken = default);
+
+    Task<Account?> UpdateDisplayNameAsync(
+        Guid accountId,
+        string displayName,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> contextFactory) : IAccountStore
@@ -65,6 +70,25 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
                 .AsNoTracking()
                 .SingleAsync(x => x.Provider == provider && x.ExternalId == externalId, cancellationToken);
         }
+    }
+
+    public Task<Account?> UpdateDisplayNameAsync(
+        Guid accountId,
+        string displayName,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId, ct);
+            if (account is null)
+            {
+                return null;
+            }
+
+            account.DisplayName = displayName;
+            await db.SaveChangesAsync(ct);
+            return account;
+        }, logger: null, cancellationToken);
     }
 
     internal static string NormalizeDisplayName(string? displayName)
@@ -132,6 +156,28 @@ public sealed class InMemoryAccountStore(InMemoryEconomyDatabase database) : IAc
             };
             database.Accounts[account.Id] = account;
             _externalIndex[(provider, externalId)] = account.Id;
+            return account;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<Account?> UpdateDisplayNameAsync(
+        Guid accountId,
+        string displayName,
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!database.Accounts.TryGetValue(accountId, out var account))
+            {
+                return null;
+            }
+
+            account.DisplayName = displayName;
             return account;
         }
         finally

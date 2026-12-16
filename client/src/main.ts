@@ -132,9 +132,23 @@ class HogsmeadeApp {
       onChangeInstance: (preferred) => this.changeInstance(preferred),
       onLogout: () => void this.logout(),
       onResumeMatch: () => this.minigames?.openMatch(),
+      onDisplayNameChanged: (displayName) => {
+        if (this.activeSession) this.activeSession.displayName = displayName;
+        worldStore.displayName = displayName;
+        localStorage.setItem('hogsmeade.displayName', displayName);
+        worldStore.setStatus('connecting', 'Обновление имени…');
+        realtimeClient.disconnect();
+        realtimeClient.connect({ preferredInstanceId: worldStore.preferredInstanceId });
+      },
     });
     this.minigames = new MinigamesHub(modalRoot, this.audio);
-    this.authConfig ??= await api.getAuthConfig().catch(() => ({ vkIdEnabled: false, vkMiniAppEnabled: false, devAuthEnabled: false }));
+    this.authConfig ??= await api.getAuthConfig().catch(() => ({
+      vkIdEnabled: false,
+      vkMiniAppEnabled: false,
+      devAuthEnabled: false,
+      phoneAuthEnabled: false,
+      captchaRequired: false,
+    }));
     this.activeSession ??= await api.getSession().catch(() => null);
 
     let paymentsLabel: string | null = null;
