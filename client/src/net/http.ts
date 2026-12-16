@@ -13,6 +13,7 @@ export interface AuthConfigDto {
   vkMiniAppEnabled: boolean;
   devAuthEnabled: boolean;
   phoneAuthEnabled: boolean;
+  passwordAuthEnabled: boolean;
   captchaRequired: boolean;
 }
 
@@ -468,6 +469,7 @@ export const api = {
       vkMiniAppEnabled: Boolean(raw?.vkMiniAppEnabled),
       devAuthEnabled: Boolean(raw?.devAuthEnabled),
       phoneAuthEnabled: Boolean(raw?.phoneAuthEnabled),
+      passwordAuthEnabled: Boolean(raw?.passwordAuthEnabled),
       captchaRequired: Boolean(raw?.captchaRequired),
     };
   },
@@ -497,6 +499,17 @@ export const api = {
     const raw = await requestJson<AuthProfileDto>('/api/auth/phone/verify', {
       method: 'POST',
       body: JSON.stringify({ phone, code }),
+    });
+    return {
+      accountId: String(raw?.accountId ?? ''),
+      displayName: String(raw?.displayName ?? ''),
+    };
+  },
+
+  async loginWithPassword(login: string, password: string): Promise<AuthProfileDto> {
+    const raw = await requestJson<AuthProfileDto>('/api/auth/password/login', {
+      method: 'POST',
+      body: JSON.stringify({ login, password }),
     });
     return {
       accountId: String(raw?.accountId ?? ''),

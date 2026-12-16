@@ -590,6 +590,29 @@ public sealed class PhoneAuthTests
     }
 
     [Fact]
+    public async Task PhoneSession_RemainsValid_AfterAtLeastEightHours()
+    {
+        var captcha = new StubCaptchaService();
+        var sms = new RecordingSmsSender();
+        var time = new MutableTimeProvider(InitialTime);
+        using var server = CreateTestServer(settings: EnabledPhoneSettings(), captcha: captcha, smsSender: sms, timeProvider: time);
+        using var client = server.CreateClient();
+
+        var (account, cookie) = await LoginWithPhoneAsync(client, sms, "+7 999 123-45-67");
+
+        var initialSession = await GetSessionAsync(client, cookie);
+        Assert.Equal(account.AccountId, initialSession.AccountId);
+        Assert.Equal("phone", initialSession.Provider);
+
+        time.Advance(TimeSpan.FromHours(8));
+
+        var sessionAfterEightHours = await GetSessionAsync(client, cookie);
+        Assert.Equal(account.AccountId, sessionAfterEightHours.AccountId);
+        Assert.Equal(account.DisplayName, sessionAfterEightHours.DisplayName);
+        Assert.Equal("phone", sessionAfterEightHours.Provider);
+    }
+
+    [Fact]
     public async Task Endpoints_SendCode_CooldownAndProviderFailure_MapTo429And502()
     {
         var captcha = new StubCaptchaService();

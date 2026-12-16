@@ -56,6 +56,11 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_at_utc");
 
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasMaxLength(32)

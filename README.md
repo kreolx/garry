@@ -169,9 +169,13 @@ YOOKASSA_BASE_URL=https://api.yookassa.ru/v3
 
 Эквивалентные настройки ASP.NET Core: `YooKassa__Enabled`, `YooKassa__ShopId`, `YooKassa__SecretKey`, `YooKassa__ReturnUrl`, `YooKassa__BaseUrl`. В кабинете ЮKassa укажите HTTP-уведомления на `https://<host>/api/payments/callback/yookassa` для событий `payment.succeeded`, `payment.canceled`, `refund.succeeded`. Настройка, API и непроверенные шаги: `docs/yookassa.md`.
 
+## Вход по логину и паролю (аккаунты из БД)
+
+Регистрации нет: парольные аккаунты (в первую очередь для модераторов ЮKassa) вручную добавляются в PostgreSQL с `provider='password'` и PBKDF2-хэшем пароля. SQL для вставки или обновления такого аккаунта генерирует `node scripts/add-password-user.mjs`, а применяется он через `psql`/`docker compose exec`. Контракт API, схема БД, миграция `AddPasswordAccounts` и заметки по безопасности — в `docs/password-auth.md`.
+
 ## Production-замечания
 
-Используйте `ASPNETCORE_ENVIRONMENT=Production`, HTTPS/WSS reverse proxy с валидным сертификатом, надёжное секрет-хранилище и отдельные PostgreSQL/Redis. Настройте общие ключи ASP.NET Core Data Protection и распределённый кэш одноразовых OAuth state для нескольких реплик. При нескольких игровых узлах включите Redis World Catalog и sticky routing на владельца экземпляра. Не публикуйте `/metrics` без защиты.
+Используйте `ASPNETCORE_ENVIRONMENT=Production`, HTTPS/WSS reverse proxy с валидным сертификатом, надёжное секрет-хранилище и отдельные PostgreSQL/Redis. Ключи ASP.NET Core Data Protection должны быть общими и переживать пересоздание контейнеров: `deploy/compose.yaml` задаёт `DataProtection__UseRedis=true` и хранит ключи в персистентном volume Redis `redis-data` (AOF), поэтому cookie `hogsmeade_session` сохраняются после redeploy сервера. Вне Compose включите `DataProtection__UseRedis=true` с общим Redis либо задайте `DataProtection__KeysPath` на постоянный каталог (например, смонтированный volume); в обоих случаях ключи разделяются между репликами (имя приложения — `Hogsmeade`, ключ в Redis по умолчанию `hogsmeade:dataprotection:keys`). Без этих настроек используется локальное хранилище ключей по умолчанию — это подходит только для локальной разработки и тестов. Настройте также распределённый кэш одноразовых OAuth state для нескольких реплик. При нескольких игровых узлах включите Redis World Catalog и sticky routing на владельца экземпляра. Не публикуйте `/metrics` без защиты.
 
 ### Доверенные прокси (`X-Forwarded-*`)
 

@@ -17,7 +17,17 @@ public interface IAccountStore
         Guid accountId,
         string displayName,
         CancellationToken cancellationToken = default);
+
+    Task<PasswordAccountRecord?> FindPasswordAccountAsync(
+        string normalizedLogin,
+        CancellationToken cancellationToken = default);
+
+    Task UpdateLastLoginAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record PasswordAccountRecord(Account Account, string PasswordHash);
 
 public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> contextFactory) : IAccountStore
 {
@@ -88,6 +98,41 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
             account.DisplayName = displayName;
             await db.SaveChangesAsync(ct);
             return account;
+        }, logger: null, cancellationToken);
+    }
+
+    public async Task<PasswordAccountRecord?> FindPasswordAccountAsync(
+        string normalizedLogin,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var account = await db.Accounts
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Provider == PasswordAuthConstants.ProviderName && x.ExternalId == normalizedLogin,
+                cancellationToken);
+        if (account is null || string.IsNullOrWhiteSpace(account.PasswordHash))
+        {
+            return null;
+        }
+
+        return new PasswordAccountRecord(account, account.PasswordHash);
+    }
+
+    public Task UpdateLastLoginAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId, ct);
+            if (account is not null)
+            {
+                account.LastLoginAtUtc = PostgresTransactionRunner.UtcNow();
+                await db.SaveChangesAsync(ct);
+            }
+
+            return true;
         }, logger: null, cancellationToken);
     }
 
@@ -178,6 +223,93 @@ public sealed class InMemoryAccountStore(InMemoryEconomyDatabase database) : IAc
             }
 
             account.DisplayName = displayName;
+            return account;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<PasswordAccountRecord?> FindPasswordAccountAsync(
+        string normalizedLogin,
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            foreach (var candidate in database.Accounts.Values)
+            {
+                if (string.Equals(candidate.Provider, PasswordAuthConstants.ProviderName, StringComparison.Ordinal)
+                    && string.Equals(candidate.ExternalId, normalizedLogin, StringComparison.Ordinal))
+                {
+                    return string.IsNullOrWhiteSpace(candidate.PasswordHash)
+                        ? null
+                        : new PasswordAccountRecord(candidate, candidate.PasswordHash);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task UpdateLastLoginAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (database.Accounts.TryGetValue(accountId, out var account))
+            {
+                account.LastLoginAtUtc = PostgresTransactionRunner.UtcNow();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Account SeedPasswordAccount(string rawLogin, string displayName, string passwordHash)
+    {
+        if (!PasswordAuthService.TryNormalizeLogin(rawLogin, out var normalizedLogin))
+        {
+            throw new ArgumentException("Login is invalid.", nameof(rawLogin));
+        }
+
+        if (string.IsNullOrWhiteSpace(passwordHash))
+        {
+            throw new ArgumentException("Password hash must not be empty.", nameof(passwordHash));
+        }
+
+        _gate.Wait();
+        try
+        {
+            if (_externalIndex.ContainsKey((PasswordAuthConstants.ProviderName, normalizedLogin))
+                || database.Accounts.Values.Any(x =>
+                    string.Equals(x.Provider, PasswordAuthConstants.ProviderName, StringComparison.Ordinal)
+                    && string.Equals(x.ExternalId, normalizedLogin, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException($"Password account '{normalizedLogin}' already exists.");
+            }
+
+            var account = new Account
+            {
+                Id = Guid.NewGuid(),
+                Provider = PasswordAuthConstants.ProviderName,
+                ExternalId = normalizedLogin,
+                DisplayName = EfAccountStore.NormalizeDisplayName(displayName),
+                PasswordHash = passwordHash,
+                CreatedAtUtc = PostgresTransactionRunner.UtcNow(),
+                LastLoginAtUtc = null,
+            };
+            database.Accounts[account.Id] = account;
+            _externalIndex[(PasswordAuthConstants.ProviderName, normalizedLogin)] = account.Id;
             return account;
         }
         finally

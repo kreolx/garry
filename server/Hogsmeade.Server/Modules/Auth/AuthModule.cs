@@ -6,8 +6,11 @@ using System.Text.Json;
 using Hogsmeade.Server.Persistence.Stores;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 
 namespace Hogsmeade.Server.Modules.Auth;
 
@@ -24,11 +27,38 @@ public static class AuthModule
     {
         services.AddSingleton<IAuthModule, AuthModuleMarker>();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddDataProtection();
+
+        var dataProtection = services.AddDataProtection()
+            .SetApplicationName("Hogsmeade");
+
+        var keysPath = configuration["DataProtection:KeysPath"];
+        if (!string.IsNullOrWhiteSpace(keysPath))
+        {
+            var resolvedKeysPath = Path.IsPathRooted(keysPath)
+                ? keysPath
+                : Path.Combine(environment.ContentRootPath, keysPath);
+            Directory.CreateDirectory(resolvedKeysPath);
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(resolvedKeysPath));
+        }
+        else if (configuration.GetValue("DataProtection:UseRedis", false))
+        {
+            var redisKey = configuration["DataProtection:RedisKey"];
+            if (string.IsNullOrWhiteSpace(redisKey))
+            {
+                redisKey = "hogsmeade:dataprotection:keys";
+            }
+
+            services.AddOptions<KeyManagementOptions>()
+                .Configure<IConnectionMultiplexer>((options, multiplexer) =>
+                {
+                    options.XmlRepository = new RedisXmlRepository(multiplexer, redisKey);
+                });
+        }
 
         services.Configure<VkIdOptions>(configuration.GetSection("VkId"));
         services.Configure<VkMiniAppOptions>(configuration.GetSection("VkMiniApp"));
         services.Configure<PhoneAuthOptions>(configuration.GetSection("PhoneAuth"));
+        services.Configure<PasswordAuthOptions>(configuration.GetSection("PasswordAuth"));
         services.Configure<P1SmsOptions>(configuration.GetSection("P1Sms"));
         services.Configure<CaptchaOptions>(configuration.GetSection("Captcha"));
 
@@ -48,6 +78,7 @@ public static class AuthModule
         services.TryAddSingleton<ICaptchaService, BuiltInCaptchaService>();
         services.TryAddSingleton<NicknameModerator>();
         services.TryAddSingleton<IPhoneVerificationService, PhoneVerificationService>();
+        services.TryAddSingleton<IPasswordAuthService, PasswordAuthService>();
         services.AddHttpClient<IPhoneSmsSender, P1SmsClient>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -92,6 +123,7 @@ public static class AuthModule
             IOptions<VkIdOptions> vkIdOptions,
             IOptions<VkMiniAppOptions> miniAppOptions,
             IOptions<PhoneAuthOptions> phoneOptions,
+            IOptions<PasswordAuthOptions> passwordOptions,
             IOptions<P1SmsOptions> p1smsOptions,
             IConfiguration configuration,
             IHostEnvironment environment) =>
@@ -105,6 +137,7 @@ public static class AuthModule
                 devAuthEnabled,
                 phoneAuthEnabled,
                 captchaRequired = phoneAuthEnabled,
+                passwordAuthEnabled = passwordOptions.Value.Enabled,
             });
         }).AllowAnonymous();
 
@@ -272,6 +305,35 @@ public static class AuthModule
             var account = await accountStore.ResolveExternalAccountAsync("dev", externalId, displayName, cancellationToken);
 
             await SignInAsync(context, account.Id, account.DisplayName, "dev", null, null);
+            return Results.Ok(new { accountId = account.Id, displayName = account.DisplayName });
+        }).AllowAnonymous();
+
+        group.MapPost("/password/login", async (
+            PasswordLoginRequest request,
+            HttpContext context,
+            IOptions<PasswordAuthOptions> passwordOptions,
+            IPasswordAuthService passwordAuthService,
+            CancellationToken cancellationToken) =>
+        {
+            if (!passwordOptions.Value.Enabled)
+            {
+                return Results.NotFound();
+            }
+
+            var result = await passwordAuthService.LoginAsync(request.Login, request.Password, cancellationToken);
+            if (!result.Success || result.Account is null)
+            {
+                return Results.Json(
+                    new
+                    {
+                        error = result.Error ?? PasswordAuthConstants.InvalidCredentialsError,
+                        message = result.Message ?? PasswordAuthConstants.InvalidCredentialsMessage,
+                    },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var account = result.Account;
+            await SignInAsync(context, account.Id, account.DisplayName, PasswordAuthConstants.ProviderName, null, null);
             return Results.Ok(new { accountId = account.Id, displayName = account.DisplayName });
         }).AllowAnonymous();
 
@@ -667,6 +729,7 @@ public static class AuthModule
     private sealed record VkMiniAppSessionRequest(string? LaunchParams, string? DisplayName = null);
     private sealed record PhoneSendCodeRequest(string? Phone, string? CaptchaId, string? CaptchaAnswer);
     private sealed record PhoneVerifyRequest(string? Phone, string? Code);
+    private sealed record PasswordLoginRequest(string? Login, string? Password);
     private sealed record UpdateProfileRequest(string? DisplayName);
     private sealed class AuthModuleMarker : IAuthModule;
 }

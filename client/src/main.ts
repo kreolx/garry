@@ -150,6 +150,7 @@ class HogsmeadeApp {
       vkMiniAppEnabled: false,
       devAuthEnabled: false,
       phoneAuthEnabled: false,
+      passwordAuthEnabled: false,
       captchaRequired: false,
     }));
     this.activeSession ??= await api.getSession().catch(() => null);

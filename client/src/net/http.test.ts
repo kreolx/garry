@@ -157,6 +157,64 @@ describe('requestJson', () => {
     });
   });
 
+  it('normalizes passwordAuthEnabled in auth config', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        vkIdEnabled: false,
+        vkMiniAppEnabled: false,
+        devAuthEnabled: false,
+        phoneAuthEnabled: false,
+        passwordAuthEnabled: 1,
+        captchaRequired: false,
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        vkIdEnabled: true,
+        vkMiniAppEnabled: false,
+        devAuthEnabled: false,
+        phoneAuthEnabled: true,
+        captchaRequired: false,
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.getAuthConfig()).resolves.toEqual({
+      vkIdEnabled: false,
+      vkMiniAppEnabled: false,
+      devAuthEnabled: false,
+      phoneAuthEnabled: false,
+      passwordAuthEnabled: true,
+      captchaRequired: false,
+    });
+    await expect(api.getAuthConfig()).resolves.toEqual({
+      vkIdEnabled: true,
+      vkMiniAppEnabled: false,
+      devAuthEnabled: false,
+      phoneAuthEnabled: true,
+      passwordAuthEnabled: false,
+      captchaRequired: false,
+    });
+  });
+
+  it('logs in with login/password and normalizes the profile response', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      accountId: 'acc-123',
+      displayName: 'Гарри',
+      extra: 'ignored',
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api.loginWithPassword('harry', 'secret-pass')).resolves.toEqual({
+      accountId: 'acc-123',
+      displayName: 'Гарри',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe('/api/auth/password/login');
+    expect(call[1].method).toBe('POST');
+    expect(call[1].credentials).toBe('same-origin');
+    expect(JSON.parse(String(call[1].body))).toEqual({ login: 'harry', password: 'secret-pass' });
+  });
+
   it('uses short plain-text bodies and falls back to HTTP status text', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('Plain failure', { status: 500 }))

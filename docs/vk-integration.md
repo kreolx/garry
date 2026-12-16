@@ -181,7 +181,7 @@
    VK_ID_SERVICE_TOKEN=<Сервисный ключ доступа>
    VK_ID_REDIRECT_URI=https://<host>/api/auth/vk/callback
    ```
-4. Для нескольких реплик или пересоздания контейнеров настроить общее хранилище ключей **ASP.NET Core Data Protection** (сейчас `AddDataProtection()` использует локальное хранилище по умолчанию — при смене ключа старые correlation-cookie перестанут читаться) и sticky sessions / распределённый кэш для кэша использованных `state`.
+4. Для нескольких реплик или пересоздания контейнеров настроить общее хранилище ключей **ASP.NET Core Data Protection**: в Docker Compose (`deploy/compose.yaml`) ключи хранятся в Redis (`DataProtection__UseRedis=true`, персистентный volume `redis-data` с AOF), опционально — на файловой системе через `DataProtection:KeysPath`. Это сохраняет как `hogsmeade_session`, так и короткоживущие correlation-cookie VK (`hogsmeade_vk_correlation`) после redeploy контейнеров и делает их общими для нескольких реплик. Также нужны sticky sessions / распределённый кэш для кэша использованных `state`.
 
 ### Шаг 2. Регистрация VK Mini App и голосов ВК
 
