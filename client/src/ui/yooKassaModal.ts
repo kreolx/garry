@@ -2,7 +2,7 @@ import { api, ApiError, PaymentOrderDto, PaymentPackageDto } from '../net/http';
 import { IdempotencyController, isRetryableHttpStatus } from '../net/idempotency';
 import { worldStore } from '../game/worldStore';
 import { AudioManager } from '../audio/audio';
-import { button, clear, el, formatNumber } from './dom';
+import { button, clear, createRulesLink, el, formatNumber } from './dom';
 
 const PENDING_ORDER_KEY = 'hogsmeade.pendingYooKassaOrder';
 
@@ -14,6 +14,7 @@ export class YooKassaModal {
   private body: HTMLElement | null = null;
   private packages: PaymentPackageDto[] = [];
   private currentOrder: PaymentOrderDto | null = null;
+  private rulesAccepted = false;
   private refreshing = false;
 
   constructor(root: HTMLElement, audio: AudioManager) {
@@ -27,6 +28,7 @@ export class YooKassaModal {
 
   open(): void {
     if (this.backdrop) return;
+    this.rulesAccepted = false;
     const backdrop = el('div', 'modal-backdrop');
     const modal = el('div', 'modal modal--sm');
     modal.setAttribute('role', 'dialog');
@@ -95,10 +97,30 @@ export class YooKassaModal {
       );
       const buyBtn = button(`Купить за ${price} ${pkg.currency}`, 'btn btn--primary', () => void this.buy(pkg, buyBtn));
       buyBtn.dataset.testid = `yookassa-buy-${pkg.packageId}`;
+      buyBtn.dataset.packageId = pkg.packageId;
+      buyBtn.disabled = !this.rulesAccepted;
       card.append(buyBtn);
       grid.append(card);
     }
-    this.body.append(grid);
+
+    const consentLabel = el('label', 'rules-consent');
+    const consentInput = el('input') as HTMLInputElement;
+    consentInput.type = 'checkbox';
+    consentInput.checked = this.rulesAccepted;
+    consentInput.dataset.testid = 'yookassa-rules-accepted';
+    const consentText = el('span');
+    const rulesLink = createRulesLink('rules-link', 'правилами игры и публичной офертой');
+    rulesLink.dataset.testid = 'yookassa-rules';
+    consentText.append('Я ознакомлен(а) с ', rulesLink, ' и принимаю их условия.');
+    consentLabel.append(consentInput, consentText);
+    consentInput.addEventListener('change', () => {
+      this.rulesAccepted = consentInput.checked;
+      for (const buyButton of grid.querySelectorAll<HTMLButtonElement>('button[data-package-id]')) {
+        const packageId = buyButton.dataset.packageId!;
+        buyButton.disabled = !this.rulesAccepted || this.operations.isPending(`yookassa:${packageId}`);
+      }
+    });
+    this.body.append(consentLabel, grid);
 
     if (this.currentOrder) {
       const panel = el('div', 'game-card');
@@ -124,6 +146,7 @@ export class YooKassaModal {
   }
 
   private async buy(pkg: PaymentPackageDto, buyBtn: HTMLButtonElement): Promise<void> {
+    if (!this.rulesAccepted) return;
     const price = (pkg.amountMinorUnits / 100).toFixed(2);
     const defaultLabel = `Купить за ${price} ${pkg.currency}`;
     buyBtn.disabled = true;
@@ -140,7 +163,7 @@ export class YooKassaModal {
     }, (err) => err instanceof ApiError && isRetryableHttpStatus(err.status));
 
     if (!outcome.ok) {
-      buyBtn.disabled = false;
+      buyBtn.disabled = !this.rulesAccepted;
       buyBtn.textContent = defaultLabel;
       worldStore.emit('notice', {
         message: describeError(outcome.error, 'Оплата через ЮKassa недоступна.'),
@@ -158,7 +181,7 @@ export class YooKassaModal {
       return;
     }
 
-    buyBtn.disabled = false;
+    buyBtn.disabled = !this.rulesAccepted;
     buyBtn.textContent = defaultLabel;
     worldStore.emit('notice', {
       message: 'Сервер не вернул ссылку на оплату ЮKassa. Проверьте статус заказа.',

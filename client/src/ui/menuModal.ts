@@ -2,7 +2,7 @@ import { ClientSettings, QualityLevel } from '../settings';
 import { AudioManager } from '../audio/audio';
 import { worldStore } from '../game/worldStore';
 import { api, ApiError } from '../net/http';
-import { button, clear, el } from './dom';
+import { button, clear, createRulesLink, el } from './dom';
 
 export interface MenuActions {
   onApplySettings: (settings: ClientSettings) => void;
@@ -176,7 +176,10 @@ export class MenuModal {
     body.append(controlsTitle, controls);
 
     const footer = el('div', 'modal__footer');
+    const rulesLink = createRulesLink('btn btn--ghost rules-link');
+    rulesLink.dataset.testid = 'menu-rules';
     footer.append(
+      rulesLink,
       button('Выйти из аккаунта', 'btn btn--danger', () => this.actions.onLogout()),
       button('Закрыть', 'btn btn--primary', () => this.close()),
     );

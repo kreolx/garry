@@ -20,6 +20,17 @@ export function button(
   return node;
 }
 
+export function createRulesLink(
+  className = 'rules-link',
+  label = 'Правила игры и публичная оферта',
+): HTMLAnchorElement {
+  const link = el('a', className, label);
+  link.href = '/rules';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
 export function isButtonClickTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false;
   const button = (target as Element).closest('button') as HTMLButtonElement | null;

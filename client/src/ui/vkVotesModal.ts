@@ -3,7 +3,7 @@ import { IdempotencyController, isRetryableHttpStatus } from '../net/idempotency
 import { showVkOrderBox } from '../net/vkMiniApp';
 import { worldStore } from '../game/worldStore';
 import { AudioManager } from '../audio/audio';
-import { button, clear, el, formatNumber } from './dom';
+import { button, clear, createRulesLink, el, formatNumber } from './dom';
 
 export class VkVotesModal {
   private readonly root: HTMLElement;
@@ -69,6 +69,12 @@ export class VkVotesModal {
       ? `Текущий баланс: ${formatNumber(wallet.galleons)} галлеонов · ${formatNumber(wallet.tickets)} билетов`
       : 'Баланс загружается…';
     this.body.append(balance);
+
+    const rules = el('div', 'hint payment-rules');
+    const rulesLink = createRulesLink();
+    rulesLink.dataset.testid = 'vk-rules';
+    rules.append(rulesLink);
+    this.body.append(rules);
 
     if (this.packages.length === 0) {
       try {
