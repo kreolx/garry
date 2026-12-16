@@ -1,5 +1,7 @@
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Persistence.Stores;
+using Microsoft.Extensions.Options;
 
 namespace Hogsmeade.Server.Modules.Economy;
 
@@ -21,6 +23,10 @@ public interface IEconomyService
 
     Task<ConsumeResultDto> ConsumeAsync(Guid playerId, ConsumeRequestDto request, CancellationToken cancellationToken = default);
 
+    Task<ManaStateDto> GetManaAsync(Guid playerId, CancellationToken cancellationToken = default);
+
+    Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, string spellId, string wandItemId, CancellationToken cancellationToken = default);
+
     Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default);
 
     Task<AwardTicketsResultDto> AwardTicketsAsync(Guid playerId, AwardTicketsRequestDto request, CancellationToken cancellationToken = default);
@@ -34,8 +40,14 @@ public interface IEconomyService
     Task<LedgerOperationDto?> GetLedgerEntryByKeyAsync(Guid playerId, string idempotencyKey, CancellationToken cancellationToken = default);
 }
 
-public sealed class EconomyService(IEconomyStore store, IShopCatalog catalog) : IEconomyService
+public sealed class EconomyService(
+    IEconomyStore store,
+    IShopCatalog catalog,
+    IOptionsMonitor<ManaOptions>? manaOptions = null,
+    TimeProvider? timeProvider = null) : IEconomyService
 {
+    private readonly IOptionsMonitor<ManaOptions> _manaOptions = manaOptions ?? StaticManaOptionsMonitor.Default;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     public Task<WalletDto> GetWalletAsync(Guid playerId, CancellationToken cancellationToken = default) =>
         EnsureWalletAsync(playerId, null, cancellationToken);
 
@@ -165,6 +177,48 @@ public sealed class EconomyService(IEconomyStore store, IShopCatalog catalog) : 
         }
 
         return await store.ConsumeAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken);
+    }
+
+    public async Task<ManaStateDto> GetManaAsync(Guid playerId, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            throw new ArgumentException("Player id must not be empty.", nameof(playerId));
+        }
+
+        var state = await store.GetManaStateAsync(playerId, cancellationToken);
+        var maxMana = ManaDomain.ComputeMaxMana(state.OwnedItemIds, catalog);
+        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var currentMana = ManaDomain.ApplyRegeneration(
+            state.CurrentMana,
+            maxMana,
+            state.ManaUpdatedAtUtc,
+            _timeProvider.GetUtcNow(),
+            regenerationPercentPerMinute);
+        return new ManaStateDto(currentMana, maxMana, regenerationPercentPerMinute);
+    }
+
+    public async Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, string spellId, string wandItemId, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            throw new ArgumentException("Player id must not be empty.", nameof(playerId));
+        }
+
+        if (!MagicCatalog.TryGetSpell(spellId, out var spell))
+        {
+            var mana = await GetManaAsync(playerId, cancellationToken);
+            return new ManaSpendResultDto(false, ErrorCode.NotFound, mana, "Заклинание не найдено.");
+        }
+
+        if (!MagicCatalog.TryGetWand(wandItemId, out var wand))
+        {
+            var mana = await GetManaAsync(playerId, cancellationToken);
+            return new ManaSpendResultDto(false, ErrorCode.NotFound, mana, "Волшебная палочка не найдена.");
+        }
+
+        var manaCost = ManaDomain.CalculateManaCost(spell, wand);
+        return await store.SpendManaAsync(playerId, manaCost, cancellationToken);
     }
 
     public async Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default)

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ErrorCode } from '../generated/game';
 import { api, ApiError, DEFAULT_REQUEST_TIMEOUT_MS, requestJson } from './http';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -176,5 +177,99 @@ describe('requestJson', () => {
       expect(fallbackError.status).toBe(503);
       expect(fallbackError.message).toBe('HTTP 503 Service Unavailable');
     }
+  });
+});
+
+describe('economy mana payloads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('normalizes consume results with mana, restored amount and restore percent', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      success: true,
+      errorCode: 0,
+      itemId: 'hot_cocoa',
+      quantity: 1,
+      remainingQuantity: 2,
+      effect: { effectKey: 'warmth', displayText: 'Тепло', durationSeconds: 30, cosmeticOnly: false, manaRestorePercent: '25' },
+      mana: { currentMana: '55.5', maxMana: 100, regenerationPercentPerMinute: 10 },
+      manaRestored: '25',
+      wallet: { playerId: 'p1', galleons: 10, tickets: 0, version: 3, updatedAtUtc: '2026-12-16T00:00:00Z' },
+    })));
+
+    const result = await api.consumeItem('hot_cocoa', 'key-1', 1);
+
+    expect(result.success).toBe(true);
+    expect(result.errorCode).toBe(ErrorCode.UNSPECIFIED);
+    expect(result.effect?.manaRestorePercent).toBe(25);
+    expect(result.mana).toEqual({ currentMana: 55.5, maxMana: 100, regenerationPercentPerMinute: 10 });
+    expect(result.manaRestored).toBe(25);
+    expect(result.wallet?.galleons).toBe(10);
+  });
+
+  it('maps string error code INSUFFICIENT_MANA in consume failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      success: false,
+      errorCode: 'INSUFFICIENT_MANA',
+      itemId: 'hot_cocoa',
+      quantity: 1,
+      remainingQuantity: 2,
+      message: 'Мана уже полна.',
+    })));
+
+    const result = await api.consumeItem('hot_cocoa', 'key-2', 1);
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe(ErrorCode.INSUFFICIENT_MANA);
+  });
+
+  it('normalizes catalog items with max mana bonus and mana restore percent', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      catalogVersion: 4,
+      items: [
+        {
+          itemId: 'wand_elder',
+          title: 'Бузина',
+          description: 'Могучая палочка',
+          kind: 'SHOP_ITEM_KIND_WAND',
+          priceGalleons: 500,
+          iconKey: 'wand_elder',
+          metadataJson: '{}',
+          maxManaBonus: '30',
+        },
+        {
+          itemId: 'hot_cocoa',
+          title: 'Какао',
+          description: 'Согревает',
+          kind: 'consumable',
+          priceGalleons: 5,
+          iconKey: 'hot_cocoa',
+          metadataJson: '{}',
+          consumeEffect: { effectKey: 'warmth', displayText: 'Тепло', durationSeconds: 30, cosmeticOnly: false, manaRestorePercent: 25 },
+        },
+      ],
+    })));
+
+    const catalog = await api.getCatalog();
+
+    expect(catalog.items[0].maxManaBonus).toBe(30);
+    expect(catalog.items[0].consumeEffect).toBeNull();
+    expect(catalog.items[1].maxManaBonus).toBeNull();
+    expect(catalog.items[1].consumeEffect?.manaRestorePercent).toBe(25);
+  });
+
+  it('fetches and normalizes the mana endpoint', async () => {
+    const fetchMock = vi.fn(async (_path: string) => jsonResponse({
+      currentMana: 40,
+      maxMana: '130',
+      regenerationPercentPerMinute: '12.5',
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const mana = await api.getMana();
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/economy/mana');
+    expect(mana).toEqual({ currentMana: 40, maxMana: 130, regenerationPercentPerMinute: 12.5 });
   });
 });

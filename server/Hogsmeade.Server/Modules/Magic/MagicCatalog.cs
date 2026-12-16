@@ -11,7 +11,9 @@ public sealed record WandDefinition(
     float Speed,
     float Power,
     float Duration,
-    long PriceGalleons)
+    long PriceGalleons,
+    float ManaCostMultiplier,
+    uint MaxManaBonus)
 {
     public string IconKey => $"icon_{ItemId}";
 }
@@ -33,7 +35,9 @@ public sealed record SpellDefinition(
     long PriceGalleons,
     uint CooldownMs,
     float DurationSeconds,
-    float Power)
+    float Power,
+    uint ManaCost,
+    uint MaxManaBonus)
 {
     public string ItemId => $"spell_{SpellId}";
 }
@@ -48,11 +52,11 @@ public static class MagicCatalog
 
     public static readonly IReadOnlyList<WandDefinition> Wands =
     [
-        new(StarterWandId, "Учебная рябиновая палочка", "Простая палочка новичка: скорость ×1, сила ×1, длительность ×1.", 1f, 1f, 1f, 0),
-        new("wand_willow", "Ивовая палочка", "Быстрые движения и более долгие безобидные чары.", 1.2f, 1.1f, 1.25f, 35),
-        new("wand_holly", "Палочка из остролиста", "Заметно усиливает толчки и зрелищные эффекты.", 1.35f, 1.5f, 1.35f, 80),
-        new("wand_yew", "Тисовая палочка", "Высокая скорость произнесения и стойкие иллюзии.", 1.65f, 1.65f, 1.7f, 160),
-        new("wand_elder", "Бузинная палочка мастера", "Лучшие характеристики: скорость ×2, сила ×2, длительность ×2.", 2f, 2f, 2f, 320),
+        new(StarterWandId, "Учебная рябиновая палочка", "Простая палочка новичка: скорость ×1, сила ×1, длительность ×1.", 1f, 1f, 1f, 0, 1f, 0),
+        new("wand_willow", "Ивовая палочка", "Быстрые движения и более долгие безобидные чары.", 1.2f, 1.1f, 1.25f, 35, 0.9f, 60),
+        new("wand_holly", "Палочка из остролиста", "Заметно усиливает толчки и зрелищные эффекты.", 1.35f, 1.5f, 1.35f, 80, 0.78f, 63),
+        new("wand_yew", "Тисовая палочка", "Высокая скорость произнесения и стойкие иллюзии.", 1.65f, 1.65f, 1.7f, 160, 0.64f, 66),
+        new("wand_elder", "Бузинная палочка мастера", "Лучшие характеристики: скорость ×2, сила ×2, длительность ×2.", 2f, 2f, 2f, 320, 0.5f, 69),
     ];
 
     public static readonly IReadOnlyList<TeacherDefinition> Teachers =
@@ -107,7 +111,7 @@ public static class MagicCatalog
         return Teachers[biomeIndex * 2 + variant];
     }
 
-    public static MagicState BuildMagicState(IEnumerable<InventoryItemDto> inventory)
+    public static MagicState BuildMagicState(IEnumerable<InventoryItemDto> inventory, ManaStateDto? mana = null)
     {
         var owned = inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId).ToHashSet(StringComparer.Ordinal);
         var activeWand = Wands.Where(w => owned.Contains(w.ItemId)).OrderByDescending(w => w.PriceGalleons).FirstOrDefault() ?? Wands[0];
@@ -123,6 +127,8 @@ public static class MagicCatalog
             Duration = w.Duration,
             PriceGalleons = w.PriceGalleons,
             Owned = owned.Contains(w.ItemId),
+            ManaCostMultiplier = w.ManaCostMultiplier,
+            MaxManaBonus = w.MaxManaBonus,
         }));
         state.Spells.Add(Spells.Select(s => new SpellDescriptor
         {
@@ -138,7 +144,14 @@ public static class MagicCatalog
             CooldownMs = s.CooldownMs,
             DurationSeconds = s.DurationSeconds,
             Power = s.Power,
+            ManaCost = s.ManaCost,
+            MaxManaBonus = s.MaxManaBonus,
         }));
+        if (mana is not null)
+        {
+            state.Mana = mana.ToProto();
+        }
+
         return state;
     }
 
@@ -146,8 +159,8 @@ public static class MagicCatalog
     {
         var spells = new List<SpellDefinition>(52)
         {
-            Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12),
-            Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60),
+            Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12, 3),
+            Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60, 8),
         };
 
         string[,] learned =
@@ -227,7 +240,9 @@ public static class MagicCatalog
                 8 + (i / 5) * 3 + (i % 5) * 2,
                 (uint)(900 + (i % 5) * 100),
                 6 + (i % 5),
-                1f + (i % 5) * 0.15f));
+                1f + (i % 5) * 0.15f,
+                (uint)(4 + (i / 5) * 2 + (i % 5)),
+                (uint)(80 + i)));
         }
 
         return spells;
@@ -239,8 +254,9 @@ public static class MagicCatalog
         string description,
         string icon,
         string effect,
-        float duration) =>
-        new(id, name, description, icon, effect, string.Empty, "village", 0, id == LightSpellId ? 700u : 1200u, duration, 1f);
+        float duration,
+        uint manaCost) =>
+        new(id, name, description, icon, effect, string.Empty, "village", 0, id == LightSpellId ? 700u : 1200u, duration, 1f, manaCost, 0);
 
     private static IReadOnlyList<ShopItemDto> BuildShopItems()
     {
@@ -252,7 +268,8 @@ public static class MagicCatalog
             ShopItemKind.Wand,
             w.PriceGalleons,
             w.IconKey,
-            JsonSerializer.Serialize(new { speed = w.Speed, power = w.Power, duration = w.Duration }))));
+            JsonSerializer.Serialize(new { speed = w.Speed, power = w.Power, duration = w.Duration }),
+            MaxManaBonus: (int)w.MaxManaBonus)));
         items.AddRange(Spells.Select(s => new ShopItemDto(
             s.ItemId,
             s.Name,
@@ -260,7 +277,8 @@ public static class MagicCatalog
             ShopItemKind.Spell,
             s.PriceGalleons,
             s.IconKey,
-            JsonSerializer.Serialize(new { spellId = s.SpellId, teacherId = s.TeacherId, biome = s.Biome }))));
+            JsonSerializer.Serialize(new { spellId = s.SpellId, teacherId = s.TeacherId, biome = s.Biome }),
+            MaxManaBonus: (int)s.MaxManaBonus)));
         return items;
     }
 

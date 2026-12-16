@@ -29,6 +29,13 @@ public static class EconomyMapping
         Items = { catalog.Items.Select(x => x.ToProto()) },
     };
 
+    public static ManaState ToProto(this ManaStateDto mana) => new()
+    {
+        CurrentMana = mana.CurrentMana,
+        MaxMana = mana.MaxMana,
+        RegenerationPercentPerMinute = mana.RegenerationPercentPerMinute,
+    };
+
     public static PurchaseResult ToProto(this PurchaseResultDto result, ulong? serverTick = null) => new()
     {
         Success = result.Success,

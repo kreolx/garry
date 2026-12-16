@@ -13,6 +13,7 @@ public interface IShopCatalog
 public sealed class ServerShopCatalog : IShopCatalog
 {
     public const string ButterbeerItemId = "butterbeer";
+    public const string ManaPotionItemId = "mana_potion";
     public const int MaxItemIdLength = 48;
     public const uint MaxQuantityPerOperation = 999;
 
@@ -26,7 +27,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             5,
             "butterbeer",
             """{"shop":"three_broomsticks","flavor":"butterscotch"}""",
-            new ConsumeEffectDto("butterbeer_foam_moustache", "На мгновение появляются пенные усы.", 30)),
+            new ConsumeEffectDto("butterbeer_foam_moustache", "На мгновение появляются пенные усы и поднимается немного магических сил.", 30, ManaRestorePercent: 6),
+            MaxManaBonus: 5),
 
         new ShopItemDto(
             "hot_cocoa",
@@ -36,7 +38,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             8,
             "hot_cocoa",
             """{"shop":"three_broomsticks","flavor":"chocolate"}""",
-            new ConsumeEffectDto("cocoa_steam_sparkle", "Вокруг вас сверкает сладкий шоколадный пар.", 20)),
+            new ConsumeEffectDto("cocoa_steam_sparkle", "Вокруг вас сверкает сладкий шоколадный пар и магия понемногу восстанавливается.", 20, ManaRestorePercent: 9),
+            MaxManaBonus: 8),
 
         new ShopItemDto(
             "gingerbread_cookie",
@@ -46,7 +49,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             4,
             "gingerbread_cookie",
             """{"shop":"honeydukes","flavor":"gingerbread"}""",
-            new ConsumeEffectDto("gingerbread_crumb_trail", "Сверху осыпается несколько безобидных имбирных крошек.", 15)),
+            new ConsumeEffectDto("gingerbread_crumb_trail", "Сверху осыпается несколько безобидных имбирных крошек, а манна слегка подрастает.", 15, ManaRestorePercent: 12),
+            MaxManaBonus: 11),
 
         new ShopItemDto(
             "honeydukes_gift",
@@ -56,7 +60,19 @@ public sealed class ServerShopCatalog : IShopCatalog
             20,
             "honeydukes_gift",
             """{"shop":"honeydukes","gift":true}""",
-            new ConsumeEffectDto("gift_confetti_burst", "Вокруг вас разлетается разноцветное зимнее конфетти.", 10)),
+            new ConsumeEffectDto("gift_confetti_burst", "Вокруг вас разлетается разноцветное зимнее конфетти и приливает немного магии.", 10, ManaRestorePercent: 15),
+            MaxManaBonus: 14),
+
+        new ShopItemDto(
+            ManaPotionItemId,
+            "Зелье манны",
+            "Светящееся синее зелье, мгновенно восстанавливающее половину запаса манны.",
+            ShopItemKind.Consumable,
+            25,
+            "mana_potion",
+            """{"shop":"three_broomsticks","potion":true}""",
+            new ConsumeEffectDto("mana_potion_restore", "Зелье восстанавливает 50% от максимального запаса манны.", 0, CosmeticOnly: false, ManaRestorePercent: 50),
+            MaxManaBonus: 17),
 
         new ShopItemDto(
             "festive_robe",
@@ -65,7 +81,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             60,
             "festive_robe",
-            """{"slot":"robe_color","value":"festive_burgundy"}"""),
+            """{"slot":"robe_color","value":"festive_burgundy"}""",
+            MaxManaBonus: 20),
 
         new ShopItemDto(
             "wand_trail_starlight",
@@ -74,7 +91,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             35,
             "wand_trail_starlight",
-            """{"slot":"wand_trail","value":"starlight"}"""),
+            """{"slot":"wand_trail","value":"starlight"}""",
+            MaxManaBonus: 23),
 
         new ShopItemDto(
             "scarf_frost_knit",
@@ -84,7 +102,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             0,
             "scarf_frost_knit",
             """{"slot":"accessory_id","value":"scarf_frost_knit"}""",
-            PriceTickets: 3),
+            PriceTickets: 3,
+            MaxManaBonus: 56),
 
         new ShopItemDto(
             "robe_midnight_snow",
@@ -94,7 +113,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             0,
             "robe_midnight_snow",
             """{"slot":"robe_color","value":"midnight_snow"}""",
-            PriceTickets: 5),
+            PriceTickets: 5,
+            MaxManaBonus: 58),
 
         new ShopItemDto(
             "robe_emerald",
@@ -103,7 +123,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             45,
             "robe_emerald",
-            """{"slot":"robe_color","value":"emerald"}"""),
+            """{"slot":"robe_color","value":"emerald"}""",
+            MaxManaBonus: 26),
 
         new ShopItemDto(
             "robe_plum",
@@ -112,7 +133,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             50,
             "robe_plum",
-            """{"slot":"robe_color","value":"plum"}"""),
+            """{"slot":"robe_color","value":"plum"}""",
+            MaxManaBonus: 29),
 
         new ShopItemDto(
             "scarf_gold",
@@ -121,7 +143,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             25,
             "scarf_gold",
-            """{"slot":"scarf_color","value":"gold"}"""),
+            """{"slot":"scarf_color","value":"gold"}""",
+            MaxManaBonus: 32),
 
         new ShopItemDto(
             "scarf_crimson",
@@ -130,7 +153,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             30,
             "scarf_crimson",
-            """{"slot":"scarf_color","value":"crimson"}"""),
+            """{"slot":"scarf_color","value":"crimson"}""",
+            MaxManaBonus: 35),
 
         new ShopItemDto(
             "scarf_frost",
@@ -139,7 +163,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             35,
             "scarf_frost",
-            """{"slot":"scarf_color","value":"frost"}"""),
+            """{"slot":"scarf_color","value":"frost"}""",
+            MaxManaBonus: 38),
 
         new ShopItemDto(
             "scarf_pine",
@@ -148,7 +173,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             40,
             "scarf_pine",
-            """{"slot":"scarf_color","value":"pine"}"""),
+            """{"slot":"scarf_color","value":"pine"}""",
+            MaxManaBonus: 41),
 
         new ShopItemDto(
             "hat_burgundy",
@@ -157,7 +183,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             25,
             "hat_burgundy",
-            """{"slot":"hat_color","value":"burgundy"}"""),
+            """{"slot":"hat_color","value":"burgundy"}""",
+            MaxManaBonus: 44),
 
         new ShopItemDto(
             "hat_forest",
@@ -166,7 +193,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             30,
             "hat_forest",
-            """{"slot":"hat_color","value":"forest"}"""),
+            """{"slot":"hat_color","value":"forest"}""",
+            MaxManaBonus: 47),
 
         new ShopItemDto(
             "hat_plum",
@@ -175,7 +203,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             35,
             "hat_plum",
-            """{"slot":"hat_color","value":"plum"}"""),
+            """{"slot":"hat_color","value":"plum"}""",
+            MaxManaBonus: 50),
 
         new ShopItemDto(
             "hat_snow",
@@ -184,7 +213,8 @@ public sealed class ServerShopCatalog : IShopCatalog
             ShopItemKind.Cosmetic,
             40,
             "hat_snow",
-            """{"slot":"hat_color","value":"snow"}"""),
+            """{"slot":"hat_color","value":"snow"}""",
+            MaxManaBonus: 53),
     }.Concat(MagicCatalog.ShopItems).ToArray();
 
     private static readonly Dictionary<string, ShopItemDto> ById =
@@ -195,7 +225,7 @@ public sealed class ServerShopCatalog : IShopCatalog
             ["skin_id", "robe_color", "accessory_id", "wand_trail", "scarf_color", "hat_color"],
             StringComparer.Ordinal);
 
-    public ulong CatalogVersion => 4;
+    public ulong CatalogVersion => 5;
 
     public IReadOnlyList<ShopItemDto> Items => CatalogItems;
 

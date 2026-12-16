@@ -54,6 +54,13 @@ export interface ConsumeEffectDto {
   displayText: string;
   durationSeconds: number;
   cosmeticOnly: boolean;
+  manaRestorePercent?: number | null;
+}
+
+export interface ManaStateDto {
+  currentMana: number;
+  maxMana: number;
+  regenerationPercentPerMinute: number;
 }
 
 export interface ShopItemDto {
@@ -65,6 +72,7 @@ export interface ShopItemDto {
   priceTickets?: number | null;
   iconKey: string;
   metadataJson: string;
+  maxManaBonus?: number | null;
   consumeEffect?: ConsumeEffectDto | null;
 }
 
@@ -135,6 +143,8 @@ export interface ConsumeResultDto {
   quantity: number;
   remainingQuantity: number;
   effect?: ConsumeEffectDto | null;
+  mana?: ManaStateDto | null;
+  manaRestored?: number | null;
   wallet?: WalletDto;
   ledgerEntryId?: string | null;
   message?: string | null;
@@ -233,6 +243,7 @@ const ERROR_CODE_NAMES: Record<number, ErrorCode> = {
   14: ErrorCode.IDEMPOTENCY_CONFLICT,
   15: ErrorCode.RESYNC_REQUIRED,
   16: ErrorCode.INTERNAL,
+  17: ErrorCode.INSUFFICIENT_MANA,
 };
 
 const ERROR_NAME_TO_CODE = new Map<string, ErrorCode>(
@@ -415,6 +426,31 @@ function normalizeWallet(raw: WalletDto | undefined | null): WalletDto | undefin
   };
 }
 
+function normalizeConsumeEffect(raw: ConsumeEffectDto | undefined | null): ConsumeEffectDto | null {
+  if (!raw) return null;
+  return {
+    effectKey: String(raw.effectKey ?? ''),
+    displayText: String(raw.displayText ?? ''),
+    durationSeconds: Number(raw.durationSeconds ?? 0),
+    cosmeticOnly: Boolean(raw.cosmeticOnly),
+    manaRestorePercent: raw.manaRestorePercent === undefined || raw.manaRestorePercent === null
+      ? null
+      : Number(raw.manaRestorePercent),
+  };
+}
+
+export function normalizeManaState(raw: ManaStateDto | undefined | null): ManaStateDto | null {
+  if (!raw) return null;
+  const currentMana = Number(raw.currentMana ?? 0);
+  const maxMana = Number(raw.maxMana ?? 0);
+  const regenerationPercentPerMinute = Number(raw.regenerationPercentPerMinute ?? 0);
+  return {
+    currentMana: Number.isFinite(currentMana) ? currentMana : 0,
+    maxMana: Number.isFinite(maxMana) ? Math.max(0, maxMana) : 0,
+    regenerationPercentPerMinute: Number.isFinite(regenerationPercentPerMinute) ? Math.max(0, regenerationPercentPerMinute) : 0,
+  };
+}
+
 function normalizeShopItem(raw: ShopItemDto): ShopItemDto {
   return {
     itemId: raw.itemId,
@@ -425,7 +461,8 @@ function normalizeShopItem(raw: ShopItemDto): ShopItemDto {
     priceTickets: raw.priceTickets === undefined || raw.priceTickets === null ? null : Number(raw.priceTickets),
     iconKey: raw.iconKey,
     metadataJson: raw.metadataJson ?? '{}',
-    consumeEffect: raw.consumeEffect ?? null,
+    maxManaBonus: raw.maxManaBonus === undefined || raw.maxManaBonus === null ? null : Number(raw.maxManaBonus),
+    consumeEffect: normalizeConsumeEffect(raw.consumeEffect),
   };
 }
 
@@ -574,7 +611,19 @@ export const api = {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify({ itemId, quantity, idempotencyKey }),
     });
-    return { ...raw, errorCode: normalizeErrorCode(raw.errorCode), wallet: normalizeWallet(raw.wallet) };
+    return {
+      ...raw,
+      errorCode: normalizeErrorCode(raw.errorCode),
+      effect: normalizeConsumeEffect(raw.effect),
+      mana: normalizeManaState(raw.mana),
+      manaRestored: raw.manaRestored === undefined || raw.manaRestored === null ? null : Number(raw.manaRestored),
+      wallet: normalizeWallet(raw.wallet),
+    };
+  },
+
+  async getMana(): Promise<ManaStateDto> {
+    const raw = await requestJson<ManaStateDto>('/api/economy/mana');
+    return normalizeManaState(raw) ?? { currentMana: 0, maxMana: 0, regenerationPercentPerMinute: 0 };
   },
 
   async redeemItem(itemId: string, idempotencyKey: string): Promise<RedeemResultDto> {
@@ -677,6 +726,8 @@ export function describeErrorCode(code: ErrorCode): string {
   switch (code) {
     case ErrorCode.INSUFFICIENT_FUNDS:
       return 'Недостаточно галлеонов.';
+    case ErrorCode.INSUFFICIENT_MANA:
+      return 'Недостаточно маны. Подождите восстановления или используйте еду и зелья.';
     case ErrorCode.IDEMPOTENCY_CONFLICT:
       return 'Конфликт ключа идемпотентности: операция уже выполнена с другими параметрами.';
     case ErrorCode.RATE_LIMITED:

@@ -107,12 +107,14 @@ public sealed class EconomyEndpointsTests
 
         var wallet = await client.GetAsync("/api/economy/wallet");
         var catalog = await client.GetAsync("/api/economy/catalog");
+        var mana = await client.GetAsync("/api/economy/mana");
         var purchase = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "k1" });
         var consume = await client.PostAsJsonAsync("/api/economy/consume", new { itemId = "butterbeer", idempotencyKey = "k2" });
         var grant = await client.PostAsJsonAsync("/api/economy/dev/grant", new { galleons = 100, tickets = 0, idempotencyKey = "k3" });
 
         Assert.Equal(HttpStatusCode.Unauthorized, wallet.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, catalog.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, mana.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, purchase.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, consume.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, grant.StatusCode);
@@ -128,6 +130,11 @@ public sealed class EconomyEndpointsTests
         Assert.NotNull(initial);
         Assert.Equal(0L, initial.Galleons);
         Assert.Equal(0L, initial.Tickets);
+        var initialMana = await client.GetFromJsonAsync<ManaStateDto>("/api/economy/mana");
+        Assert.NotNull(initialMana);
+        Assert.Equal(ManaDomain.BaseMaxMana, initialMana.CurrentMana);
+        Assert.Equal(ManaDomain.BaseMaxMana, initialMana.MaxMana);
+        Assert.Equal(ManaOptions.DefaultRegenerationPercentPerMinute, initialMana.RegenerationPercentPerMinute);
 
         var poor = await client.PostAsJsonAsync("/api/economy/purchase", new { itemId = "butterbeer", quantity = 1, idempotencyKey = "buy-poor" });
         Assert.Equal(HttpStatusCode.PaymentRequired, poor.StatusCode);
@@ -160,6 +167,8 @@ public sealed class EconomyEndpointsTests
         var consumed = (await consume.Content.ReadFromJsonAsync<ConsumeResultDto>())!;
         Assert.True(consumed.Success);
         Assert.True(consumed.Effect!.CosmeticOnly);
+        Assert.NotNull(consumed.Mana);
+        Assert.Equal(ManaDomain.BaseMaxMana, consumed.Mana.MaxMana);
         Assert.Equal(0, consumed.RemainingQuantity);
 
         var inventory = await client.GetFromJsonAsync<List<InventoryItemDto>>("/api/economy/inventory");

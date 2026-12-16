@@ -48,7 +48,10 @@ internal static class LedgerReceipt
         int remaining,
         long galleons,
         long tickets,
-        long version) =>
+        long version,
+        double? manaCurrent = null,
+        double? manaMax = null,
+        double? manaRestored = null) =>
         Guard(string.Join('|',
             "c",
             itemId,
@@ -57,23 +60,46 @@ internal static class LedgerReceipt
             galleons.ToString(CultureInfo.InvariantCulture),
             tickets.ToString(CultureInfo.InvariantCulture),
             version.ToString(CultureInfo.InvariantCulture),
-            ((int)ErrorCode.Unspecified).ToString(CultureInfo.InvariantCulture)));
+            ((int)ErrorCode.Unspecified).ToString(CultureInfo.InvariantCulture),
+            manaCurrent?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty,
+            manaMax?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty,
+            manaRestored?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty));
 
     public static bool TryDecodeConsume(string? value, out ConsumeReceipt receipt)
     {
         receipt = default!;
         var parts = Split(value, 8);
+        if (parts is not null)
+        {
+            if (parts[0] != "c"
+                || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var quantity)
+                || !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var remaining)
+                || !long.TryParse(parts[4], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var galleons)
+                || !long.TryParse(parts[5], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var tickets)
+                || !long.TryParse(parts[6], NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+            {
+                return false;
+            }
+
+            receipt = new ConsumeReceipt(parts[1], quantity, remaining, galleons, tickets, version);
+            return true;
+        }
+
+        parts = Split(value, 11);
         if (parts is null || parts[0] != "c"
-            || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var quantity)
-            || !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var remaining)
-            || !long.TryParse(parts[4], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var galleons)
-            || !long.TryParse(parts[5], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var tickets)
-            || !long.TryParse(parts[6], NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+            || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var manaQuantity)
+            || !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var manaRemaining)
+            || !long.TryParse(parts[4], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var manaGalleons)
+            || !long.TryParse(parts[5], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var manaTickets)
+            || !long.TryParse(parts[6], NumberStyles.None, CultureInfo.InvariantCulture, out var manaVersion)
+            || !TryParseOptionalDouble(parts[8], out var manaCurrent)
+            || !TryParseOptionalDouble(parts[9], out var manaMax)
+            || !TryParseOptionalDouble(parts[10], out var manaRestored))
         {
             return false;
         }
 
-        receipt = new ConsumeReceipt(parts[1], quantity, remaining, galleons, tickets, version);
+        receipt = new ConsumeReceipt(parts[1], manaQuantity, manaRemaining, manaGalleons, manaTickets, manaVersion, manaCurrent, manaMax, manaRestored);
         return true;
     }
 
@@ -206,7 +232,7 @@ internal static class LedgerReceipt
             return parts[1];
         }
 
-        if (parts.Length == 5 && parts[0] == "p" || parts.Length == 8 && parts[0] == "c")
+        if (parts.Length == 5 && parts[0] == "p" || parts.Length == 8 && parts[0] == "c" || parts.Length == 11 && parts[0] == "c")
         {
             return parts[1];
         }
@@ -222,9 +248,23 @@ internal static class LedgerReceipt
         }
 
         var parts = value.Split('|');
-        return (parts.Length == 7 && parts[0] == "p" || parts.Length == 8 && parts[0] == "c")
+        return (parts.Length == 7 && parts[0] == "p" || parts.Length == 8 && parts[0] == "c" || parts.Length == 11 && parts[0] == "c")
             ? parts[1]
             : null;
+    }
+
+    private static bool TryParseOptionalDouble(string value, out double? result)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            result = null;
+            return true;
+        }
+
+        var success = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            && double.IsFinite(parsed);
+        result = success ? parsed : null;
+        return success;
     }
 
     private static string[]? Split(string? value, int expectedLength)
@@ -266,7 +306,10 @@ internal static class LedgerReceipt
         int Remaining,
         long Galleons,
         long Tickets,
-        long Version)
+        long Version,
+        double? ManaCurrent = null,
+        double? ManaMax = null,
+        double? ManaRestored = null)
     {
         public WalletDto ToWallet(Guid playerId, DateTimeOffset updatedAtUtc) =>
             new(playerId, Galleons, Tickets, Version, updatedAtUtc);

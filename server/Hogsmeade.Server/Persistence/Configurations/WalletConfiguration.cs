@@ -1,3 +1,4 @@
+using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -17,5 +18,7 @@ public sealed class WalletConfiguration : IEntityTypeConfiguration<Wallet>
         builder.Property(x => x.Galleons).IsRequired();
         builder.Property(x => x.Tickets).IsRequired();
         builder.Property(x => x.Version).IsConcurrencyToken();
+        builder.Property(x => x.CurrentMana).IsRequired().HasDefaultValue(ManaDomain.BaseMaxMana);
+        builder.Property(x => x.ManaUpdatedAtUtc).IsRequired().HasDefaultValueSql("now()");
     }
 }

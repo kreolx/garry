@@ -10,11 +10,23 @@ public sealed record WalletDto(
     DateTimeOffset UpdatedAtUtc,
     ulong UpdatedServerTick = 0);
 
+public sealed record ManaStateDto(
+    double CurrentMana,
+    double MaxMana,
+    double RegenerationPercentPerMinute);
+
+public sealed record ManaSpendResultDto(
+    bool Success,
+    ErrorCode ErrorCode,
+    ManaStateDto Mana,
+    string? Message = null);
+
 public sealed record ConsumeEffectDto(
     string EffectKey,
     string DisplayText,
     uint DurationSeconds,
-    bool CosmeticOnly = true);
+    bool CosmeticOnly = true,
+    int ManaRestorePercent = 0);
 
 public sealed record ShopItemDto(
     string ItemId,
@@ -25,7 +37,8 @@ public sealed record ShopItemDto(
     string IconKey,
     string MetadataJson = "{}",
     ConsumeEffectDto? ConsumeEffect = null,
-    long? PriceTickets = null);
+    long? PriceTickets = null,
+    int MaxManaBonus = 0);
 
 public sealed record RedeemRequestDto(
     string ItemId,
@@ -75,7 +88,9 @@ public sealed record ConsumeResultDto(
     WalletDto Wallet,
     Guid? LedgerEntryId,
     string? Message = null,
-    bool IsReplay = false);
+    bool IsReplay = false,
+    ManaStateDto? Mana = null,
+    double ManaRestored = 0);
 
 public sealed record SpendRequestDto(
     long AmountGalleons,

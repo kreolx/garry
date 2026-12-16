@@ -28,7 +28,7 @@ public sealed class WardrobeCosmeticsTests
     {
         var catalog = new ServerShopCatalog();
 
-        Assert.Equal(4UL, catalog.CatalogVersion);
+        Assert.Equal(5UL, catalog.CatalogVersion);
         Assert.Contains("robe_color", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("scarf_color", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("hat_color", ServerShopCatalog.CosmeticSlots);

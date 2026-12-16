@@ -22,6 +22,19 @@ public static class EconomyModule
             {
                 options.DevGrantEnabled = configuration.GetValue("DevEconomy:GrantEnabled", false);
             });
+        services.AddOptions<ManaOptions>()
+            .Configure<IConfiguration>((options, configuration) =>
+            {
+                var raw = configuration["Mana:RegenerationPercentPerMinute"];
+                if (double.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                    || double.TryParse(raw, out value))
+                {
+                    options.RegenerationPercentPerMinute = value;
+                }
+            });
+        services.AddSingleton<IOptionsChangeTokenSource<ManaOptions>>(sp =>
+            new ConfigurationChangeTokenSource<ManaOptions>(sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IShopCatalog, ServerShopCatalog>();
         services.TryAddSingleton<InMemoryEconomyDatabase>();
         services.TryAddSingleton<IEconomyStore>(sp => EconomyStoreRegistration.CreateDefault(sp));
@@ -54,6 +67,16 @@ public static class EconomyModule
             }
 
             return Results.Ok(await economy.GetWalletAsync(playerId, cancellationToken));
+        });
+
+        group.MapGet("/mana", async (ClaimsPrincipal user, IEconomyService economy, CancellationToken cancellationToken) =>
+        {
+            if (!TryGetPlayerId(user, out var playerId))
+            {
+                return Results.Unauthorized();
+            }
+
+            return Results.Ok(await economy.GetManaAsync(playerId, cancellationToken));
         });
 
         group.MapGet("/inventory", async (ClaimsPrincipal user, IEconomyService economy, CancellationToken cancellationToken) =>

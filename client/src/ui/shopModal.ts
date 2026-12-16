@@ -247,7 +247,14 @@ export class EconomyModal {
     } else {
       actions.append(qty, buyBtn);
     }
-    card.append(head, desc, actions);
+    const stats = itemStatLines(item);
+    if (stats.length > 0) {
+      const statsLine = el('div', 'shop-card__stats', stats.join(' · '));
+      statsLine.dataset.testid = `shop-stats-${item.itemId}`;
+      card.append(head, desc, statsLine, actions);
+    } else {
+      card.append(head, desc, actions);
+    }
     return card;
   }
 
@@ -285,9 +292,11 @@ export class EconomyModal {
     this.atlas.applyIcon(icon, `icon_${entry.itemId}`, 1);
     const textWrap = el('div');
     const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
+    const subLines = [`Количество: ${entry.quantity}`];
+    subLines.push(...itemStatLines(catalogItem));
     textWrap.append(
       el('div', 'list-row__title', catalogItem?.title ?? itemTitle(entry.itemId)),
-      el('div', 'list-row__sub', `Количество: ${entry.quantity}`),
+      el('div', 'list-row__sub', subLines.join(' · ')),
     );
     main.append(icon, textWrap);
 
@@ -326,6 +335,13 @@ export class EconomyModal {
           this.audio.play('consume');
         }
         this.toastLocal(effect?.displayText ?? 'Предмет использован!', 'success');
+        if (outcome.value.mana) {
+          worldStore.setMana(outcome.value.mana);
+          const restored = outcome.value.manaRestored;
+          if (restored !== null && restored !== undefined && restored > 0) {
+            this.toastLocal(`Восстановлено маны: +${formatNumber(restored)}.`, 'success');
+          }
+        }
         if (outcome.value.wallet) {
           worldStore.updateWallet({
             galleons: BigInt(outcome.value.wallet.galleons),
@@ -414,6 +430,19 @@ export class EconomyModal {
     this.close();
     clear(this.root);
   }
+}
+
+function itemStatLines(item: ShopItemDto | undefined): string[] {
+  const lines: string[] = [];
+  if (!item) return lines;
+  if (item.maxManaBonus !== null && item.maxManaBonus !== undefined && item.maxManaBonus > 0) {
+    lines.push(`+${item.maxManaBonus} к макс. мане`);
+  }
+  const restorePercent = item.consumeEffect?.manaRestorePercent;
+  if (restorePercent !== null && restorePercent !== undefined && restorePercent > 0) {
+    lines.push(`восстанавливает ${formatNumber(restorePercent)}% маны`);
+  }
+  return lines;
 }
 
 function itemTitle(itemId: string): string {
