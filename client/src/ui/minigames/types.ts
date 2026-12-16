@@ -151,7 +151,7 @@ export interface MinigameViewDeps {
   matchId: string;
   you: string;
   sendCommand: (command: Record<string, unknown>) => boolean;
-  playSound: (name: 'ui' | 'error' | 'flip' | 'explode' | 'chess' | 'win' | 'lose' | 'throw' | 'impact' | 'purchase') => void;
+  playSound: (name: 'ui' | 'error' | 'flip' | 'explode' | 'chess' | 'win' | 'lose' | 'throw' | 'impact' | 'purchase' | 'gobstone') => void;
   requestRematch: () => void;
   onExit: () => void;
 }

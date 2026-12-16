@@ -1,6 +1,5 @@
 import { SpellDescriptor } from '../generated/game';
 import { worldStore } from '../game/worldStore';
-import { AudioManager } from '../audio/audio';
 import { button, clear, el } from './dom';
 
 const BIOME_NAMES: Record<string, string> = {
@@ -26,15 +25,13 @@ const TEACHER_NAMES: Record<string, string> = {
 
 export class MagicModal {
   private readonly root: HTMLElement;
-  private readonly audio: AudioManager;
   private backdrop: HTMLElement | null = null;
   private body: HTMLElement | null = null;
   private readonly unsubscribeMagic: () => void;
   private readonly unsubscribeSelection: () => void;
 
-  constructor(root: HTMLElement, audio: AudioManager) {
+  constructor(root: HTMLElement) {
     this.root = root;
-    this.audio = audio;
     this.unsubscribeMagic = worldStore.on('magic', () => this.render());
     this.unsubscribeSelection = worldStore.on('magic-selection', () => this.render());
   }
@@ -99,7 +96,6 @@ export class MagicModal {
       : 'Заклинание не выбрано: ЛКМ или кнопка броска бросает снежок.'));
     if (selected) {
       selection.append(button('Без заклинания · снежок', 'btn btn--sm btn--ghost', () => {
-        this.audio.play('ui');
         worldStore.selectSpell('');
       }));
     }
@@ -143,7 +139,6 @@ export class MagicModal {
         });
         return;
       }
-      this.audio.play('ui');
       worldStore.selectSpell(selected ? '' : spell.spellId);
     });
     card.dataset.testid = `spell-${spell.spellId}`;

@@ -52,7 +52,7 @@ export class MenuModal {
       this.commit();
     }));
 
-    body.append(this.buildToggle('Без звука', 'Отключает эмбиент и звуковые эффекты', this.settings.muted, (checked) => {
+    body.append(this.buildToggle('Без звука', 'Отключает музыку, эмбиент и звуковые эффекты', this.settings.muted, (checked) => {
       this.settings.muted = checked;
       this.audio.setMuted(checked);
       this.commit();
@@ -60,7 +60,7 @@ export class MenuModal {
 
     const volumeRow = el('div', 'settings-row');
     const volumeLabel = el('div');
-    volumeLabel.append(el('div', '', 'Громкость'), el('div', 'hint', 'Общая громкость WebAudio'));
+    volumeLabel.append(el('div', '', 'Громкость'), el('div', 'hint', 'Общая громкость музыки и эффектов'));
     const volumeInput = el('input') as HTMLInputElement;
     volumeInput.type = 'range';
     volumeInput.min = '0';

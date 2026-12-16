@@ -18,6 +18,7 @@ export interface InputCallbacks {
   onToggleInventory: () => void;
   onToggleSpellbook: () => void;
   onInteract: () => void;
+  onSpellCast: () => void;
 }
 
 const CLEAR_REPEAT_MS = 120;
@@ -322,6 +323,7 @@ export class GameInputController {
       if (!worldStore.getActiveWand()) return true;
       this.lastSpellCastAtMs = nowMs;
       realtimeClient.sendCastSpell(seq, spell.spellId, target, throwDir);
+      this.callbacks.onSpellCast();
     } else {
       if (!this.snowballCooldown.tryAcquire(nowMs)) return false;
       realtimeClient.sendThrowSnowball(seq, target, throwDir);

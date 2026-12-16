@@ -163,7 +163,6 @@ export class AuthScreen {
       const continueBtn = button(`Продолжить как ${this.session.displayName}`, 'btn btn--primary', () => {
         if (this.busy) return;
         this.audio.unlock();
-        this.audio.play('ui');
         localStorage.setItem(NAME_KEY, this.session!.displayName);
         localStorage.setItem(INSTANCE_KEY, instanceInput.value.trim());
         this.onLogin({ displayName: this.session!.displayName, preferredInstanceId: instanceInput.value.trim() });
@@ -212,7 +211,6 @@ export class AuthScreen {
     if (config.vkIdEnabled) {
       const vkBtn = button('Войти через VK ID', 'btn btn--primary btn--vk', () => {
         this.audio.unlock();
-        this.audio.play('ui');
         localStorage.setItem(INSTANCE_KEY, instanceInput.value.trim());
         window.location.assign(`/api/auth/vk/login?returnTo=${encodeURIComponent('/')}`);
       });
@@ -433,7 +431,6 @@ export class AuthScreen {
   ): Promise<void> {
     if (this.busy) return;
     this.audio.unlock();
-    this.audio.play('ui');
 
     const displayName = rawName.trim() || 'DevWizard';
     const preferredInstanceId = rawInstance.trim();

@@ -96,20 +96,20 @@ export class Hud {
 
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, () => void]> = [
-      ['🛒 Магазин', 'hud-shop', () => { this.audio.play('ui'); this.actions.onOpenShop(); }],
-      ['🎒 Инвентарь', 'hud-inventory', () => { this.audio.play('ui'); this.actions.onOpenInventory(); }],
-      ['👕 Гардероб', 'hud-wardrobe', () => { this.audio.play('ui'); this.actions.onOpenWardrobe(); }],
-      ['🎲 Игры', 'hud-games', () => { this.audio.play('ui'); this.actions.onOpenGames(); }],
-      ['📖 Заклинания', 'hud-spells', () => { this.audio.play('ui'); this.actions.onOpenSpells(); }],
+      ['🛒 Магазин', 'hud-shop', () => this.actions.onOpenShop()],
+      ['🎒 Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
+      ['👕 Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
+      ['🎲 Игры', 'hud-games', () => this.actions.onOpenGames()],
+      ['📖 Заклинания', 'hud-spells', () => this.actions.onOpenSpells()],
     ];
     if (this.actions.paymentsLabel) {
       navDefs.push([
         this.actions.paymentsLabel,
         this.actions.paymentsTestId ?? 'hud-payments',
-        () => { this.audio.play('ui'); this.actions.onOpenPayments(); },
+        () => this.actions.onOpenPayments(),
       ]);
     }
-    navDefs.push(['⚙️ Меню', 'hud-menu', () => { this.audio.play('ui'); this.actions.onOpenMenu(); }]);
+    navDefs.push(['⚙️ Меню', 'hud-menu', () => this.actions.onOpenMenu()]);
     for (const [label, testId, onClick] of navDefs) {
       const [icon, text] = splitNavLabel(label);
       const btn = button('', 'btn btn--sm', onClick);

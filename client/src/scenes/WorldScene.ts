@@ -17,6 +17,7 @@ import { resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
+import { FootstepController, footstepSurfaceAt } from '../game/footsteps';
 import {
   createBrowserProbeHost,
   parseRendererOverride,
@@ -123,6 +124,7 @@ export class WorldScene extends Phaser.Scene {
   private outdoor!: OutdoorRenderer;
   private interiorRenderer!: InteriorRenderer;
   private inputController!: GameInputController;
+  private readonly footsteps = new FootstepController();
 
   private readonly playerViews = new Map<string, PlayerView>();
   private readonly outdoorNpcs = new Map<string, NpcView>();
@@ -220,6 +222,7 @@ export class WorldScene extends Phaser.Scene {
       onToggleInventory: () => this.hooks.onToggleInventory(),
       onToggleSpellbook: () => this.hooks.onToggleSpellbook(),
       onInteract: () => this.performInteraction(),
+      onSpellCast: () => this.audio.play('spell'),
     });
 
     this.unsubscribers.push(
@@ -431,11 +434,9 @@ export class WorldScene extends Phaser.Scene {
         } else {
           realtimeClient.sendInteraction(target.id, InteractionKind.SIT);
         }
-        this.audio.play('ui');
         break;
       case 'bar':
         realtimeClient.sendInteraction(target.id, InteractionKind.BUY_DRINK, 'butterbeer');
-        this.audio.play('ui');
         break;
       case 'info':
         worldStore.emit('notice', { message: target.label, tone: 'info' });
@@ -696,6 +697,12 @@ export class WorldScene extends Phaser.Scene {
         Number(selfState?.snowballHits ?? 0n),
         localInterior,
       );
+      const stepSurface = this.footsteps.update(
+        selfPos,
+        moving && !worldStore.seatId && realtimeClient.isConnected,
+        footstepSurfaceAt(selfPos.x, selfPos.y, localInterior),
+      );
+      if (stepSurface) this.audio.play(`step-${stepSurface}`, 0.8);
       this.followTarget.x = selfPos.x;
       this.followTarget.y = selfPos.y - 12;
     }
