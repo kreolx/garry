@@ -5,9 +5,11 @@
 #   DEPLOY_USER    - SSH user (optional, defaults to `deploy`)
 #   DEPLOY_SSH_KEY - private SSH key for the deploy user
 #   DEPLOY_PORT    - SSH port (optional, defaults to 22)
+#   DEPLOY_APP_DIR - application directory on the server (optional, defaults to /opt/hogsmeade)
 #
-# The server must have the deploy script at /opt/hogsmeade/deploy/deploy.sh.
-# It runs git fetch+reset to master, docker compose up -d --build, EF migrations and a health check.
+# The server must have the deploy script at <DEPLOY_APP_DIR>/deploy/deploy.sh.
+# It runs git fetch+reset to master, updates the shared edge site snippet,
+# docker compose up -d --build, EF migrations and a health check.
 
 name: deploy
 
@@ -33,4 +35,5 @@ jobs:
           port: ${{ secrets.DEPLOY_PORT || '22' }}
           script_stop: true
           script: |
-            cd /opt/hogsmeade && bash deploy/deploy.sh
+            APP_DIR="${{ secrets.DEPLOY_APP_DIR || '/opt/hogsmeade' }}"
+            cd "$APP_DIR" && bash deploy/deploy.sh

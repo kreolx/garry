@@ -9,6 +9,7 @@
 - `server/Hogsmeade.Tests/` — unit и integration-тесты, включая PostgreSQL.
 - `shared/proto/game.proto` — единый бинарный realtime-контракт; C# и TypeScript генерируются из него.
 - `deploy/compose.yaml` — PostgreSQL 16, Redis 7.2 и опциональные контейнеры приложения.
+- `deploy/edge/` — общий для нескольких проектов edge-прокси Caddy 2.10 (порты 80/443, `Caddyfile`, site-сниппеты и установка один раз на сервер); инструкция в `deploy/edge/README.md`.
 - `e2e/` — Playwright с двумя независимыми браузерными контекстами и touch-эмуляцией.
 - `load-tests/` — headless protocol-боты, stress и 60-минутный soak.
 - `docs/` — план, ADR, протокол мини-игр, VK-интеграция и отчёты проверок.
@@ -166,22 +167,33 @@ docker compose --env-file .env -f deploy/compose.yaml --profile app up -d --buil
 - Для нагрузочного стенда с одного IP задайте `RateLimiting__Enabled=false` (либо используйте `npm run load:server`, который выставляет маркер `single-ip-load-profile`).
 - `POST /api/auth/logout` отклоняет cross-site запросы (`403`) по заголовкам `Sec-Fetch-Site` / `Origin`, что защищает от logout CSRF при `SameSite=None` в VK Mini App.
 
-### HTTPS/WSS-профиль Caddy (`compose.tls.yaml`)
+### HTTPS/WSS-профиль и общий edge-прокси (`compose.tls.yaml`, `deploy/edge/`)
 
-`deploy/compose.tls.yaml` по умолчанию включает `Production` и отключает `DevAuth`, `MockPayments` и `DevEconomy:GrantEnabled` (эти значения можно переопределить через `.env` для тестового/staging-сервера переменными `ASPNETCORE_ENVIRONMENT`, `DEV_AUTH_ENABLED`, `MOCK_PAYMENTS_ENABLED`, `DEV_ECONOMY_GRANT_ENABLED`), убирает публикацию портов `postgres`, `redis`, `server` и `client` на хост (`!reset []`) и требует непустой `POSTGRES_PASSWORD` через переменную окружения (`${POSTGRES_PASSWORD:?...}`); сервер дополнительно отказывается стартовать в Production с паролем `hogsmeade_dev_password`. Внимание: не публикуйте `Development`/`DevAuth` в открытый доступ без дополнительной защиты.
+TLS-развёртывание разделено на общий edge-прокси и проект приложения. Общий edge (Caddy 2.10, Compose-проект `edge`) устанавливается один раз на сервер в `EDGE_DIR` (по умолчанию `/opt/edge`) скриптом `deploy/edge/setup-edge.sh`, владеет портами `80/443` и монтирует `/opt/edge/Caddyfile` и `/opt/edge/sites/*.caddy`. Edge создаёт внешнюю Docker-сеть `EDGE_NETWORK` (по умолчанию `edge`). `deploy/setup-server.sh` устанавливает общий edge автоматически после клонирования репозитория (переменные `COMPOSE_PROJECT_NAME`, `EDGE_DIR`, `EDGE_NETWORK`); при ручной установке на сервере из каталога репозитория под пользователем с доступом к Docker (например `deploy`) нужен `ACME_EMAIL`; переменные окружения передаются через `env` после `sudo -u`, иначе они теряются при `env_reset`:
 
-Укажите публичный DNS в `PUBLIC_DOMAIN`, стойкий `POSTGRES_PASSWORD` и production-секреты в локальном `.env` (не копируйте `.env.example`), затем:
+```bash
+sudo mkdir -p /opt/edge && sudo chown deploy:deploy /opt/edge
+sudo -u deploy env ACME_EMAIL=admin@example.com EDGE_DIR=/opt/edge bash deploy/edge/setup-edge.sh
+```
+
+`deploy/compose.tls.yaml` по умолчанию включает `Production` и отключает `DevAuth`, `MockPayments` и `DevEconomy:GrantEnabled` (эти значения можно переопределить через `.env` для тестового/staging-сервера переменными `ASPNETCORE_ENVIRONMENT`, `DEV_AUTH_ENABLED`, `MOCK_PAYMENTS_ENABLED`, `DEV_ECONOMY_GRANT_ENABLED`), убирает публикацию портов `postgres`, `redis`, `server` и `client` на хост (`!reset []`) и требует непустой `POSTGRES_PASSWORD` через переменную окружения (`${POSTGRES_PASSWORD:?...}`); сервер дополнительно отказывается стартовать в Production с паролем `hogsmeade_dev_password`. Проектного контейнера `caddy` в `compose.tls.yaml` больше нет: TLS завершается на общем edge, а клиент на TLS-профиле подключается к внешней сети `edge` с уникальным алиасом `<COMPOSE_PROJECT_NAME>-client`. `deploy/deploy.sh` генерирует site-сниппет `/opt/edge/sites/<COMPOSE_PROJECT_NAME>.caddy` и перезагружает Caddy. Внимание: не публикуйте `Development`/`DevAuth` в открытый доступ без дополнительной защиты.
+
+Укажите публичный DNS в `PUBLIC_DOMAIN`, стойкий `POSTGRES_PASSWORD` и production-секреты в локальном `.env` (не копируйте `.env.example`), задайте уникальный `COMPOSE_PROJECT_NAME` (по умолчанию `hogsmeade`; он определяет имена контейнеров, сеть `<name>_default`, volume и файл `/opt/edge/sites/<name>.caddy`), затем:
 
 ```bash
 docker compose --env-file .env \
   -f deploy/compose.yaml -f deploy/compose.tls.yaml \
-  --profile app --profile tls config --quiet
+  --profile app config --quiet
 
 docker compose --env-file .env \
   -f deploy/compose.yaml -f deploy/compose.tls.yaml \
-  --profile app --profile tls up -d --build
+  --profile app up -d --build
 ```
 
-Caddy слушает 80/443 и автоматически получает TLS-сертификат; наружу не публикуются порты приложений, PostgreSQL и Redis. DNS домена должен указывать на сервер, а CA — иметь доступ к нему для выдачи сертификата. Конфигурация Compose и `Caddyfile` проверены локально; получение реального сертификата и живой VK-контур требуют публичного домена и зарегистрированного приложения VK.
+Общий Caddy слушает 80/443 и автоматически получает TLS-сертификат; наружу не публикуются порты приложений, PostgreSQL и Redis. DNS домена должен указывать на сервер, а CA — иметь доступ к нему для выдачи сертификата. Проверяйте конфигурацию Compose (`config --quiet`) и общий `deploy/edge/Caddyfile` (`caddy validate`) локально до выкладки; получение реального сертификата и живой VK-контур требуют публичного домена и зарегистрированного приложения VK. `deploy/migrate.sh` использует сеть `<COMPOSE_PROJECT_NAME>_default`. При деплое через GitHub Actions каталог проекта на сервере задаётся необязательным секретом `DEPLOY_APP_DIR` (по умолчанию `/opt/hogsmeade`).
+
+`APEX_DOMAIN` (например `white-games.ru`) создаёт блок редиректа на `PUBLIC_DOMAIN` только если переменная задана и отличается от `PUBLIC_DOMAIN`; задавать `APEX_DOMAIN` должен только один проект на сервере.
+
+Чтобы разместить на том же сервере другой проект, не нужно менять конфигурацию или файлы Хогсмида: задайте новому проекту уникальный `COMPOSE_PROJECT_NAME`, подключите его контейнер к внешней сети `edge` со своим уникальным алиасом, сгенерируйте отдельный `/opt/edge/sites/<project>.caddy` и перезагрузите Caddy. Подробности — в `deploy/edge/README.md`.
 
 Архитектурные решения: `docs/adr/001-world-generation.md`, `002-instances.md`, `003-protocol.md`, `004-economy.md`.

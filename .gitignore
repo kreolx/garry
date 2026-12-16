@@ -23,6 +23,11 @@ load-tests/src/generated/
 .env.local
 .env.*.local
 
+# Generated edge runtime files (local runs of deploy/edge)
+deploy/edge/.env
+deploy/edge/sites/*.caddy
+!deploy/edge/sites/.gitkeep
+
 # Logs
 *.log
 

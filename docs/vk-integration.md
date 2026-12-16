@@ -157,8 +157,8 @@
    - `vite build` — успешно (`@vkontakte/vk-bridge` вынесен в отдельный lazy-chunk ~17 КБ).
 5. **Docker Compose, Caddy и Nginx**:
    - `docker compose --env-file .env.example -f deploy/compose.yaml config --quiet` — успешно.
-   - `deploy/compose.tls.yaml` без `POSTGRES_PASSWORD` (пустой env-файл) — отклоняется (`required variable POSTGRES_PASSWORD is missing a value`); со стойким тестовым паролем — `Production`, `DevAuth/Mock/DevGrant=false`, `ports: []` у `postgres`, `redis`, `server`, `client`.
-   - `docker run --rm -e PUBLIC_DOMAIN=hogsmeade.example.com -v .../deploy/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2.10 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` → `Valid configuration`.
+   - `deploy/compose.tls.yaml` (с `--profile app`, без отдельного профиля `tls`) без `POSTGRES_PASSWORD` (пустой env-файл) — отклоняется (`required variable POSTGRES_PASSWORD is missing a value`); со стойким тестовым паролем — `Production`, `DevAuth/Mock/DevGrant=false`, `ports: []` у `postgres`, `redis`, `server`, `client`; клиент на TLS-профиле подключён к внешней сети `edge` с алиасом `<COMPOSE_PROJECT_NAME>-client`.
+   - Проверка конфигурации общего edge: `caddy validate` для `deploy/edge/Caddyfile` вместе со сгенерированным site-сниппетом `/opt/edge/sites/<COMPOSE_PROJECT_NAME>.caddy` (например, `hogsmeade.caddy`) должна возвращать `Valid configuration`. Проектного `deploy/Caddyfile` больше нет — TLS завершается на общем edge-прокси, устанавливаемом `deploy/edge/setup-edge.sh`.
    - `docker run --rm -v .../client/nginx.conf:/etc/nginx/conf.d/default.conf:ro nginx:1.27-alpine nginx -t` → `syntax is ok` / `test is successful`.
 
 ---
@@ -202,7 +202,7 @@
    VK_VOTES_ITEM_PHOTO_URL=https://<host>/img/galleons.png
    ```
 5. Применить миграции БД: `dotnet ef database update --project server/Hogsmeade.Server/Hogsmeade.Server.csproj`.
-6. Для TLS-развёртывания использовать `deploy/compose.yaml` + `deploy/compose.tls.yaml` со стойким `POSTGRES_PASSWORD` (сервер в Production отказывается стартовать с `hogsmeade_dev_password`), проверить, что `ForwardedHeaders__KnownNetworks__*` соответствуют Docker-сети прокси (по умолчанию `172.16.0.0/12`, `192.168.0.0/16`, `ForwardLimit=2`), а при необходимости скорректировать `RateLimiting__*`. Не использовать `.env.example` в production.
+6. Для TLS-развёртывания использовать `deploy/compose.yaml` + `deploy/compose.tls.yaml` с `--profile app` (без `--profile tls`) после установки общего edge (`deploy/edge/setup-edge.sh`, TLS завершается на общем Caddy) со стойким `POSTGRES_PASSWORD` и уникальным `COMPOSE_PROJECT_NAME` (сервер в Production отказывается стартовать с `hogsmeade_dev_password`), проверить, что `ForwardedHeaders__KnownNetworks__*` соответствуют Docker-сети прокси (по умолчанию `172.16.0.0/12`, `192.168.0.0/16`, `ForwardLimit=2`; общий edge и проект связывает внешняя сеть `edge`), а при необходимости скорректировать `RateLimiting__*`. Не использовать `.env.example` в production.
 
 ### Шаг 3. Живой smoke-тест
 

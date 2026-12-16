@@ -1,4 +1,4 @@
-name: hogsmeade
+name: ${COMPOSE_PROJECT_NAME:-hogsmeade}
 
 services:
   postgres:
@@ -81,6 +81,10 @@ services:
       - server
     ports:
       - "${CLIENT_PORT:-5173}:80"
+
+networks:
+  default:
+    name: ${COMPOSE_PROJECT_NAME:-hogsmeade}_default
 
 volumes:
   postgres-data:

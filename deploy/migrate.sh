@@ -3,7 +3,8 @@
 # Apply EF Core migrations to the production PostgreSQL database.
 #
 # The server runtime image has no .NET SDK, so migrations run in a one-off
-# mcr.microsoft.com/dotnet/sdk:10.0 container attached to hogsmeade_default.
+# mcr.microsoft.com/dotnet/sdk:10.0 container attached to the project default
+# network (<COMPOSE_PROJECT_NAME>_default, or COMPOSE_NETWORK if set).
 #
 # Usage:
 #   bash deploy/migrate.sh
@@ -14,7 +15,7 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit 0
 fi
 
@@ -22,6 +23,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Load environment variables from .env and export them to child processes.
 set -a; [ -f "$ROOT/.env" ] && . "$ROOT/.env"; set +a
+
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-hogsmeade}"
+COMPOSE_NETWORK="${COMPOSE_NETWORK:-${COMPOSE_PROJECT_NAME}_default}"
 
 if [[ -z "${POSTGRES_PASSWORD:-}" ]]; then
   echo "ERROR: POSTGRES_PASSWORD is empty or unset. Set a strong POSTGRES_PASSWORD in $ROOT/.env." >&2
@@ -40,9 +44,10 @@ PROJECT="server/Hogsmeade.Server/Hogsmeade.Server.csproj"
 
 echo "==> Restoring pinned dotnet tools, NuGet packages and applying EF Core migrations..."
 echo "    Database: ${DB_USER}@postgres:5432/${DB_NAME}"
+echo "    Network:  ${COMPOSE_NETWORK}"
 echo "    Project:  ${PROJECT}"
 
-docker run --rm --network hogsmeade_default \
+docker run --rm --network "$COMPOSE_NETWORK" \
   -e "ConnectionStrings__Postgres=${CONNECTION_STRING}" \
   -e ASPNETCORE_ENVIRONMENT=Production \
   -v "$ROOT:/src" -w /src \

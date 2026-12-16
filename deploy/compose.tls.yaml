@@ -26,25 +26,13 @@ services:
 
   client:
     ports: !reset []
+    networks:
+      default: {}
+      edge:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-hogsmeade}-client
 
-  caddy:
-    image: caddy:2.10
-    profiles: ["tls"]
-    restart: unless-stopped
-    depends_on:
-      - client
-    ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-    environment:
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?Set PUBLIC_DOMAIN to the public HTTPS hostname}
-      APEX_DOMAIN: ${APEX_DOMAIN:-white-games.ru}
-      ACME_EMAIL: ${ACME_EMAIL:-}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-
-volumes:
-  caddy-data:
-  caddy-config:
+networks:
+  edge:
+    name: ${EDGE_NETWORK:-edge}
+    external: true
