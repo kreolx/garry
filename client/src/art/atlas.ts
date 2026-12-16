@@ -319,6 +319,7 @@ function buildCharacters(atlas: WinterAtlas): void {
     ['npc_resident', '#6d28d9', '#e9d5ff', '#4c1d95'],
     ['npc_patron', '#374151', '#d1d5db', '#1f2937'],
     ['npc_villager', '#1e40af', '#dbeafe', '#1e3a8a'],
+    ['npc_spell_teacher', '#6d28d9', '#fef08a', '#4c1d95'],
   ];
   for (const [key, coat, apron, hat] of npcConfigs) {
     atlas.add(key, 32, 48, (ctx, ox, oy) => {
@@ -1004,6 +1005,26 @@ function buildItemIcons(atlas: WinterAtlas): void {
     rect(ctx, '#94a3b8', ox + 8, oy + 20, 16, 8);
     rect(ctx, '#e2e8f0', ox + 9, oy + 21, 14, 3);
   });
+
+  const wands = [
+    ['wand_rowan', '#8b5e3c', '#fde68a'],
+    ['wand_willow', '#65a30d', '#d9f99d'],
+    ['wand_holly', '#b91c1c', '#fecaca'],
+    ['wand_yew', '#374151', '#c4b5fd'],
+    ['wand_elder', '#d4a017', '#fef3c7'],
+  ];
+  for (const [id, wood, glow] of wands) {
+    atlas.add(`icon_${id}`, 32, 32, (ctx, ox, oy) => {
+      ctx.strokeStyle = wood;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(ox + 6, oy + 26);
+      ctx.lineTo(ox + 23, oy + 9);
+      ctx.stroke();
+      rect(ctx, glow, ox + 21, oy + 5, 5, 5);
+      rect(ctx, '#ffffff', ox + 22, oy + 6, 2, 2);
+    });
+  }
 }
 
 function drawRobeIcon(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: RobePalette): void {

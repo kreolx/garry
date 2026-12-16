@@ -40,6 +40,9 @@ enum MessageType {
   MESSAGE_TYPE_PONG = 27;
   MESSAGE_TYPE_RESYNC_REQUEST = 28;
   MESSAGE_TYPE_ERROR = 29;
+  MESSAGE_TYPE_MAGIC_STATE = 30;
+  MESSAGE_TYPE_CAST_SPELL = 31;
+  MESSAGE_TYPE_SPELL_EFFECT = 32;
 }
 
 enum ErrorCode {
@@ -258,6 +261,7 @@ message ChunkDescriptor {
   repeated NpcDescriptor npcs = 12;
   repeated SnowDelta snow_deltas = 13;
   repeated InteriorDescriptor interiors = 14; // interiors of buildings owned by this chunk
+  string biome = 15;
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +341,7 @@ enum InteractionKind {
   INTERACTION_KIND_STAND_UP = 3;
   INTERACTION_KIND_BUY_DRINK = 4;
   INTERACTION_KIND_USE_OBJECT = 5;
+  INTERACTION_KIND_LEARN_SPELL = 6;
 }
 
 message InteractionRequest {
@@ -358,6 +363,58 @@ message ThrowSnowball {
   uint64 input_seq = 1;
   Vec2 target_position = 2;
   Direction direction = 3;
+}
+
+message CastSpell {
+  uint64 input_seq = 1;
+  string spell_id = 2;
+  Vec2 target_position = 3;
+  Direction direction = 4;
+}
+
+message WandDescriptor {
+  string item_id = 1;
+  string name = 2;
+  string description = 3;
+  string icon_key = 4;
+  float speed = 5;
+  float power = 6;
+  float duration = 7;
+  int64 price_galleons = 8;
+  bool owned = 9;
+}
+
+message SpellDescriptor {
+  string spell_id = 1;
+  string name = 2;
+  string description = 3;
+  string icon_key = 4;
+  string effect_key = 5;
+  string teacher_id = 6;
+  string biome = 7;
+  int64 price_galleons = 8;
+  bool learned = 9;
+  uint32 cooldown_ms = 10;
+  float duration_seconds = 11;
+  float power = 12;
+}
+
+message MagicState {
+  string active_wand_id = 1;
+  repeated WandDescriptor wands = 2;
+  repeated SpellDescriptor spells = 3;
+}
+
+message SpellEffect {
+  string effect_id = 1;
+  string owner_player_id = 2;
+  string spell_id = 3;
+  string effect_key = 4;
+  Vec2 position = 5;
+  string target_player_id = 6;
+  Vec2 direction = 7;
+  int64 expires_at_unix_ms = 8;
+  float power = 9;
 }
 
 message ClearSnow {
@@ -437,6 +494,8 @@ enum ShopItemKind {
   SHOP_ITEM_KIND_CONSUMABLE = 1;
   SHOP_ITEM_KIND_COSMETIC = 2;
   SHOP_ITEM_KIND_SNOW_CLEARER = 3;
+  SHOP_ITEM_KIND_WAND = 4;
+  SHOP_ITEM_KIND_SPELL = 5;
 }
 
 message ShopItem {

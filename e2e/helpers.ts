@@ -99,6 +99,20 @@ export interface Diagnostics {
   interiors: string[];
   wallet: { galleons: string; tickets: string; version: string } | null;
   catalog: Array<{ itemId: string; priceGalleons: string }>;
+  magic: {
+    activeWandId: string;
+    selectedSpellId: string;
+    learnedSpells: string[];
+    spellCount: number;
+  } | null;
+  spellEffects: Array<{
+    effectId: string;
+    spellId: string;
+    ownerPlayerId: string;
+    targetPlayerId: string;
+    x: number;
+    y: number;
+  }>;
   interactionTarget: { type: string; id: string; label: string } | null;
   minigame: {
     matchId: string;
@@ -127,6 +141,8 @@ export interface Diagnostics {
       throwQueued: boolean;
       mouseThrowHeld?: boolean;
       snowballCooldownRemainingMs?: number;
+      selectedSpellId?: string;
+      spellCooldownRemainingMs?: number;
       joystick: { x: number; y: number };
       keysDown: string[];
       lastSentAgeMs: number | null;

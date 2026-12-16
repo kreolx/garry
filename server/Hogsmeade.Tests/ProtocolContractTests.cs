@@ -68,6 +68,9 @@ public sealed class ProtocolContractTests
     [InlineData(MessageType.Pong)]
     [InlineData(MessageType.ResyncRequest)]
     [InlineData(MessageType.Error)]
+    [InlineData(MessageType.MagicState)]
+    [InlineData(MessageType.CastSpell)]
+    [InlineData(MessageType.SpellEffect)]
     public void RequiredMessageTypes_HaveUniqueNonZeroValues(MessageType messageType)
     {
         Assert.NotEqual(MessageType.Unspecified, messageType);

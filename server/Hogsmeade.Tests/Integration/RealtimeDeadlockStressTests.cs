@@ -260,6 +260,8 @@ public sealed class RealtimeDeadlockStressTests
             return await inner.PurchaseAsync(playerId, request, cancellationToken);
         }
 
+        public Task EnsureMagicItemsAsync(Guid playerId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken = default) => inner.EnsureMagicItemsAsync(playerId, itemIds, cancellationToken);
+        public Task<PurchaseResultDto> LearnSpellAsync(Guid playerId, PurchaseRequestDto request, CancellationToken cancellationToken = default) => inner.LearnSpellAsync(playerId, request, cancellationToken);
         public Task<RedeemResultDto> RedeemAsync(Guid playerId, RedeemRequestDto request, CancellationToken cancellationToken = default) => inner.RedeemAsync(playerId, request, cancellationToken);
         public Task<ConsumeResultDto> ConsumeAsync(Guid playerId, ConsumeRequestDto request, CancellationToken cancellationToken = default) => inner.ConsumeAsync(playerId, request, cancellationToken);
         public Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default) => inner.SpendAsync(playerId, request, cancellationToken);

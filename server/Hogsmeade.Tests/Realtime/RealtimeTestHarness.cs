@@ -151,6 +151,7 @@ public sealed class WsTestClient : IAsyncDisposable
     public InstanceAssigned? Assignment { get; private set; }
     public WalletBalance? Wallet { get; private set; }
     public ShopCatalog? Catalog { get; private set; }
+    public MagicState? Magic { get; private set; }
 
     public async Task ConnectAsync(CancellationToken ct = default)
     {
@@ -281,6 +282,7 @@ public sealed class WsTestClient : IAsyncDisposable
         Assignment = assigned;
         await WaitForAsync(MessageType.Snapshot, Snapshot.Parser, s => s.IsFull);
         Wallet = await WaitForAsync(MessageType.WalletBalance, WalletBalance.Parser);
+        Magic = await WaitForAsync(MessageType.MagicState, MagicState.Parser);
         Catalog = await WaitForAsync(MessageType.ShopCatalog, ShopCatalog.Parser);
         return assigned;
     }

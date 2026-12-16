@@ -1,4 +1,5 @@
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Magic;
 
 namespace Hogsmeade.Server.Modules.World;
 
@@ -19,6 +20,7 @@ public sealed class ChunkGenerator : IChunkGenerator
         var originPxX = originX * WorldMath.TileSizePx;
         var originPxY = originY * WorldMath.TileSizePx;
         var isPlazaChunk = WorldMath.IsDistrictOriginChunk(chunkX, chunkY);
+        var teacher = MagicCatalog.TeacherForChunk(chunkX, chunkY);
 
         var chunk = new ChunkDescriptor
         {
@@ -28,6 +30,7 @@ public sealed class ChunkGenerator : IChunkGenerator
             ChunkY = chunkY,
             SizeTiles = WorldMath.ChunkSizeTiles,
             TileSizePx = WorldMath.TileSizePx,
+            Biome = teacher.Biome,
         };
 
         AddRoads(chunk, originX, originY);
@@ -51,6 +54,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 
         PlaceStreetFurniture(chunk, originX, originY, originPxX, originPxY, plots, protectedZones, outdoorNpcs, ref stream);
         PlaceYardDecor(chunk, originX, originY, originPxX, originPxY, occupied, plots, isPlazaChunk, protectedZones, outdoorNpcs, ref stream);
+        PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
 
         foreach (var npc in outdoorNpcs)
         {
@@ -502,6 +506,40 @@ public sealed class ChunkGenerator : IChunkGenerator
 
                 TryPlaceAtTile(chunk, template, tx, ty, w, h, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
             }
+        }
+    }
+
+    private static void PlaceSpellTeacher(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        TeacherDefinition teacher,
+        List<NpcDescriptor> outdoorNpcs)
+    {
+        (int X, int Y)[] preferred = [(28, 28), (35, 28), (28, 35), (35, 35), (24, 28), (39, 35)];
+        var fallback = Enumerable.Range(4, 56)
+            .Where(value => value % 2 == 0)
+            .SelectMany(x => Enumerable.Range(4, 56).Where(value => value % 2 == 0).Select(y => (X: x, Y: y)));
+        foreach (var candidate in preferred.Concat(fallback))
+        {
+            var (x, y) = WorldMath.TileCenterToWorld(originX + candidate.X, originY + candidate.Y);
+            var position = new System.Numerics.Vector2(x, y);
+            if (!WorldCollision.IsCircleFree(position, 12f, chunk.Collisions)
+                || outdoorNpcs.Any(npc => System.Numerics.Vector2.Distance(position, new System.Numerics.Vector2(npc.Position.X, npc.Position.Y)) < 48f))
+            {
+                continue;
+            }
+
+            outdoorNpcs.Add(new NpcDescriptor
+            {
+                NpcId = $"npc_teacher_{chunk.ChunkX}_{chunk.ChunkY}",
+                DisplayName = teacher.Name,
+                Role = "spell_teacher",
+                Position = new Vec2 { X = x, Y = y },
+                Facing = Direction.Down,
+                DialogueId = teacher.TeacherId,
+            });
+            return;
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## Архитектурные решения
 
-- **Модульный монолит:** ASP.NET Core на .NET 10; модули Auth, World, Realtime, Economy, Payments, MiniGames и Persistence изолированы интерфейсами. Phaser + TypeScript + Vite на клиенте.
+- **Модульный монолит:** ASP.NET Core на .NET 10; модули Auth, World, Realtime, Economy, Magic, Payments, MiniGames и Persistence изолированы интерфейсами. Phaser + TypeScript + Vite на клиенте.
 - **Мир:** чанк 64×64 тайла по 32 px; район 4×4 чанка. Чистая функция `(worldSeed, generatorVersion, chunkX, chunkY) -> ChunkDescriptor`. Сервер передаёт топологию и коллизии; в PostgreSQL сохраняются только снежные дельты.
 - **Масштабирование:** World Director назначает логические экземпляры района с настраиваемым лимитом (по умолчанию 50). Redis хранит каталог/presence при нескольких процессах. Handoff использует одноразовый token и монотонный fencing session ID.
 - **Realtime:** общий `game.proto`, версионированный envelope, binary WebSocket; 20 Hz simulation, 10 Hz snapshots, AOI, полный snapshot и дельты, prediction/reconciliation локального игрока и interpolation удалённых.

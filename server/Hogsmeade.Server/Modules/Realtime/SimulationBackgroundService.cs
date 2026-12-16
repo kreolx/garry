@@ -479,6 +479,35 @@ public sealed class SimulationBackgroundService(
                     }
                 }
             }
+
+            if (player.JoinedWorld && player.PendingHandoff is null && player.PushRemainingPx > 0.01f)
+            {
+                var step = Math.Min(player.PushRemainingPx, player.PushSpeedPxPerSecond * dt);
+                var pushed = MovePlayerWithCollisions(player, player.PushDirection * step);
+                if (string.IsNullOrEmpty(player.InteriorId))
+                {
+                    pushed = ClampToWorldBounds(pushed);
+                    if (WorldMath.DistrictFromWorld(pushed.X, pushed.Y) != player.District)
+                    {
+                        pushed = player.Position;
+                    }
+                }
+
+                var actualPush = pushed - player.Position;
+                if (actualPush.LengthSquared() <= 0.0001f)
+                {
+                    player.PushRemainingPx = 0f;
+                }
+                else
+                {
+                    player.Position = pushed;
+                    player.PushRemainingPx = Math.Max(0f, player.PushRemainingPx - actualPush.Length());
+                    player.Velocity += actualPush / dt;
+                    player.Moving = true;
+                    player.CheckpointDirty = true;
+                    player.NeedsWorldSync = true;
+                }
+            }
         }
 
         if (seatToRelease is not null && instanceToReleaseSeat is not null)

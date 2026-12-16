@@ -1,5 +1,6 @@
 import {
   ActionResult,
+  CastSpell,
   ChunkDescriptor,
   ChunkRequest,
   ClearSnow,
@@ -14,6 +15,7 @@ import {
   InteractionKind,
   InteractionRequest,
   JoinWorld,
+  MagicState,
   MessageType,
   MiniGameCommand,
   MiniGameEnd,
@@ -28,6 +30,7 @@ import {
   ShopCatalog,
   Snapshot,
   SnapshotAck,
+  SpellEffect,
   ThrowSnowball,
   TransferBegin,
   TransferComplete,
@@ -373,6 +376,12 @@ export class RealtimeClient {
         worldStore.emit('catalog', catalog.items);
         break;
       }
+      case MessageType.MAGIC_STATE:
+        worldStore.setMagic(decoded.payload as MagicState);
+        break;
+      case MessageType.SPELL_EFFECT:
+        worldStore.addSpellEffect(decoded.payload as SpellEffect);
+        break;
       case MessageType.WALLET_BALANCE:
         worldStore.updateWallet(decoded.payload as WalletBalance);
         break;
@@ -414,6 +423,7 @@ export class RealtimeClient {
       case MessageType.EXIT_INTERIOR:
       case MessageType.INTERACTION_REQUEST:
       case MessageType.THROW_SNOWBALL:
+      case MessageType.CAST_SPELL:
       case MessageType.CLEAR_SNOW:
       case MessageType.CHUNK_REQUEST:
       case MessageType.TRANSFER_COMPLETE:
@@ -493,6 +503,7 @@ export class RealtimeClient {
       this.interpolator.reset();
       worldStore.players.clear();
       worldStore.snowballs.clear();
+      worldStore.spellEffects.clear();
     }
 
     // Любое InstanceAssigned (первый вход, reattach после reload, district handoff) —
@@ -1009,6 +1020,15 @@ export class RealtimeClient {
       targetPosition,
       direction,
     }));
+  }
+
+  sendCastSpell(inputSeq: bigint, spellId: string, targetPosition: Vec2, direction: Direction): void {
+    this.send(MessageType.CAST_SPELL, CastSpell.create({
+      inputSeq,
+      spellId,
+      targetPosition,
+      direction,
+    }), createId());
   }
 
   sendClearSnow(inputSeq: bigint, chunkX: number, chunkY: number, tileX: number, tileY: number, active: boolean): void {

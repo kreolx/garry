@@ -669,6 +669,9 @@ export class HeadlessBot {
       case MessageType.SHOP_CATALOG:
         this.catalogItems = (decoded.payload as ShopCatalog).items;
         break;
+      case MessageType.MAGIC_STATE:
+      case MessageType.SPELL_EFFECT:
+        break;
       case MessageType.PURCHASE_RESULT:
         this.onPurchaseResult(decoded.payload as PurchaseResult, decoded.requestId, receivedAt);
         break;

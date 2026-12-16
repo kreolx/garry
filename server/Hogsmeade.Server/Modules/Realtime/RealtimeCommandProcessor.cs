@@ -6,6 +6,7 @@ using Google.Protobuf;
 using Hogsmeade.Contracts;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.MiniGames;
 using Hogsmeade.Server.Modules.World;
 using Microsoft.Extensions.Options;
@@ -47,6 +48,7 @@ public sealed class RealtimeCommandProcessor(
         MessageType.ExitInterior,
         MessageType.InteractionRequest,
         MessageType.ThrowSnowball,
+        MessageType.CastSpell,
         MessageType.ClearSnow,
         MessageType.ChunkRequest,
         MessageType.TransferComplete,
@@ -248,6 +250,13 @@ public sealed class RealtimeCommandProcessor(
                 }
 
                 break;
+            case MessageType.CastSpell:
+                if (TryParse(session, envelope, CastSpell.Parser, out var castSpell))
+                {
+                    HandleCastSpell(session, player, castSpell, envelope.RequestId);
+                }
+
+                break;
             case MessageType.ClearSnow:
                 if (TryParse(session, envelope, ClearSnow.Parser, out var clearSnow))
                 {
@@ -330,6 +339,7 @@ public sealed class RealtimeCommandProcessor(
                     player.Velocity = Vector2.Zero;
                     player.Moving = false;
                     player.ActiveClearSnow = null;
+                    player.PushRemainingPx = 0f;
                     shouldDisconnect = true;
                 }
             }
@@ -638,6 +648,8 @@ public sealed class RealtimeCommandProcessor(
         simulation.BroadcastFullSnapshotNow(player);
         var wallet = await economy.EnsureWalletAsync(session.AccountId, session.DisplayName, ct).ConfigureAwait(false);
         session.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
+        await economy.EnsureMagicItemsAsync(session.AccountId, MagicCatalog.StarterItemIds, ct).ConfigureAwait(false);
+        await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
         session.Enqueue(MessageType.ShopCatalog, catalog.ToProto());
 
@@ -790,6 +802,7 @@ public sealed class RealtimeCommandProcessor(
                 player.Velocity = Vector2.Zero;
                 player.Moving = false;
                 player.ActiveClearSnow = null;
+                player.PushRemainingPx = 0f;
                 player.LastSafeDistrict = player.District;
                 player.LastSafeInstanceId = player.InstanceId;
                 player.LastSafePosition = player.Position;
@@ -909,6 +922,9 @@ public sealed class RealtimeCommandProcessor(
                 break;
             case InteractionKind.BuyDrink:
                 await HandleBuyDrinkAsync(session, player, request, requestId, sequence, ct).ConfigureAwait(false);
+                break;
+            case InteractionKind.LearnSpell:
+                await HandleLearnSpellAsync(session, player, request, requestId, sequence, ct).ConfigureAwait(false);
                 break;
             case InteractionKind.UseObject:
                 HandleUseObject(session, player, request, requestId);
@@ -1051,6 +1067,57 @@ public sealed class RealtimeCommandProcessor(
             result.Success,
             result.ErrorCode,
             result.Success ? "Сливочное пиво куплено!" : result.Message ?? "Не удалось купить напиток.",
+            result.Wallet.ToProto(clock.CurrentTick));
+    }
+
+    private async Task HandleLearnSpellAsync(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        InteractionRequest request,
+        string requestId,
+        ulong sequence,
+        CancellationToken ct)
+    {
+        if (!MagicCatalog.TryGetSpell(request.OptionId, out var spell) || string.IsNullOrEmpty(spell.TeacherId))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Такому заклинанию здесь не обучают.");
+            return;
+        }
+
+        if (!TryGetNearbyNpc(player, request.TargetId, out var npc)
+            || npc.Role != "spell_teacher"
+            || npc.DialogueId != spell.TeacherId)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Найдите указанного учителя и подойдите ближе.");
+            return;
+        }
+
+        var key = EconomyValidation.IsValidIdempotencyKey(requestId)
+            ? requestId
+            : $"learn:{player.PlayerId}:{sequence}";
+        var result = await economy.LearnSpellAsync(
+            player.AccountId,
+            new PurchaseRequestDto(spell.ItemId, 1, key),
+            ct).ConfigureAwait(false);
+        RecordPurchase(result);
+        if (result.Success)
+        {
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                player.MagicItems.Add(spell.ItemId);
+            }
+
+            await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
+        }
+
+        SendActionResult(
+            session,
+            player,
+            requestId,
+            0,
+            result.Success,
+            result.ErrorCode,
+            result.Success ? $"Выучено заклинание «{spell.Name}»." : result.Message ?? "Не удалось выучить заклинание.",
             result.Wallet.ToProto(clock.CurrentTick));
     }
 
@@ -1239,6 +1306,194 @@ public sealed class RealtimeCommandProcessor(
         return added;
     }
 
+    private void HandleCastSpell(RealtimeSession session, PlayerRuntimeState player, CastSpell request, string requestId)
+    {
+        if (!MagicCatalog.TryGetSpell(request.SpellId, out var spell)
+            || request.TargetPosition is null
+            || !float.IsFinite(request.TargetPosition.X)
+            || !float.IsFinite(request.TargetPosition.Y)
+            || !Enum.IsDefined(request.Direction))
+        {
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Некорректное заклинание или цель.");
+            return;
+        }
+
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        string instanceId;
+        string interiorId;
+        Vector2 casterPosition;
+        Vector2 target = new(request.TargetPosition.X, request.TargetPosition.Y);
+        Vector2 direction;
+        WandDefinition wand;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            if (!player.MagicItems.Contains(spell.ItemId))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Сначала выучите это заклинание у учителя.");
+                return;
+            }
+
+            if (!MagicCatalog.TryGetWand(player.ActiveWandId, out wand!) || !player.MagicItems.Contains(wand.ItemId))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Для заклинаний нужна волшебная палочка.");
+                return;
+            }
+
+            var cooldownMs = Math.Max(250f, spell.CooldownMs / wand.Speed);
+            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
+                return;
+            }
+
+            casterPosition = player.Position;
+            var toTarget = target - casterPosition;
+            if (toTarget.LengthSquared() < 1f)
+            {
+                direction = CardinalVector(request.Direction) ?? new Vector2(0f, 1f);
+                target = casterPosition + direction * 96f;
+            }
+            else
+            {
+                if (toTarget.LengthSquared() > MagicCatalog.MaxTargetDistancePx * MagicCatalog.MaxTargetDistancePx)
+                {
+                    SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Цель заклинания слишком далеко.");
+                    return;
+                }
+
+                direction = Vector2.Normalize(toTarget);
+            }
+
+            instanceId = player.InstanceId;
+            interiorId = player.InteriorId;
+        }
+
+        if (!simulation.TryGetInstance(instanceId, out var instance))
+        {
+            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.NotFound, "Экземпляр не найден.");
+            return;
+        }
+
+        if (spell.EffectKey == "snowman")
+        {
+            if (!string.IsNullOrEmpty(interiorId))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.PermissionDenied, "Снеговика можно построить только на улице.");
+                return;
+            }
+
+            target = new Vector2(
+                MathF.Floor(target.X / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                MathF.Floor(target.Y / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f);
+            if (WorldMath.DistrictFromWorld(target.X, target.Y) != player.District || !chunkCache.IsCircleFreeOutdoor(target, 12f))
+            {
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "На этой клетке нельзя построить снеговика.");
+                return;
+            }
+        }
+        else if (spell.EffectKey == "light")
+        {
+            target = casterPosition;
+        }
+
+        var power = spell.Power * wand.Power;
+        var effect = new SpellEffect
+        {
+            EffectId = $"spell-{Guid.NewGuid():N}",
+            OwnerPlayerId = player.PlayerId,
+            SpellId = spell.SpellId,
+            EffectKey = spell.EffectKey,
+            Position = new Vec2 { X = target.X, Y = target.Y },
+            Direction = new Vec2 { X = direction.X, Y = direction.Y },
+            ExpiresAtUnixMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f),
+            Power = power,
+        };
+        var recipients = new List<RealtimeSession>();
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            if (spell.EffectKey == "push")
+            {
+                PlayerRuntimeState? pushTarget = null;
+                var bestDistance = 48f * 48f;
+                foreach (var candidate in instance.Members.Values)
+                {
+                    if (candidate.PlayerId == player.PlayerId)
+                    {
+                        continue;
+                    }
+
+                    using (LockOrderGuard.EnterPlayer(candidate.Gate))
+                    {
+                        var distance = Vector2.DistanceSquared(candidate.Position, target);
+                        if (candidate.JoinedWorld
+                            && candidate.InteriorId == interiorId
+                            && string.IsNullOrEmpty(candidate.SeatId)
+                            && distance <= bestDistance)
+                        {
+                            pushTarget = candidate;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+
+                if (pushTarget is not null)
+                {
+                    var distancePx = 56f * power;
+                    using (LockOrderGuard.EnterPlayer(pushTarget.Gate))
+                    {
+                        pushTarget.PushDirection = direction;
+                        pushTarget.PushRemainingPx = distancePx;
+                        pushTarget.PushSpeedPxPerSecond = distancePx / 0.35f;
+                        pushTarget.NeedsWorldSync = true;
+                        pushTarget.CheckpointDirty = true;
+                    }
+
+                    effect.TargetPlayerId = pushTarget.PlayerId;
+                }
+            }
+
+            foreach (var member in instance.Members.Values)
+            {
+                using (LockOrderGuard.EnterPlayer(member.Gate))
+                {
+                    if (member.JoinedWorld
+                        && member.InteriorId == interiorId
+                        && member.ActiveSession is not null
+                        && Vector2.DistanceSquared(member.Position, casterPosition) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
+                    {
+                        recipients.Add(member.ActiveSession);
+                    }
+                }
+            }
+
+            using (LockOrderGuard.EnterPlayer(player.Gate))
+            {
+                player.LastSpellCastAtMs = nowMs;
+            }
+        }
+
+        foreach (var recipient in recipients)
+        {
+            recipient.Enqueue(MessageType.SpellEffect, effect);
+        }
+
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
+    }
+
+    private async Task SendMagicStateAsync(RealtimeSession session, PlayerRuntimeState player, CancellationToken ct)
+    {
+        var inventory = await economy.GetInventoryAsync(player.AccountId, ct).ConfigureAwait(false);
+        var state = MagicCatalog.BuildMagicState(inventory);
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.MagicItems.Clear();
+            player.MagicItems.UnionWith(inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId));
+            player.ActiveWandId = state.ActiveWandId;
+        }
+
+        session.Enqueue(MessageType.MagicState, state);
+    }
+
     private void HandleClearSnow(RealtimeSession session, PlayerRuntimeState player, ClearSnow request, string requestId)
     {
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
@@ -1374,6 +1629,10 @@ public sealed class RealtimeCommandProcessor(
         RecordPurchase(result);
         session.Enqueue(MessageType.PurchaseResult, result.ToProto(clock.CurrentTick), requestId);
         session.Enqueue(MessageType.WalletBalance, result.Wallet.ToProto(clock.CurrentTick));
+        if (result.Success && MagicCatalog.TryGetWand(request.ItemId, out _))
+        {
+            await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task HandleMiniGameJoinAsync(RealtimeSession session, PlayerRuntimeState player, MiniGameJoin request, string requestId, CancellationToken ct)
@@ -1726,6 +1985,25 @@ public sealed class RealtimeCommandProcessor(
             player.LastMiniGameStateSeq = stateSeq;
             player.LastFinalizedMiniGameMatchId = null;
         }
+    }
+
+    private bool TryGetNearbyNpc(PlayerRuntimeState player, string npcId, [NotNullWhen(true)] out NpcDescriptor? npc)
+    {
+        Vector2 position;
+        string interiorId;
+        DistrictKey district;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            position = player.Position;
+            interiorId = player.InteriorId;
+            district = player.District;
+        }
+
+        npc = string.IsNullOrEmpty(interiorId)
+            ? chunkCache.FindOutdoorNpc(position, npcId)
+            : chunkCache.FindInterior(district, interiorId)?.Npcs.FirstOrDefault(n => n.NpcId == npcId);
+        return npc is not null
+            && Vector2.Distance(position, new Vector2(npc.Position.X, npc.Position.Y)) <= _options.InteractionRangePx;
     }
 
     private bool IsNearNpcWithRole(PlayerRuntimeState player, string npcId, params string[] roles)

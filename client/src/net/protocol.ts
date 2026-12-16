@@ -3,6 +3,7 @@ import {
   ChunkDescriptor,
   ChunkRequest,
   ClearSnow,
+  CastSpell,
   ClientHello,
   Envelope,
   EnterDoor,
@@ -12,6 +13,7 @@ import {
   InstanceAssigned,
   InteractionRequest,
   JoinWorld,
+  MagicState,
   MessageType,
   MiniGameCommand,
   MiniGameEnd,
@@ -25,6 +27,7 @@ import {
   ShopCatalog,
   Snapshot,
   SnapshotAck,
+  SpellEffect,
   ThrowSnowball,
   TransferBegin,
   TransferComplete,
@@ -74,6 +77,9 @@ const codecs = new Map<MessageType, MessageCodec<unknown>>([
   [MessageType.PING, Ping],
   [MessageType.PONG, Pong],
   [MessageType.RESYNC_REQUEST, ResyncRequest],
+  [MessageType.MAGIC_STATE, MagicState],
+  [MessageType.CAST_SPELL, CastSpell],
+  [MessageType.SPELL_EFFECT, SpellEffect],
   [MessageType.ERROR, ProtocolErrorMessage],
 ]);
 

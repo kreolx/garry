@@ -1,6 +1,10 @@
 import {
   ErrorCode,
   InteriorDescriptor,
+  MagicState,
+  SpellDescriptor,
+  SpellEffect,
+  WandDescriptor,
   MiniGameEnd,
   MiniGameKind,
   MiniGameState,
@@ -68,6 +72,9 @@ export interface WorldEvents {
   chunk: CachedChunk;
   wallet: WalletState;
   catalog: ShopItem[];
+  magic: MagicState;
+  'magic-selection': { spellId: string };
+  'spell-effect': SpellEffect;
   purchase: PurchaseResult;
   action: ActionResult;
   error: ServerErrorInfo;
@@ -99,6 +106,9 @@ export class WorldStore {
   wallet: WalletState | null = null;
   catalog: ShopItem[] = [];
   catalogVersion = 0n;
+  magic: MagicState | null = null;
+  selectedSpellId = '';
+  readonly spellEffects = new Map<string, SpellEffect>();
   equippedCosmetics: Record<string, string> = {};
 
   interiorId = '';
@@ -124,6 +134,9 @@ export class WorldStore {
     chunk: new Set(),
     wallet: new Set(),
     catalog: new Set(),
+    magic: new Set(),
+    'magic-selection': new Set(),
+    'spell-effect': new Set(),
     purchase: new Set(),
     action: new Set(),
     error: new Set(),
@@ -172,6 +185,43 @@ export class WorldStore {
       version: balance.version,
     };
     this.emit('wallet', this.wallet);
+  }
+
+  setMagic(state: MagicState): void {
+    this.magic = state;
+    const selected = state.spells.find((spell) => spell.spellId === this.selectedSpellId);
+    if (this.selectedSpellId && !selected?.learned) {
+      this.selectedSpellId = '';
+      this.emit('magic-selection', { spellId: '' });
+    }
+    this.emit('magic', state);
+  }
+
+  selectSpell(spellId: string): boolean {
+    if (spellId) {
+      const spell = this.magic?.spells.find((candidate) => candidate.spellId === spellId);
+      if (!spell?.learned) return false;
+    }
+    this.selectedSpellId = spellId;
+    this.emit('magic-selection', { spellId });
+    return true;
+  }
+
+  getSelectedSpell(): SpellDescriptor | null {
+    return this.magic?.spells.find((spell) => spell.spellId === this.selectedSpellId && spell.learned) ?? null;
+  }
+
+  getActiveWand(): WandDescriptor | null {
+    return this.magic?.wands.find((wand) => wand.itemId === this.magic?.activeWandId) ?? null;
+  }
+
+  addSpellEffect(effect: SpellEffect): void {
+    if (this.spellEffects.size >= 128 && !this.spellEffects.has(effect.effectId)) {
+      const oldest = this.spellEffects.keys().next().value;
+      if (oldest !== undefined) this.spellEffects.delete(oldest);
+    }
+    this.spellEffects.set(effect.effectId, effect);
+    this.emit('spell-effect', effect);
   }
 
   setEquippedCosmetics(equipped: Record<string, string>): void {
