@@ -86,7 +86,7 @@ export class GobstonesView implements MinigameViewHandle {
       }
     }
     if (state.board.ballsMoving && !prevMoving) {
-      this.deps.playSound('throw');
+      this.deps.playSound('gobstone');
     }
 
     const isMyTurn = state.turn?.playerId === this.deps.you;

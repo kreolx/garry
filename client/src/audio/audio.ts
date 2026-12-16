@@ -14,7 +14,37 @@ export type SfxName =
   | 'chess'
   | 'win'
   | 'lose'
-  | 'clear';
+  | 'clear'
+  | 'spell'
+  | 'step-floor'
+  | 'step-stone'
+  | 'step-snow'
+  | 'gobstone';
+
+export const SFX_SAMPLE_URLS = {
+  spell: '/sounds/spell-cast.ogg',
+  'step-floor': '/sounds/footsteps.ogg',
+  'step-stone': '/sounds/footsteps.ogg',
+  'step-snow': '/sounds/footstep-snow.ogg',
+  gobstone: '/sounds/gobstone-hit.ogg',
+  flip: '/sounds/card-flip.ogg',
+  door: '/sounds/door-open.ogg',
+} as const satisfies Partial<Record<SfxName, string>>;
+
+type SampledSfxName = keyof typeof SFX_SAMPLE_URLS;
+
+const SAMPLE_VOLUMES: Record<SampledSfxName, number> = {
+  spell: 0.75,
+  'step-floor': 0.5,
+  'step-stone': 0.45,
+  'step-snow': 0.55,
+  gobstone: 0.8,
+  flip: 0.7,
+  door: 0.8,
+};
+
+export const BACKGROUND_MUSIC_URL = '/sounds/background-music.mp3';
+const BACKGROUND_MUSIC_VOLUME = 0.22;
 
 export class AudioManager {
   private context: AudioContext | null = null;
@@ -23,6 +53,9 @@ export class AudioManager {
   private ambientNodes: AudioNode[] = [];
   private chimeTimer: ReturnType<typeof setTimeout> | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private readonly sampleBuffers = new Map<string, AudioBuffer>();
+  private readonly sampleLoads = new Map<string, Promise<void>>();
+  private music: HTMLAudioElement | null = null;
   private muted: boolean;
   private volume: number;
   private unlocked = false;
@@ -39,8 +72,10 @@ export class AudioManager {
   unlock(): void {
     if (this.unlocked && this.context) {
       if (this.context.state === 'suspended') void this.context.resume();
+      this.startMusic();
       return;
     }
+    this.startMusic();
     const Ctor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
     try {
@@ -50,6 +85,7 @@ export class AudioManager {
       this.master.connect(this.context.destination);
       this.noiseBuffer = this.createNoiseBuffer(this.context, 2.5);
       this.unlocked = true;
+      this.loadSamples();
       this.startAmbient();
     } catch {
       this.context = null;
@@ -58,6 +94,7 @@ export class AudioManager {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    this.syncMusicVolume();
     if (this.master && this.context) {
       this.master.gain.setTargetAtTime(muted ? 0 : this.volume, this.context.currentTime, 0.05);
     }
@@ -65,6 +102,7 @@ export class AudioManager {
 
   setVolume(volume: number): void {
     this.volume = Math.min(1, Math.max(0, volume));
+    this.syncMusicVolume();
     if (this.master && this.context && !this.muted) {
       this.master.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.05);
     }
@@ -75,6 +113,8 @@ export class AudioManager {
     if (this.context.state === 'suspended') void this.context.resume();
     const t = this.context.currentTime;
     const level = Math.min(1.5, Math.max(0.1, intensity));
+
+    if (name in SFX_SAMPLE_URLS && this.playSample(name as SampledSfxName, level)) return;
 
     switch (name) {
       case 'ui':
@@ -122,6 +162,26 @@ export class AudioManager {
       case 'clear':
         this.noise(0.22, 400, 1600, 0.09 * level, t);
         break;
+      case 'spell':
+        this.noise(0.24, 1400, 5200, 0.08 * level, t);
+        this.tone(440, 0.3, 'sine', 0.09 * level, t, 1320);
+        this.tone(880, 0.24, 'triangle', 0.06 * level, t + 0.08, 1760);
+        break;
+      case 'step-floor':
+        this.noise(0.08, 180, 700, 0.07 * level, t);
+        this.tone(120, 0.07, 'sine', 0.04 * level, t, 80);
+        break;
+      case 'step-stone':
+        this.noise(0.07, 700, 2200, 0.08 * level, t);
+        this.tone(240, 0.05, 'triangle', 0.035 * level, t, 150);
+        break;
+      case 'step-snow':
+        this.noise(0.13, 350, 1600, 0.08 * level, t);
+        break;
+      case 'gobstone':
+        this.noise(0.09, 800, 2600, 0.14 * level, t);
+        this.tone(520, 0.1, 'triangle', 0.1 * level, t, 240);
+        break;
       case 'win':
         [523, 659, 784, 1046].forEach((freq, i) => this.tone(freq, 0.22, 'triangle', 0.1 * level, t + i * 0.11));
         break;
@@ -129,6 +189,66 @@ export class AudioManager {
         [392, 330, 262].forEach((freq, i) => this.tone(freq, 0.28, 'sine', 0.09 * level, t + i * 0.14));
         break;
     }
+  }
+
+  private startMusic(): void {
+    if (this.music) {
+      if (this.music.paused) void this.music.play().catch(() => undefined);
+      return;
+    }
+    try {
+      this.music = new Audio(BACKGROUND_MUSIC_URL);
+      this.music.loop = true;
+      this.music.preload = 'auto';
+      this.syncMusicVolume();
+      void this.music.play().catch(() => undefined);
+    } catch {
+      this.music = null;
+    }
+  }
+
+  private syncMusicVolume(): void {
+    if (this.music) this.music.volume = this.muted ? 0 : this.volume * BACKGROUND_MUSIC_VOLUME;
+  }
+
+  private loadSamples(): void {
+    const ctx = this.context;
+    if (!ctx) return;
+    const urls = new Set<string>(Object.values(SFX_SAMPLE_URLS));
+    for (const url of urls) {
+      if (this.sampleBuffers.has(url) || this.sampleLoads.has(url)) continue;
+      const load = fetch(url)
+        .then((response) => {
+          if (!response.ok) throw new Error(`Audio sample request failed: ${response.status}`);
+          return response.arrayBuffer();
+        })
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => {
+          this.sampleBuffers.set(url, buffer);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!this.sampleBuffers.has(url)) this.sampleLoads.delete(url);
+        });
+      this.sampleLoads.set(url, load);
+    }
+  }
+
+  private playSample(name: SampledSfxName, level: number): boolean {
+    if (!this.context || !this.master) return false;
+    const buffer = this.sampleBuffers.get(SFX_SAMPLE_URLS[name]);
+    if (!buffer) return false;
+    const source = this.context.createBufferSource();
+    const gain = this.context.createGain();
+    source.buffer = buffer;
+    if (name.startsWith('step-')) {
+      source.playbackRate.value = 0.96 + Math.random() * 0.08;
+    }
+    gain.gain.value = SAMPLE_VOLUMES[name] * level;
+    source.connect(gain);
+    gain.connect(this.master);
+    source.start(this.context.currentTime);
+    return true;
   }
 
   private startAmbient(): void {
@@ -239,6 +359,8 @@ export class AudioManager {
   }
 
   dispose(): void {
+    this.music?.pause();
+    this.music = null;
     if (this.chimeTimer !== null) clearTimeout(this.chimeTimer);
     for (const node of this.ambientNodes) {
       if ('stop' in node && typeof (node as AudioBufferSourceNode).stop === 'function') {
