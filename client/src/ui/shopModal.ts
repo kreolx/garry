@@ -90,7 +90,6 @@ export class EconomyModal {
     ];
     for (const [id, label] of defs) {
       const tabBtn = button(label, `tab ${this.activeTab === id ? 'is-active' : ''}`, () => {
-        this.audio.play('ui');
         this.activeTab = id;
         this.renderTabs();
         void this.loadTab();

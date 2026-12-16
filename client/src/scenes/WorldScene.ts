@@ -434,11 +434,9 @@ export class WorldScene extends Phaser.Scene {
         } else {
           realtimeClient.sendInteraction(target.id, InteractionKind.SIT);
         }
-        this.audio.play('ui');
         break;
       case 'bar':
         realtimeClient.sendInteraction(target.id, InteractionKind.BUY_DRINK, 'butterbeer');
-        this.audio.play('ui');
         break;
       case 'info':
         worldStore.emit('notice', { message: target.label, tone: 'info' });

@@ -14,7 +14,7 @@ import { loadSettings, saveSettings } from './settings';
 import { AuthResult, AuthScreen } from './ui/authScreen';
 import { DevMockModal } from './ui/devMockModal';
 import { VkVotesModal } from './ui/vkVotesModal';
-import { clear } from './ui/dom';
+import { clear, isButtonClickTarget } from './ui/dom';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
 import { MinigamesHub } from './ui/minigames/minigamesHub';
@@ -79,6 +79,7 @@ class HogsmeadeApp {
     window.addEventListener('touchstart', () => this.enableTouchControls(), { passive: true });
     window.addEventListener('beforeunload', () => realtimeClient.disconnect());
     document.addEventListener('pointerdown', () => this.audio.unlock(), { once: true, capture: true });
+    document.addEventListener('click', this.onGlobalClick, true);
   }
 
   async start(): Promise<void> {
@@ -161,7 +162,7 @@ class HogsmeadeApp {
           settings: this.settings,
           settingsSync: this.settingsSync,
         });
-        this.magicModal = new MagicModal(modalRoot, this.audio);
+        this.magicModal = new MagicModal(modalRoot);
         this.wardrobeModal = new WardrobeModal(modalRoot, atlas, this.audio, {
           settings: this.settings,
           settingsSync: this.settingsSync,
@@ -276,6 +277,12 @@ class HogsmeadeApp {
     if (this.dialogue?.isOpen) { this.dialogue.close(); return; }
     this.menuModal?.open();
   }
+
+  private onGlobalClick = (event: MouseEvent): void => {
+    if (!isButtonClickTarget(event.target)) return;
+    this.audio.unlock();
+    this.audio.play('click');
+  };
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;

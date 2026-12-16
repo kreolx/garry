@@ -110,7 +110,6 @@ export class NpcDialogue {
 
     actions.append(
       button('💬 Поговорить', 'btn btn--ghost', () => {
-        this.audio.play('ui');
         this.lineIndex += 1;
         this.setLine(this.nextLine());
       }),

@@ -83,6 +83,7 @@ afterEach(() => {
 describe('sampled sound effects', () => {
   it('maps every issue sound to a local asset', () => {
     expect(SFX_SAMPLE_URLS).toEqual({
+      click: '/sounds/button-click.ogg',
       spell: '/sounds/spell-cast.ogg',
       'step-floor': '/sounds/footsteps.ogg',
       'step-stone': '/sounds/footsteps.ogg',
@@ -106,11 +107,12 @@ describe('sampled sound effects', () => {
 
     try {
       audio.unlock();
-      await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(6));
+      await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(7));
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-      expect(fetchMock).toHaveBeenCalledTimes(6);
+      expect(fetchMock).toHaveBeenCalledTimes(7);
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+        '/sounds/button-click.ogg',
         '/sounds/spell-cast.ogg',
         '/sounds/footsteps.ogg',
         '/sounds/footstep-snow.ogg',
@@ -126,12 +128,13 @@ describe('sampled sound effects', () => {
 
       audio.play('step-floor');
       audio.play('step-stone');
-      expect(context.sources.length).toBe(sourceCount + 3);
+      audio.play('click');
+      expect(context.sources.length).toBe(sourceCount + 4);
       expect(context.sources.at(-1)?.buffer).toBe(context.decodedBuffer);
 
       audio.setMuted(true);
       audio.play('door');
-      expect(context.sources.length).toBe(sourceCount + 3);
+      expect(context.sources.length).toBe(sourceCount + 4);
     } finally {
       audio.dispose();
     }

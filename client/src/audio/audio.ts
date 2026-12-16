@@ -2,6 +2,7 @@ import { ClientSettings } from '../settings';
 
 export type SfxName =
   | 'ui'
+  | 'click'
   | 'throw'
   | 'impact'
   | 'hit'
@@ -22,6 +23,7 @@ export type SfxName =
   | 'gobstone';
 
 export const SFX_SAMPLE_URLS = {
+  click: '/sounds/button-click.ogg',
   spell: '/sounds/spell-cast.ogg',
   'step-floor': '/sounds/footsteps.ogg',
   'step-stone': '/sounds/footsteps.ogg',
@@ -34,6 +36,7 @@ export const SFX_SAMPLE_URLS = {
 type SampledSfxName = keyof typeof SFX_SAMPLE_URLS;
 
 const SAMPLE_VOLUMES: Record<SampledSfxName, number> = {
+  click: 0.6,
   spell: 0.75,
   'step-floor': 0.5,
   'step-stone': 0.45,
@@ -117,6 +120,9 @@ export class AudioManager {
     if (name in SFX_SAMPLE_URLS && this.playSample(name as SampledSfxName, level)) return;
 
     switch (name) {
+      case 'click':
+        this.tone(760, 0.035, 'sine', 0.07 * level, t, 1040);
+        break;
       case 'ui':
         this.tone(620, 0.04, 'sine', 0.08 * level, t, 880);
         break;

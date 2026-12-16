@@ -20,6 +20,12 @@ export function button(
   return node;
 }
 
+export function isButtonClickTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as Element).closest !== 'function') return false;
+  const button = (target as Element).closest('button') as HTMLButtonElement | null;
+  return Boolean(button && !button.disabled);
+}
+
 export function clear(node: HTMLElement): void {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
