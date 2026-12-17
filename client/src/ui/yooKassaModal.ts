@@ -86,6 +86,23 @@ export class YooKassaModal {
     clear(this.body);
     this.body.append(el('div', 'dev-mock-banner', 'ОПЛАТА КАРТОЙ / ЮKASSA · ТОЛЬКО ПРИ ПРЯМОМ ОТКРЫТИИ ИГРЫ (НЕ В VK)'));
 
+    if (this.currentOrder) {
+      const panel = el('div', 'game-card');
+      panel.style.marginBottom = '14px';
+      panel.append(
+        el('h3', 'game-card__title', 'Текущий заказ'),
+        el('div', 'hint', `Заказ: ${this.currentOrder.orderId}`),
+        el('div', '', `${this.currentOrder.galleonsAmount} галлеонов · Статус: ${statusLabel(this.currentOrder.status)}`),
+      );
+      const refreshBtn = button('Обновить статус', 'btn btn--ghost', () => {
+        void this.refreshOrder(this.currentOrder!.orderId);
+      });
+      refreshBtn.style.marginTop = '10px';
+      refreshBtn.disabled = this.refreshing;
+      panel.append(refreshBtn);
+      this.body.append(panel);
+    }
+
     const wallet = worldStore.wallet;
     const balance = el('div', 'info-text');
     balance.style.marginBottom = '14px';
@@ -139,23 +156,6 @@ export class YooKassaModal {
       }
     });
     this.body.append(consentLabel, grid);
-
-    if (this.currentOrder) {
-      const panel = el('div', 'game-card');
-      panel.style.marginTop = '16px';
-      panel.append(
-        el('h3', 'game-card__title', 'Текущий заказ'),
-        el('div', 'hint', `Заказ: ${this.currentOrder.orderId}`),
-        el('div', '', `${this.currentOrder.galleonsAmount} галлеонов · Статус: ${statusLabel(this.currentOrder.status)}`),
-      );
-      const refreshBtn = button('Обновить статус', 'btn btn--ghost', () => {
-        void this.refreshOrder(this.currentOrder!.orderId);
-      });
-      refreshBtn.style.marginTop = '10px';
-      refreshBtn.disabled = this.refreshing;
-      panel.append(refreshBtn);
-      this.body.append(panel);
-    }
 
     const note = el('div', 'hint');
     note.style.marginTop = '12px';
