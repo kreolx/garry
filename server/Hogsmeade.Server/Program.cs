@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using Hogsmeade.Server.Modules.Auth;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.MiniGames;
+using Hogsmeade.Server.Modules.Notifications;
 using Hogsmeade.Server.Modules.Payments;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
@@ -27,6 +28,7 @@ builder.Services.AddWorldModule(builder.Configuration);
 builder.Services.AddRealtimeModule(builder.Configuration);
 builder.Services.AddEconomyModule(builder.Configuration);
 builder.Services.AddPaymentsModule(builder.Configuration);
+builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddMiniGamesModule(builder.Configuration);
 builder.Services.AddHogsmeadeObservability(builder.Configuration);
 

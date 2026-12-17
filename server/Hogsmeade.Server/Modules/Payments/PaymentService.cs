@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Hogsmeade.Server.Modules.Economy;
+using Hogsmeade.Server.Modules.Notifications;
 using Hogsmeade.Server.Modules.Payments.Providers;
 using Hogsmeade.Server.Persistence.Entities;
 using Hogsmeade.Server.Persistence.Stores;
@@ -27,8 +28,11 @@ public sealed class PaymentService(
     IPaymentStore store,
     IPaymentCatalog catalog,
     IPaymentProviderResolver providers,
-    ILogger<PaymentService>? logger = null) : IPaymentService
+    ILogger<PaymentService>? logger = null,
+    IEnumerable<IGameEventNotifier>? notifiers = null) : IPaymentService
 {
+    private readonly IGameEventNotifier[] _notifiers = notifiers?.ToArray() ?? [];
+
     public IReadOnlyList<PaymentPackageDto> GetPackages() => catalog.Packages;
 
     public async Task<PaymentOrderResultDto> CreateOrderAsync(
@@ -281,7 +285,7 @@ public sealed class PaymentService(
         return await ProcessVerifiedCallbackAsync(provider.Name, verification.Callback, cancellationToken);
     }
 
-    public Task<PaymentCallbackResultDto> ProcessVerifiedCallbackAsync(
+    public async Task<PaymentCallbackResultDto> ProcessVerifiedCallbackAsync(
         string provider,
         VerifiedPaymentCallback callback,
         CancellationToken cancellationToken = default)
@@ -291,37 +295,124 @@ public sealed class PaymentService(
             || callback.AmountMinorUnits <= 0
             || string.IsNullOrWhiteSpace(callback.Currency))
         {
-            return Task.FromResult(new PaymentCallbackResultDto(
+            return new PaymentCallbackResultDto(
                 false,
                 PaymentErrorCode.InvalidPayload,
                 callback.OrderId == Guid.Empty ? null : callback.OrderId,
                 null,
                 null,
                 false,
-                "Для callback требуются корректные orderId, providerPaymentId, положительный amountMinorUnits и currency."));
+                "Для callback требуются корректные orderId, providerPaymentId, положительный amountMinorUnits и currency.");
         }
 
-        return store.CompleteOrderAsync(provider, callback, cancellationToken);
+        var result = await store.CompleteOrderAsync(provider, callback, cancellationToken);
+        if (result.Success && !result.AlreadyProcessed && result.OrderId is { } orderId)
+        {
+            await NotifyPaymentAsync(false, provider, orderId, callback, cancellationToken);
+        }
+
+        return result;
     }
 
-    public Task<PaymentCallbackResultDto> ProcessRefundAsync(
+    public async Task<PaymentCallbackResultDto> ProcessRefundAsync(
         string provider,
         VerifiedPaymentCallback callback,
         CancellationToken cancellationToken = default)
     {
         if (callback.OrderId == Guid.Empty || string.IsNullOrWhiteSpace(callback.ProviderPaymentId))
         {
-            return Task.FromResult(new PaymentCallbackResultDto(
+            return new PaymentCallbackResultDto(
                 false,
                 PaymentErrorCode.InvalidPayload,
                 callback.OrderId == Guid.Empty ? null : callback.OrderId,
                 null,
                 null,
                 false,
-                "Для возврата требуются корректные orderId и providerPaymentId."));
+                "Для возврата требуются корректные orderId и providerPaymentId.");
         }
 
-        return store.RefundOrderAsync(provider, callback, cancellationToken);
+        var result = await store.RefundOrderAsync(provider, callback, cancellationToken);
+        if (result.Success && !result.AlreadyProcessed && result.OrderId is { } orderId)
+        {
+            await NotifyPaymentAsync(true, provider, orderId, callback, cancellationToken);
+        }
+
+        return result;
+    }
+
+    private async Task NotifyPaymentAsync(
+        bool isRefund,
+        string provider,
+        Guid orderId,
+        VerifiedPaymentCallback callback,
+        CancellationToken cancellationToken)
+    {
+        if (_notifiers.Length == 0)
+        {
+            return;
+        }
+
+        PaymentOrderDto? order = null;
+        try
+        {
+            order = await store.GetOrderByIdAsync(orderId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Failed to load payment order {OrderId} for notification.", orderId);
+            order = null;
+        }
+
+        var galleonsAmount = order?.GalleonsAmount ?? 0;
+        var amountMinorUnits = order?.AmountMinorUnits ?? callback.AmountMinorUnits;
+        var currency = order?.Currency ?? callback.Currency;
+
+        string? packageTitle = null;
+        if (order is not null && catalog.TryGet(order.PackageId, out var package))
+        {
+            packageTitle = package.Title;
+        }
+
+        if (packageTitle is null && galleonsAmount > 0)
+        {
+            var packageId = catalog.FindPackageId(galleonsAmount, amountMinorUnits, currency);
+            if (catalog.TryGet(packageId, out var fallbackPackage))
+            {
+                packageTitle = fallbackPackage.Title;
+            }
+        }
+
+        var notification = new PaymentEventNotification(
+            orderId,
+            order?.Provider ?? provider,
+            galleonsAmount,
+            amountMinorUnits,
+            currency,
+            packageTitle,
+            callback.IsTestMode || order?.IsTestMode == true);
+
+        foreach (var notifier in _notifiers)
+        {
+            try
+            {
+                if (isRefund)
+                {
+                    notifier.PaymentRefunded(notification);
+                }
+                else
+                {
+                    notifier.PaymentCompleted(notification);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Payment notification failed for order {OrderId}.", orderId);
+            }
+        }
     }
 
     private PaymentOrderDto Enrich(
