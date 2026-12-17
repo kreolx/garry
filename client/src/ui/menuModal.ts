@@ -9,6 +9,7 @@ export interface MenuActions {
   onChangeInstance: (preferredInstanceId: string) => void;
   onLogout: () => void;
   onResumeMatch: () => void;
+  onOpenLeaderboard: () => void;
   onDisplayNameChanged: (displayName: string) => void;
 }
 
@@ -158,12 +159,21 @@ export class MenuModal {
       body.append(resumeBtn);
     }
 
+    const leaderboardBtn = button('🏆 Мировой рейтинг дуэлянтов', 'btn btn--ghost', () => {
+      this.close();
+      this.actions.onOpenLeaderboard();
+    });
+    leaderboardBtn.dataset.testid = 'menu-leaderboard';
+    leaderboardBtn.style.width = '100%';
+    leaderboardBtn.style.marginBottom = '12px';
+    body.append(leaderboardBtn);
+
     const controlsTitle = el('h3', '', 'Управление');
     controlsTitle.style.marginTop = '16px';
     const controls = el('div', 'controls-grid');
     const rows: Array<[string, string]> = [
       ['WASD / Стрелки', 'Движение персонажа'],
-      ['E', 'Войти в дверь, поговорить, сесть / встать'],
+      ['E', 'Войти в дверь, поговорить, сесть, вызвать игрока на дуэль'],
       ['ЛКМ / мышь', 'Прицеливание и бросок снежка'],
       ['ПКМ (удерживать)', 'Расчистка снега под прицелом мыши (отпустить — отмена)'],
       ['I / M', 'Инвентарь / меню'],

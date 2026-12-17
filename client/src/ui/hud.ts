@@ -25,6 +25,7 @@ export class Hud {
   private readonly actions: HudActions;
   private statusDot!: HTMLElement;
   private statusText!: HTMLElement;
+  private healthChip!: HTMLElement;
   private latencyChip!: HTMLElement;
   private instanceChip!: HTMLButtonElement;
   private instanceNotice!: HTMLElement;
@@ -46,6 +47,7 @@ export class Hud {
   private lastStatusDotClass = '';
   private lastStatusText = '';
   private lastLatencyText = '— ms';
+  private lastHealthText = '';
   private lastInstanceChipText = '';
   private lastInstanceNoticeText = '';
   private lastInstanceNoticeHidden: boolean | null = null;
@@ -73,6 +75,9 @@ export class Hud {
     this.statusText = el('span', '', 'Подключение…');
     statusChip.append(this.statusDot, this.statusText);
 
+    this.healthChip = el('div', 'chip', '❤ —/—');
+    this.healthChip.dataset.testid = 'hud-health';
+
     this.latencyChip = el('div', 'chip hud-latency', '— ms');
     this.instanceChip = button('Экземпляр: …', 'chip chip--button', () => this.showInstanceInfo());
     this.instanceChip.title = 'Нажмите, чтобы скопировать ID экземпляра';
@@ -82,7 +87,7 @@ export class Hud {
     clearInstanceBtn.title = 'Войти без предпочитаемого экземпляра';
     clearInstanceBtn.dataset.testid = 'hud-clear-instance';
 
-    chipRow.append(statusChip, this.latencyChip, this.instanceChip, clearInstanceBtn);
+    chipRow.append(statusChip, this.healthChip, this.latencyChip, this.instanceChip, clearInstanceBtn);
     this.instanceNotice = el('div', 'hud-instance-notice');
     this.instanceNotice.hidden = true;
     topLeft.append(chipRow, this.instanceNotice);
@@ -221,6 +226,7 @@ export class Hud {
     );
 
     this.refreshStatus();
+    this.refreshHealth();
     this.refreshInstance();
     this.refreshWallet();
     this.refreshMagic();
@@ -296,6 +302,20 @@ export class Hud {
         this.lastLatencyText = latencyText;
         this.latencyChip.textContent = latencyText;
       }
+    }
+    this.refreshHealth();
+  }
+
+  private refreshHealth(): void {
+    const self = worldStore.selfState;
+    let healthText = '❤ —/—';
+    if (self && Number.isFinite(self.healthMax) && self.healthMax > 0) {
+      const clamped = Math.min(self.healthMax, Math.max(0, self.healthCurrent ?? 0));
+      healthText = `❤ ${Math.floor(clamped)}/${Math.round(self.healthMax)}`;
+    }
+    if (healthText !== this.lastHealthText) {
+      this.lastHealthText = healthText;
+      this.healthChip.textContent = healthText;
     }
   }
 

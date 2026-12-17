@@ -5,6 +5,7 @@ using System.Text;
 using Google.Protobuf;
 using Hogsmeade.Contracts;
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.MiniGames;
@@ -29,13 +30,15 @@ public sealed class RealtimeCommandProcessor(
     IOptions<WorldOptions> worldOptions,
     ILogger<RealtimeCommandProcessor> logger,
     IAccountSettingsService? accountSettings = null,
-    IShopCatalog? catalog = null)
+    IShopCatalog? catalog = null,
+    DuelService? duels = null)
 {
     private const int MiniGameEntryLockStripes = 64;
     private const float DefaultSnowballMaxTargetDistancePx = 512f;
 
     private readonly RealtimeOptions _options = options.Value;
     private readonly MiniGamesOptions _miniGames = miniGameOptions.Value;
+    private readonly DuelService _duels = duels ?? new DuelService();
     private readonly SemaphoreSlim[] _miniGameEntryLocks = CreateMiniGameEntryLocks();
 
     private static readonly HashSet<MessageType> AllowedClientMessageTypes =
@@ -55,6 +58,8 @@ public sealed class RealtimeCommandProcessor(
         MessageType.MiniGameJoin,
         MessageType.MiniGameCommand,
         MessageType.PurchaseRequest,
+        MessageType.DuelResponse,
+        MessageType.DuelLeaderboardRequest,
         MessageType.Ping,
         MessageType.Pong,
         MessageType.ResyncRequest,
@@ -311,6 +316,20 @@ public sealed class RealtimeCommandProcessor(
                 }
 
                 break;
+            case MessageType.DuelResponse:
+                if (TryParse(session, envelope, DuelResponse.Parser, out var duelResponse))
+                {
+                    await HandleDuelResponseAsync(session, player, duelResponse, envelope.RequestId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case MessageType.DuelLeaderboardRequest:
+                if (TryParse(session, envelope, DuelLeaderboardRequest.Parser, out _))
+                {
+                    session.Enqueue(MessageType.DuelLeaderboard, _duels.BuildLeaderboard(player.PlayerId, player.DisplayName));
+                }
+
+                break;
             default:
                 SendError(session, ErrorCode.InvalidPayload, $"Unsupported command type '{envelope.Type}'.", envelope.RequestId);
                 break;
@@ -359,6 +378,8 @@ public sealed class RealtimeCommandProcessor(
                         }
                     }
                 }
+
+                HandleDuelDisconnect(player, session);
 
                 simulation.EnqueueIo(ct => simulation.SaveCheckpointAsync(player, ct));
                 logger.LogInformation(
@@ -652,6 +673,7 @@ public sealed class RealtimeCommandProcessor(
         await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
         session.Enqueue(MessageType.ShopCatalog, catalog.ToProto(), maxBytes: _options.ChunkMaxEnvelopeBytes);
+        session.Enqueue(MessageType.DuelLeaderboard, _duels.BuildLeaderboard(player.PlayerId, player.DisplayName));
 
         var miniState = miniGameManager.Reconnect(session.PlayerId);
         if (miniState is not null)
@@ -929,9 +951,428 @@ public sealed class RealtimeCommandProcessor(
             case InteractionKind.UseObject:
                 HandleUseObject(session, player, request, requestId);
                 break;
+            case InteractionKind.DuelChallenge:
+                HandleDuelChallenge(session, player, request, requestId);
+                break;
             default:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Неподдерживаемый тип взаимодействия.");
                 break;
+        }
+    }
+
+    private void HandleDuelChallenge(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId)
+    {
+        var targetId = request.TargetId;
+        if (string.IsNullOrEmpty(targetId)
+            || string.Equals(targetId, player.PlayerId, StringComparison.Ordinal))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Нельзя вызвать на дуэль самого себя.");
+            return;
+        }
+
+        var target = simulation.GetPlayer(targetId);
+        if (target is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Игрок не найден рядом.");
+            return;
+        }
+
+        Vector2 playerPosition;
+        string playerInstanceId;
+        string playerInteriorId;
+        string playerSeatId;
+        bool playerJoinedWorld;
+        string playerDisplayName;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            playerPosition = player.Position;
+            playerInstanceId = player.InstanceId;
+            playerInteriorId = player.InteriorId;
+            playerSeatId = player.SeatId;
+            playerJoinedWorld = player.JoinedWorld;
+            playerDisplayName = player.DisplayName;
+        }
+
+        Vector2 targetPosition;
+        string targetInstanceId;
+        string targetInteriorId;
+        string targetSeatId;
+        bool targetJoinedWorld;
+        string targetDisplayName;
+        RealtimeSession? targetSession;
+        using (LockOrderGuard.EnterPlayer(target.Gate))
+        {
+            targetPosition = target.Position;
+            targetInstanceId = target.InstanceId;
+            targetInteriorId = target.InteriorId;
+            targetSeatId = target.SeatId;
+            targetJoinedWorld = target.JoinedWorld;
+            targetDisplayName = target.DisplayName;
+            targetSession = target.ActiveSession;
+        }
+
+        if (!playerJoinedWorld
+            || !targetJoinedWorld
+            || !string.Equals(playerInstanceId, targetInstanceId, StringComparison.Ordinal)
+            || !string.Equals(playerInteriorId, targetInteriorId, StringComparison.Ordinal))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Игрок не найден рядом.");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(playerSeatId) || !string.IsNullOrEmpty(targetSeatId))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Игрок должен стоять, чтобы участвовать в дуэли.");
+            return;
+        }
+
+        if (targetSession is null)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Игрок не найден рядом.");
+            return;
+        }
+
+        var range = _options.InteractionRangePx;
+        if (Vector2.DistanceSquared(playerPosition, targetPosition) > range * range)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к игроку, чтобы начать дуэль.");
+            return;
+        }
+
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        if (!_duels.TryCreateChallenge(
+                player.PlayerId,
+                playerDisplayName,
+                target.PlayerId,
+                targetDisplayName,
+                playerInstanceId,
+                playerInteriorId,
+                nowMs,
+                out var challenge,
+                out var error))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, error);
+            return;
+        }
+
+        targetSession.Enqueue(MessageType.DuelChallenge, new DuelChallenge
+        {
+            ChallengeId = challenge.ChallengeId,
+            ChallengerPlayerId = player.PlayerId,
+            ChallengerDisplayName = playerDisplayName,
+            ExpiresAtUnixMs = challenge.ExpiresAtUnixMs,
+        });
+        SendActionResult(
+            session,
+            player,
+            requestId,
+            0,
+            true,
+            ErrorCode.Unspecified,
+            $"Вызов на дуэль отправлен игроку {targetDisplayName}.");
+    }
+
+    private Task HandleDuelResponseAsync(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        DuelResponse request,
+        string requestId,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(request.ChallengeId) || request.ChallengeId.Length > 128)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Укажите корректный challenge_id (<=128).");
+            return Task.CompletedTask;
+        }
+
+        var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        var result = _duels.Respond(request.ChallengeId, player.PlayerId, request.Accept, nowMs);
+        switch (result.Status)
+        {
+            case DuelResponseStatus.NotFound:
+            case DuelResponseStatus.NotAllowed:
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Вызов не найден или уже неактуален.");
+                return Task.CompletedTask;
+
+            case DuelResponseStatus.Expired:
+                if (result.Challenge is not null)
+                {
+                    var challengerSession = GetActiveSession(result.Challenge.ChallengerId);
+                    challengerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+                    {
+                        Kind = DuelEventKind.Expired,
+                        DuelId = result.Challenge.ChallengeId,
+                        OpponentPlayerId = player.PlayerId,
+                        OpponentDisplayName = player.DisplayName,
+                        Message = "Вызов на дуэль истёк.",
+                    });
+                }
+
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вызов на дуэль истёк.");
+                return Task.CompletedTask;
+
+            case DuelResponseStatus.Declined:
+                if (result.Challenge is not null)
+                {
+                    var challengerSession = GetActiveSession(result.Challenge.ChallengerId);
+                    challengerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+                    {
+                        Kind = DuelEventKind.Declined,
+                        DuelId = result.Challenge.ChallengeId,
+                        OpponentPlayerId = player.PlayerId,
+                        OpponentDisplayName = player.DisplayName,
+                        Message = $"{player.DisplayName} отклонил вызов на дуэль. Штрафов нет.",
+                    });
+                }
+
+                SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Вы отклонили вызов. Штрафов нет.");
+                return Task.CompletedTask;
+
+            case DuelResponseStatus.Busy:
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Один из игроков уже участвует в дуэли.");
+                return Task.CompletedTask;
+
+            case DuelResponseStatus.Accepted:
+                if (result.Challenge is null || result.Duel is null)
+                {
+                    SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Дуэль не может начаться: игрок недоступен.");
+                    return Task.CompletedTask;
+                }
+
+                StartAcceptedDuel(session, player, result.Challenge, result.Duel, requestId);
+                return Task.CompletedTask;
+
+            default:
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вызов не найден или уже неактуален.");
+                return Task.CompletedTask;
+        }
+    }
+
+    private void StartAcceptedDuel(
+        RealtimeSession session,
+        PlayerRuntimeState responderRuntime,
+        DuelChallengeState challenge,
+        DuelState duel,
+        string requestId)
+    {
+        var challenger = simulation.GetPlayer(challenge.ChallengerId);
+        var responder = simulation.GetPlayer(responderRuntime.PlayerId);
+        if (challenger is null || responder is null || ReferenceEquals(challenger, responder))
+        {
+            CancelUnstartableDuel(duel, challenger, responder, challenge);
+            SendActionResult(session, responderRuntime, requestId, 0, false, ErrorCode.Conflict, "Дуэль не может начаться: игрок недоступен.");
+            return;
+        }
+
+        bool challengerJoined;
+        string challengerInstanceId;
+        string challengerInteriorId;
+        RealtimeSession? challengerSession;
+        string challengerName;
+        using (LockOrderGuard.EnterPlayer(challenger.Gate))
+        {
+            challengerJoined = challenger.JoinedWorld;
+            challengerInstanceId = challenger.InstanceId;
+            challengerInteriorId = challenger.InteriorId;
+            challengerSession = challenger.ActiveSession;
+            challengerName = challenger.DisplayName;
+        }
+
+        bool responderJoined;
+        string responderInstanceId;
+        string responderInteriorId;
+        RealtimeSession? responderSession;
+        string responderName;
+        using (LockOrderGuard.EnterPlayer(responder.Gate))
+        {
+            responderJoined = responder.JoinedWorld;
+            responderInstanceId = responder.InstanceId;
+            responderInteriorId = responder.InteriorId;
+            responderSession = responder.ActiveSession;
+            responderName = responder.DisplayName;
+        }
+
+        var valid = challengerJoined
+            && responderJoined
+            && challengerSession is not null
+            && responderSession is not null
+            && string.Equals(challengerInstanceId, responderInstanceId, StringComparison.Ordinal)
+            && string.Equals(challengerInteriorId, responderInteriorId, StringComparison.Ordinal);
+        if (!valid)
+        {
+            CancelUnstartableDuel(duel, challenger, responder, challenge);
+            SendActionResult(session, responderRuntime, requestId, 0, false, ErrorCode.Conflict, "Дуэль не может начаться: игрок недоступен.");
+            return;
+        }
+
+        using (LockOrderGuard.EnterPlayer(challenger.Gate))
+        {
+            challenger.HealthCurrent = challenger.HealthMax;
+            challenger.NeedsWorldSync = true;
+            challenger.CheckpointDirty = true;
+        }
+
+        using (LockOrderGuard.EnterPlayer(responder.Gate))
+        {
+            responder.HealthCurrent = responder.HealthMax;
+            responder.NeedsWorldSync = true;
+            responder.CheckpointDirty = true;
+        }
+
+        challengerSession = GetActiveSession(challenger.PlayerId);
+        responderSession = GetActiveSession(responder.PlayerId);
+
+        challengerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+        {
+            Kind = DuelEventKind.Started,
+            DuelId = duel.DuelId,
+            OpponentPlayerId = responder.PlayerId,
+            OpponentDisplayName = responderName,
+            YourRating = _duels.GetRating(challenger.PlayerId),
+            Message = $"Дуэль началась! Соперник: {responderName}.",
+        });
+        responderSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+        {
+            Kind = DuelEventKind.Started,
+            DuelId = duel.DuelId,
+            OpponentPlayerId = challenger.PlayerId,
+            OpponentDisplayName = challengerName,
+            YourRating = _duels.GetRating(responder.PlayerId),
+            Message = $"Дуэль началась! Соперник: {challengerName}.",
+        });
+        SendActionResult(session, responder, requestId, 0, true, ErrorCode.Unspecified, "Дуэль началась!");
+    }
+
+    private void CancelUnstartableDuel(
+        DuelState duel,
+        PlayerRuntimeState? challenger,
+        PlayerRuntimeState? responder,
+        DuelChallengeState challenge)
+    {
+        _duels.CancelDuel(duel.DuelId);
+
+        if (challenger is not null)
+        {
+            var challengerSession = GetActiveSession(challenger.PlayerId);
+            challengerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+            {
+                Kind = DuelEventKind.Cancelled,
+                DuelId = duel.DuelId,
+                OpponentPlayerId = responder?.PlayerId ?? duel.PlayerBId,
+                OpponentDisplayName = responder?.DisplayName ?? challenge.TargetName,
+                Message = "Дуэль отменена: игрок недоступен.",
+            });
+        }
+
+        if (responder is not null)
+        {
+            var responderSession = GetActiveSession(responder.PlayerId);
+            responderSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+            {
+                Kind = DuelEventKind.Cancelled,
+                DuelId = duel.DuelId,
+                OpponentPlayerId = challenger?.PlayerId ?? duel.PlayerAId,
+                OpponentDisplayName = challenger?.DisplayName ?? challenge.ChallengerName,
+                Message = "Дуэль отменена: игрок недоступен.",
+            });
+        }
+    }
+
+    private RealtimeSession? GetActiveSession(string playerId)
+    {
+        var runtime = simulation.GetPlayer(playerId);
+        if (runtime is null)
+        {
+            return null;
+        }
+
+        using (LockOrderGuard.EnterPlayer(runtime.Gate))
+        {
+            return runtime.ActiveSession;
+        }
+    }
+
+    private void HandleDuelDisconnect(PlayerRuntimeState disconnectedPlayer, RealtimeSession session)
+    {
+        var cleanup = _duels.RemovePlayer(session.PlayerId);
+        if (cleanup.CancelledDuels.Count == 0 && cleanup.RemovedChallenges.Count == 0)
+        {
+            return;
+        }
+
+        var disconnectedName = disconnectedPlayer.DisplayName;
+        using (LockOrderGuard.EnterPlayer(disconnectedPlayer.Gate))
+        {
+            if (!string.IsNullOrEmpty(disconnectedPlayer.DisplayName))
+            {
+                disconnectedName = disconnectedPlayer.DisplayName;
+            }
+        }
+
+        foreach (var duel in cleanup.CancelledDuels)
+        {
+            var opponentId = duel.OpponentOf(session.PlayerId);
+            if (!string.IsNullOrEmpty(opponentId)
+                && simulation.GetPlayer(opponentId) is { } opponent)
+            {
+                RealtimeSession? opponentSession;
+                using (LockOrderGuard.EnterPlayer(opponent.Gate))
+                {
+                    if (opponent.JoinedWorld)
+                    {
+                        opponent.HealthCurrent = opponent.HealthMax;
+                        opponent.NeedsWorldSync = true;
+                        opponent.CheckpointDirty = true;
+                    }
+
+                    opponentSession = opponent.ActiveSession;
+                }
+
+                opponentSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+                {
+                    Kind = DuelEventKind.Cancelled,
+                    DuelId = duel.DuelId,
+                    OpponentPlayerId = session.PlayerId,
+                    OpponentDisplayName = disconnectedName,
+                    Message = "Соперник покинул игру. Дуэль отменена, штрафов нет.",
+                });
+            }
+
+            var self = simulation.GetPlayer(session.PlayerId);
+            if (self is not null)
+            {
+                using (LockOrderGuard.EnterPlayer(self.Gate))
+                {
+                    if (self.JoinedWorld)
+                    {
+                        self.HealthCurrent = self.HealthMax;
+                        self.NeedsWorldSync = true;
+                        self.CheckpointDirty = true;
+                    }
+                }
+            }
+        }
+
+        foreach (var challenge in cleanup.RemovedChallenges)
+        {
+            var otherId = string.Equals(challenge.ChallengerId, session.PlayerId, StringComparison.Ordinal)
+                ? challenge.TargetId
+                : challenge.ChallengerId;
+            if (string.IsNullOrEmpty(otherId)
+                || string.Equals(otherId, session.PlayerId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var otherSession = GetActiveSession(otherId);
+            otherSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+            {
+                Kind = DuelEventKind.Cancelled,
+                DuelId = challenge.ChallengeId,
+                OpponentPlayerId = session.PlayerId,
+                OpponentDisplayName = disconnectedName,
+                Message = "Вызов отменён: игрок покинул игру.",
+            });
         }
     }
 
@@ -1477,6 +1918,10 @@ public sealed class RealtimeCommandProcessor(
             Power = power,
         };
         var recipients = new List<RealtimeSession>();
+        _duels.TryGetDuelForPlayer(player.PlayerId, out var casterDuel);
+        DuelState? duelVictory = null;
+        PlayerRuntimeState? duelWinner = null;
+        PlayerRuntimeState? duelLoser = null;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
             if (spell.EffectKey == "push")
@@ -1519,6 +1964,112 @@ public sealed class RealtimeCommandProcessor(
                     effect.TargetPlayerId = pushTarget.PlayerId;
                 }
             }
+            else if (spell.Category == MagicCatalog.CategoryDamage)
+            {
+                PlayerRuntimeState? damageTarget = null;
+                var bestDistance = 96f * 96f;
+                foreach (var candidate in instance.Members.Values)
+                {
+                    if (candidate.PlayerId == player.PlayerId)
+                    {
+                        continue;
+                    }
+
+                    if (casterDuel is not null)
+                    {
+                        var opponentId = casterDuel.OpponentOf(player.PlayerId);
+                        if (!string.Equals(candidate.PlayerId, opponentId, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                    }
+                    else if (_duels.TryGetDuelForPlayer(candidate.PlayerId, out _))
+                    {
+                        continue;
+                    }
+
+                    using (LockOrderGuard.EnterPlayer(candidate.Gate))
+                    {
+                        var distance = Vector2.DistanceSquared(candidate.Position, target);
+                        if (candidate.JoinedWorld
+                            && candidate.InteriorId == interiorId
+                            && string.IsNullOrEmpty(candidate.SeatId)
+                            && distance <= bestDistance)
+                        {
+                            damageTarget = candidate;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+
+                if (damageTarget is not null)
+                {
+                    using (LockOrderGuard.EnterPlayer(damageTarget.Gate))
+                    {
+                        var amount = Math.Max(1.0, spell.Power * wand.Power);
+                        if (casterDuel is not null)
+                        {
+                            var next = damageTarget.HealthCurrent - amount;
+                            if (next <= 1.0)
+                            {
+                                damageTarget.HealthCurrent = 1.0;
+                                duelVictory = casterDuel;
+                                duelWinner = player;
+                                duelLoser = damageTarget;
+                            }
+                            else
+                            {
+                                damageTarget.HealthCurrent = next;
+                            }
+                        }
+                        else
+                        {
+                            damageTarget.HealthCurrent = Math.Max(0.0, damageTarget.HealthCurrent - amount);
+                        }
+
+                        damageTarget.NeedsWorldSync = true;
+                        damageTarget.CheckpointDirty = true;
+                    }
+
+                    effect.TargetPlayerId = damageTarget.PlayerId;
+                }
+            }
+            else if (spell.Category == MagicCatalog.CategoryHealing)
+            {
+                PlayerRuntimeState? healTarget = null;
+                var bestDistance = 96f * 96f;
+                foreach (var candidate in instance.Members.Values)
+                {
+                    if (candidate.PlayerId == player.PlayerId)
+                    {
+                        continue;
+                    }
+
+                    using (LockOrderGuard.EnterPlayer(candidate.Gate))
+                    {
+                        var distance = Vector2.DistanceSquared(candidate.Position, target);
+                        if (candidate.JoinedWorld
+                            && candidate.InteriorId == interiorId
+                            && string.IsNullOrEmpty(candidate.SeatId)
+                            && distance <= bestDistance)
+                        {
+                            healTarget = candidate;
+                            bestDistance = distance;
+                        }
+                    }
+                }
+
+                healTarget ??= player;
+                using (LockOrderGuard.EnterPlayer(healTarget.Gate))
+                {
+                    var amount = Math.Max(1.0, spell.Power * wand.Power);
+                    healTarget.HealthCurrent = Math.Min(healTarget.HealthMax, healTarget.HealthCurrent + amount);
+                    healTarget.NeedsWorldSync = true;
+                    healTarget.CheckpointDirty = true;
+                }
+
+                effect.TargetPlayerId = healTarget.PlayerId;
+            }
 
             foreach (var member in instance.Members.Values)
             {
@@ -1540,7 +2091,155 @@ public sealed class RealtimeCommandProcessor(
             recipient.Enqueue(MessageType.SpellEffect, effect);
         }
 
+        if (duelVictory is not null && duelWinner is not null && duelLoser is not null)
+        {
+            await SettleDuelAsync(duelVictory, duelWinner, duelLoser, ct).ConfigureAwait(false);
+        }
+
         SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
+    }
+
+    private async Task SettleDuelAsync(DuelState duel, PlayerRuntimeState winner, PlayerRuntimeState loser, CancellationToken ct)
+    {
+        using (LockOrderGuard.EnterPlayer(winner.Gate))
+        {
+            winner.HealthCurrent = winner.HealthMax;
+            winner.NeedsWorldSync = true;
+            winner.CheckpointDirty = true;
+        }
+
+        using (LockOrderGuard.EnterPlayer(loser.Gate))
+        {
+            loser.HealthCurrent = loser.HealthMax;
+            loser.NeedsWorldSync = true;
+            loser.CheckpointDirty = true;
+        }
+
+        var completion = _duels.CompleteDuel(duel.DuelId, winner.PlayerId);
+        if (completion is null)
+        {
+            return;
+        }
+
+        WalletDto? wallet = null;
+        try
+        {
+            var grant = await economy.GrantAsync(
+                winner.AccountId,
+                new GrantRequestDto(DuelService.DuelRewardGalleons, 0, "duel_win", $"duel:{duel.DuelId}"),
+                ct).ConfigureAwait(false);
+            if (grant.Success)
+            {
+                wallet = grant.Wallet;
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Duel reward grant failed for winner {PlayerId} in duel {DuelId}: {ErrorCode} {Message}",
+                    winner.PlayerId,
+                    duel.DuelId,
+                    grant.ErrorCode,
+                    grant.Message);
+                wallet = await TryGetDuelWalletAsync(winner, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "Duel reward grant threw for winner {PlayerId} in duel {DuelId}",
+                winner.PlayerId,
+                duel.DuelId);
+            wallet = await TryGetDuelWalletAsync(winner, ct).ConfigureAwait(false);
+        }
+
+        RealtimeSession? winnerSession;
+        string winnerName;
+        using (LockOrderGuard.EnterPlayer(winner.Gate))
+        {
+            winnerSession = winner.ActiveSession;
+            winnerName = string.IsNullOrEmpty(winner.DisplayName) ? completion.WinnerName : winner.DisplayName;
+        }
+
+        RealtimeSession? loserSession;
+        string loserName;
+        using (LockOrderGuard.EnterPlayer(loser.Gate))
+        {
+            loserSession = loser.ActiveSession;
+            loserName = string.IsNullOrEmpty(loser.DisplayName) ? completion.LoserName : loser.DisplayName;
+        }
+
+        winnerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+        {
+            Kind = DuelEventKind.Ended,
+            DuelId = duel.DuelId,
+            OpponentPlayerId = completion.LoserId,
+            OpponentDisplayName = loserName,
+            WinnerPlayerId = completion.WinnerId,
+            WinnerDisplayName = completion.WinnerName,
+            LoserPlayerId = completion.LoserId,
+            LoserDisplayName = completion.LoserName,
+            GalleonsReward = DuelService.DuelRewardGalleons,
+            RatingDelta = completion.WinnerDelta,
+            YourRating = completion.WinnerRating,
+            Message = "Победа в дуэли! +5 галлеонов, рейтинг +25.",
+        });
+
+        loserSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
+        {
+            Kind = DuelEventKind.Ended,
+            DuelId = duel.DuelId,
+            OpponentPlayerId = completion.WinnerId,
+            OpponentDisplayName = winnerName,
+            WinnerPlayerId = completion.WinnerId,
+            WinnerDisplayName = completion.WinnerName,
+            LoserPlayerId = completion.LoserId,
+            LoserDisplayName = completion.LoserName,
+            GalleonsReward = DuelService.DuelRewardGalleons,
+            RatingDelta = completion.LoserDelta,
+            YourRating = completion.LoserRating,
+            Message = "Дуэль проиграна. Здоровье восстановлено.",
+        });
+
+        if (wallet is not null)
+        {
+            winnerSession?.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
+        }
+
+        winnerSession?.Enqueue(
+            MessageType.DuelLeaderboard,
+            _duels.BuildLeaderboard(winner.PlayerId, winnerName));
+        loserSession?.Enqueue(
+            MessageType.DuelLeaderboard,
+            _duels.BuildLeaderboard(loser.PlayerId, loserName));
+
+        logger.LogInformation(
+            "Duel {DuelId} ended: winner {WinnerId}, loser {LoserId}, rating delta {RatingDelta}",
+            duel.DuelId,
+            completion.WinnerId,
+            completion.LoserId,
+            completion.WinnerDelta);
+    }
+
+    private async Task<WalletDto?> TryGetDuelWalletAsync(PlayerRuntimeState player, CancellationToken ct)
+    {
+        try
+        {
+            return await economy.GetWalletAsync(player.AccountId, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to load wallet for player {PlayerId} after duel", player.PlayerId);
+            return null;
+        }
     }
 
     private async Task SendMagicStateAsync(RealtimeSession session, PlayerRuntimeState player, CancellationToken ct)

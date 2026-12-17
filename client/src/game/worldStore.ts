@@ -1,4 +1,8 @@
 import {
+  DuelChallenge,
+  DuelEvent,
+  DuelEventKind,
+  DuelLeaderboard,
   ErrorCode,
   InteriorDescriptor,
   MagicState,
@@ -65,6 +69,12 @@ export interface ServerErrorInfo {
   at: number;
 }
 
+export interface ActiveDuelInfo {
+  duelId: string;
+  opponentPlayerId: string;
+  opponentDisplayName: string;
+}
+
 export interface WorldEvents {
   status: { status: ConnectionStatus; message: string };
   welcome: { playerId: string; displayName: string };
@@ -84,6 +94,10 @@ export interface WorldEvents {
   interior: { interiorId: string; interior: InteriorDescriptor | null };
   'minigame-state': MiniGameSession;
   'minigame-end': MiniGameSession;
+  'duel-challenge': DuelChallenge | null;
+  'duel-state': ActiveDuelInfo | null;
+  'duel-event': DuelEvent;
+  'duel-leaderboard': DuelLeaderboard;
   hit: { playerId: string; hits: number; previousHits: number };
   appearance: { equippedCosmetics: Record<string, string> };
   notice: { message: string; tone: 'info' | 'success' | 'warning' | 'error' };
@@ -127,6 +141,10 @@ export class WorldStore {
   readonly interiors = new Map<string, InteriorDescriptor>();
   readonly activeEffects: ActiveEffect[] = [];
   minigame: MiniGameSession | null = null;
+  duelChallenge: DuelChallenge | null = null;
+  activeDuel: ActiveDuelInfo | null = null;
+  duelLeaderboard: DuelLeaderboard | null = null;
+  lastDuelEvent: DuelEvent | null = null;
   lastError: ServerErrorInfo | null = null;
   instanceNotice = '';
 
@@ -149,6 +167,10 @@ export class WorldStore {
     interior: new Set(),
     'minigame-state': new Set(),
     'minigame-end': new Set(),
+    'duel-challenge': new Set(),
+    'duel-state': new Set(),
+    'duel-event': new Set(),
+    'duel-leaderboard': new Set(),
     hit: new Set(),
     appearance: new Set(),
     notice: new Set(),
@@ -265,6 +287,43 @@ export class WorldStore {
     } catch {
       // ignore storage errors
     }
+  }
+
+  setDuelChallenge(challenge: DuelChallenge | null): void {
+    this.duelChallenge = challenge;
+    this.emit('duel-challenge', challenge);
+  }
+
+  setActiveDuel(duel: ActiveDuelInfo | null): void {
+    this.activeDuel = duel;
+    this.emit('duel-state', duel);
+  }
+
+  setDuelLeaderboard(leaderboard: DuelLeaderboard): void {
+    this.duelLeaderboard = leaderboard;
+    this.emit('duel-leaderboard', leaderboard);
+  }
+
+  applyDuelEvent(event: DuelEvent): void {
+    this.lastDuelEvent = event;
+    if (event.kind === DuelEventKind.STARTED) {
+      if (this.duelChallenge) this.setDuelChallenge(null);
+      this.setActiveDuel({
+        duelId: event.duelId,
+        opponentPlayerId: event.opponentPlayerId,
+        opponentDisplayName: event.opponentDisplayName,
+      });
+    } else {
+      if (this.activeDuel && this.activeDuel.duelId === event.duelId) this.setActiveDuel(null);
+      if (
+        event.kind === DuelEventKind.DECLINED
+        || event.kind === DuelEventKind.CANCELLED
+        || event.kind === DuelEventKind.EXPIRED
+      ) {
+        if (this.duelChallenge) this.setDuelChallenge(null);
+      }
+    }
+    this.emit('duel-event', event);
   }
 
   setInterior(interiorId: string): void {

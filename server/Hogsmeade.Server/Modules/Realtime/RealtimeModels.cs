@@ -54,6 +54,8 @@ public sealed class PlayerRuntimeState
     public double ManaCurrent { get; set; } = 100.0;
     public double ManaMax { get; set; } = 100.0;
     public double ManaRegenerationPercentPerMinute { get; set; }
+    public double HealthCurrent { get; set; } = 100.0;
+    public double HealthMax { get; set; } = 100.0;
     public Vector2 PushDirection { get; set; }
     public float PushSpeedPxPerSecond { get; set; }
     public float PushRemainingPx { get; set; }
@@ -109,6 +111,8 @@ public sealed class PlayerRuntimeState
         ManaCurrent = ManaCurrent,
         ManaMax = ManaMax,
         ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute,
+        HealthCurrent = HealthCurrent,
+        HealthMax = HealthMax,
     };
 
     public void WriteToProto(PlayerState target)
@@ -137,6 +141,8 @@ public sealed class PlayerRuntimeState
         target.ManaCurrent = ManaCurrent;
         target.ManaMax = ManaMax;
         target.ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute;
+        target.HealthCurrent = HealthCurrent;
+        target.HealthMax = HealthMax;
     }
 
     public PlayerSnapshotMarker ToMarker() => new(
@@ -156,7 +162,9 @@ public sealed class PlayerRuntimeState
         Appearance.HatColor,
         ManaCurrent,
         ManaMax,
-        ManaRegenerationPercentPerMinute);
+        ManaRegenerationPercentPerMinute,
+        HealthCurrent,
+        HealthMax);
 }
 
 public readonly record struct PlayerSnapshotMarker(
@@ -176,7 +184,9 @@ public readonly record struct PlayerSnapshotMarker(
     string HatColor,
     double ManaCurrent,
     double ManaMax,
-    double ManaRegenerationPercentPerMinute);
+    double ManaRegenerationPercentPerMinute,
+    double HealthCurrent,
+    double HealthMax);
 
 public readonly record struct PlayerSpatialSnapshot(
     PlayerRuntimeState Player,

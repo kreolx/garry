@@ -44,6 +44,11 @@ enum MessageType {
   MESSAGE_TYPE_CAST_SPELL = 31;
   MESSAGE_TYPE_SPELL_EFFECT = 32;
   MESSAGE_TYPE_MANA_STATE = 33;
+  MESSAGE_TYPE_DUEL_CHALLENGE = 34;
+  MESSAGE_TYPE_DUEL_RESPONSE = 35;
+  MESSAGE_TYPE_DUEL_EVENT = 36;
+  MESSAGE_TYPE_DUEL_LEADERBOARD_REQUEST = 37;
+  MESSAGE_TYPE_DUEL_LEADERBOARD = 38;
 }
 
 enum ErrorCode {
@@ -134,6 +139,8 @@ message PlayerState {
   double mana_current = 13;
   double mana_max = 14;
   double mana_regeneration_percent_per_minute = 15;
+  double health_current = 16;
+  double health_max = 17;
 }
 
 message SnowballState {
@@ -347,6 +354,7 @@ enum InteractionKind {
   INTERACTION_KIND_BUY_DRINK = 4;
   INTERACTION_KIND_USE_OBJECT = 5;
   INTERACTION_KIND_LEARN_SPELL = 6;
+  INTERACTION_KIND_DUEL_CHALLENGE = 7;
 }
 
 message InteractionRequest {
@@ -406,6 +414,7 @@ message SpellDescriptor {
   float power = 12;
   uint32 mana_cost = 13;
   uint32 max_mana_bonus = 14;
+  string category = 15; // "joke" | "damage" | "healing"
 }
 
 message ManaState {
@@ -431,6 +440,62 @@ message SpellEffect {
   Vec2 direction = 7;
   int64 expires_at_unix_ms = 8;
   float power = 9;
+}
+
+// ---------------------------------------------------------------------------
+// Duels: challenges, events and rating leaderboard
+// ---------------------------------------------------------------------------
+
+enum DuelEventKind {
+  DUEL_EVENT_KIND_UNSPECIFIED = 0;
+  DUEL_EVENT_KIND_STARTED = 1;
+  DUEL_EVENT_KIND_ENDED = 2;
+  DUEL_EVENT_KIND_DECLINED = 3;
+  DUEL_EVENT_KIND_CANCELLED = 4;
+  DUEL_EVENT_KIND_EXPIRED = 5;
+}
+
+message DuelChallenge {
+  string challenge_id = 1;
+  string challenger_player_id = 2;
+  string challenger_display_name = 3;
+  int64 expires_at_unix_ms = 4;
+}
+
+message DuelResponse {
+  string challenge_id = 1;
+  bool accept = 2;
+}
+
+message DuelEvent {
+  DuelEventKind kind = 1;
+  string duel_id = 2;
+  string opponent_player_id = 3;
+  string opponent_display_name = 4;
+  string winner_player_id = 5;
+  string winner_display_name = 6;
+  string loser_player_id = 7;
+  string loser_display_name = 8;
+  int64 galleons_reward = 9;
+  int32 rating_delta = 10;
+  int32 your_rating = 11;
+  string message = 12;
+}
+
+message DuelLeaderboardRequest {}
+
+message DuelRankEntry {
+  string player_id = 1;
+  string display_name = 2;
+  int32 rating = 3;
+  int32 wins = 4;
+  int32 losses = 5;
+  int32 rank = 6;
+}
+
+message DuelLeaderboard {
+  repeated DuelRankEntry top = 1;
+  DuelRankEntry self = 2;
 }
 
 message ClearSnow {

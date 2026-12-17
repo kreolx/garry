@@ -1,3 +1,4 @@
+using Hogsmeade.Server.Modules.Duels;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Hogsmeade.Server.Modules.Realtime;
@@ -23,6 +24,7 @@ public static class RealtimeModule
         services.TryAddSingleton<RealtimeRateLimiters>();
         services.TryAddSingleton<RealtimeConnectionManager>();
         services.TryAddSingleton<WorldChunkCache>();
+        services.TryAddSingleton<DuelService>();
         services.TryAddSingleton<RealtimeCommandProcessor>();
         services.TryAddSingleton<RealtimeConnectionHandler>();
         services.TryAddSingleton<SimulationBackgroundService>();

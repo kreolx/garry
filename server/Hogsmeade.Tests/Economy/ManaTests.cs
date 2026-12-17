@@ -214,7 +214,7 @@ public sealed class ManaTests
         Assert.Equal(2, ManaDomain.CalculateManaCost(light, elderWand));
         Assert.Equal(7, ManaDomain.CalculateManaCost(snowman, hollyWand));
 
-        var cheap = new SpellDefinition("test", "t", "t", "t", "t", string.Empty, "village", 0, 1, 1, 1, 1, 0);
+        var cheap = new SpellDefinition("test", "t", "t", "t", "t", string.Empty, "village", 0, 1, 1, 1, 1, 0, MagicCatalog.CategoryJoke);
         Assert.Equal(1, ManaDomain.CalculateManaCost(cheap, elderWand));
     }
 
