@@ -549,7 +549,7 @@ public sealed class SimulationBackgroundService(
 
                     if (!crossedDistrict)
                     {
-                        var actualDelta = newPosition - player.Position;
+                        var actualDelta = WorldTopology.DeltaBetween(player.Position, newPosition);
                         if (actualDelta != Vector2.Zero)
                         {
                             player.Position = newPosition;
@@ -576,7 +576,7 @@ public sealed class SimulationBackgroundService(
                     }
                 }
 
-                var actualPush = pushed - player.Position;
+                var actualPush = WorldTopology.DeltaBetween(player.Position, pushed);
                 if (actualPush.LengthSquared() <= 0.0001f)
                 {
                     player.PushRemainingPx = 0f;
@@ -2100,9 +2100,8 @@ public sealed class SimulationBackgroundService(
         }
     }
 
-    public static Vector2 ClampToWorldBounds(Vector2 position) => new(
-        Math.Clamp(position.X, -1_000_000f, 1_000_000f),
-        Math.Clamp(position.Y, -1_000_000f, 1_000_000f));
+    public static Vector2 ClampToWorldBounds(Vector2 position) =>
+        WorldTopology.NormalizeOutdoorPosition(position);
 
     public static Vector2 GetTileCenter(int chunkX, int chunkY, int localX, int localY)
     {

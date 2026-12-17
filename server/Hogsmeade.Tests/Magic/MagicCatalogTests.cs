@@ -24,11 +24,11 @@ public sealed class MagicCatalogTests
     }
 
     [Fact]
-    public void DistrictChunks_ContainAllTenTeachersOnFreeTiles()
+    public void PlayableRing_ContainsVillageForestAndCastleTeachersOnFreeTiles()
     {
         var generator = new ChunkGenerator();
-        var chunks = Enumerable.Range(0, 4)
-            .SelectMany(x => Enumerable.Range(0, 4).Select(y => generator.Generate(42, 1, x, y)))
+        var chunks = Enumerable.Range(0, WorldTopology.ChunkCount)
+            .Select(x => generator.Generate(42, 1, x, 0))
             .ToArray();
 
         Assert.All(chunks, chunk =>
@@ -42,7 +42,12 @@ public sealed class MagicCatalogTests
                 10f,
                 chunk.Collisions));
         });
-        Assert.Equal(10, chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId).Distinct().Count());
+        var teacherIds = chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId).Distinct().ToArray();
+        Assert.Equal(4, teacherIds.Length);
+        Assert.Contains("village_charms", teacherIds);
+        Assert.Contains("forest_creatures", teacherIds);
+        Assert.Contains("forest_growth", teacherIds);
+        Assert.Contains("castle_transfiguration", teacherIds);
     }
 
     [Fact]

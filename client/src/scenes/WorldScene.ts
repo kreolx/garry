@@ -13,6 +13,7 @@ import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
 import { resolveLocalAppearance, type ResolvedAppearance } from '../game/cosmetics';
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
+import { isPlayableChunk } from '../game/worldTopology';
 import { resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
@@ -503,6 +504,7 @@ export class WorldScene extends Phaser.Scene {
         nowMs,
         marginChunks: 2,
         maxInFlight: 8,
+        worldMapOnly: true,
       },
       (cx, cy) => realtimeClient.sendChunkRequest(cx, cy),
     );
@@ -519,6 +521,7 @@ export class WorldScene extends Phaser.Scene {
     const entries: CachedChunk[] = [];
     for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
       for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
+        if (!isPlayableChunk(cx, cy)) continue;
         const key = chunkKey(cx, cy);
         this.desiredChunkKeys.add(key);
         const entry = realtimeClient.chunkCache.peek(cx, cy);

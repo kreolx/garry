@@ -128,6 +128,7 @@ public sealed class WorldChunkCache
             var end = current + step;
             CollectOutdoorColliders(current, end, radius, scratch);
             current = WorldCollision.MoveCircle(current, step, radius, scratch, 8f);
+            current = WorldTopology.NormalizeOutdoorPosition(current, radius);
         }
 
         return current;

@@ -370,21 +370,8 @@ public sealed class ChunkLoadingConsistencyTests
         }
 
         // Interior resolution path must also reject extreme coordinates without throwing.
-        ChunkDescriptor? ownerChunk = null;
-        DoorDescriptor? ownerDoor = null;
-        for (var cx = 1; cx <= 3 && ownerDoor is null; cx++)
-        {
-            var chunk = chunkCache.GetBaseChunk(cx, 0);
-            var door = chunk.Doors.FirstOrDefault(d => !string.IsNullOrEmpty(d.TargetInteriorId));
-            if (door is not null)
-            {
-                ownerChunk = chunk;
-                ownerDoor = door;
-            }
-        }
-
-        Assert.NotNull(ownerChunk);
-        Assert.NotNull(ownerDoor);
+        var ownerChunk = chunkCache.GetBaseChunk(0, 0);
+        var ownerDoor = ownerChunk.Doors.First(d => !string.IsNullOrEmpty(d.TargetInteriorId));
 
         var (ax, ay) = WorldMath.TileCenterToWorld(ownerDoor.ApproachTile.X, ownerDoor.ApproachTile.Y);
         PlacePlayer(server.Factory, client.PlayerId, new Vector2(ax, ay));
@@ -426,24 +413,9 @@ public sealed class ChunkLoadingConsistencyTests
         var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
         var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Joined player missing.");
 
-        ChunkDescriptor? targetChunk = null;
-        InteriorDescriptor? targetInterior = null;
-        SeatDescriptor? targetSeat = null;
-        for (var cx = 1; cx <= 4 && targetSeat is null; cx++)
-        {
-            var chunk = chunkCache.GetBaseChunk(cx, 0);
-            var interior = chunk.Interiors.FirstOrDefault(i => i.Seats.Count > 0);
-            if (interior is not null)
-            {
-                targetChunk = chunk;
-                targetInterior = interior;
-                targetSeat = interior.Seats[0];
-            }
-        }
-
-        Assert.NotNull(targetChunk);
-        Assert.NotNull(targetInterior);
-        Assert.NotNull(targetSeat);
+        var targetChunk = chunkCache.GetBaseChunk(0, 0);
+        var targetInterior = targetChunk.Interiors.First(i => i.Seats.Count > 0);
+        var targetSeat = targetInterior.Seats[0];
         var chunkX = targetChunk.ChunkX;
         var chunkY = targetChunk.ChunkY;
         PlacePlayer(server.Factory, client.PlayerId, new Vector2(chunkX * WorldMath.ChunkSizePx + 1024f, chunkY * WorldMath.ChunkSizePx + 1040f));

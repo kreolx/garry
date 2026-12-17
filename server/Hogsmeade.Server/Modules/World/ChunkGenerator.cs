@@ -20,7 +20,8 @@ public sealed class ChunkGenerator : IChunkGenerator
         var originPxX = originX * WorldMath.TileSizePx;
         var originPxY = originY * WorldMath.TileSizePx;
         var isPlazaChunk = WorldMath.IsDistrictOriginChunk(chunkX, chunkY);
-        var teacher = MagicCatalog.TeacherForChunk(chunkX, chunkY);
+        var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
+        var teacher = TeacherForChunk(chunkX, chunkY, chunkKind);
 
         var chunk = new ChunkDescriptor
         {
@@ -34,6 +35,27 @@ public sealed class ChunkGenerator : IChunkGenerator
         };
 
         AddRoads(chunk, originX, originY);
+
+        if (chunkKind is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
+        {
+            var wildProtectedZones = new List<Aabb>();
+            var wildNpcs = new List<NpcDescriptor>();
+            if (chunkKind == WorldChunkKind.Forest)
+            {
+                PlaceForest(chunk, originX, originY, originPxX, originPxY, wildProtectedZones, wildNpcs, ref stream);
+            }
+            else
+            {
+                PlaceCastleRuins(chunk, originX, originY, originPxX, originPxY, wildProtectedZones, wildNpcs, ref stream);
+            }
+
+            PlaceSpellTeacher(chunk, originX, originY, teacher, wildNpcs);
+            foreach (var npc in wildNpcs)
+            {
+                chunk.Npcs.Add(npc);
+            }
+            return chunk;
+        }
 
         var occupied = PickOccupiedQuadrants(isPlazaChunk, ref stream);
         var styles = PickBuildingStyles(isPlazaChunk, occupied, ref stream);
@@ -62,6 +84,83 @@ public sealed class ChunkGenerator : IChunkGenerator
         }
 
         return chunk;
+    }
+
+    private static TeacherDefinition TeacherForChunk(int chunkX, int chunkY, WorldChunkKind kind) => kind switch
+    {
+        WorldChunkKind.Forest => MagicCatalog.Teachers[chunkX == WorldTopology.ForestChunkX ? 2 : 3],
+        WorldChunkKind.CastleRuins => MagicCatalog.Teachers[8],
+        _ => MagicCatalog.TeacherForChunk(chunkX, chunkY),
+    };
+
+    private static void PlaceForest(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        for (var i = 0; i < 128; i++)
+        {
+            var template = i % 11 == 0 ? "snowdrift" : "fir";
+            var (width, height) = template == "fir" ? (18f, 18f) : (24f, 16f);
+            TryPlaceAtTile(
+                chunk,
+                template,
+                stream.Range(2, 62),
+                stream.Range(2, 62),
+                width,
+                height,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                protectedZones,
+                outdoorNpcs);
+        }
+    }
+
+    private static void PlaceCastleRuins(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        (int X, int Y, string Template, float Width, float Height)[] ruins =
+        [
+            (14, 14, "castle_tower", 42f, 42f),
+            (49, 14, "castle_tower", 42f, 42f),
+            (14, 49, "castle_tower", 42f, 42f),
+            (49, 49, "castle_tower", 42f, 42f),
+            (25, 15, "castle_wall", 64f, 20f),
+            (38, 15, "castle_wall", 64f, 20f),
+            (25, 48, "castle_wall", 64f, 20f),
+            (38, 48, "castle_wall", 64f, 20f),
+            (15, 25, "castle_wall", 20f, 64f),
+            (48, 25, "castle_wall", 20f, 64f),
+            (15, 38, "castle_wall", 20f, 64f),
+            (48, 38, "castle_wall", 20f, 64f),
+        ];
+        foreach (var ruin in ruins)
+        {
+            TryPlaceAtTile(chunk, ruin.Template, ruin.X, ruin.Y, ruin.Width, ruin.Height,
+                originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+        }
+
+        for (var i = 0; i < 48; i++)
+        {
+            var template = i % 6 == 0 ? "fir" : "rubble";
+            var (width, height) = template == "fir" ? (18f, 18f) : (20f, 14f);
+            TryPlaceAtTile(chunk, template, stream.Range(2, 62), stream.Range(2, 62), width, height,
+                originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+        }
     }
 
     public static System.Numerics.Vector2 GetDistrictSpawnPoint(DistrictKey district)

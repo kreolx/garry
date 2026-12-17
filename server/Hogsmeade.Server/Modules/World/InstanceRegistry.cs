@@ -93,7 +93,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
             return WorldResult<JoinOutcome>.Fail(ErrorCode.Unauthenticated, "Player id is required.");
         }
 
-        var limit = Math.Max(1, playerLimit);
+        var limit = Math.Max(0, playerLimit);
         lock (_gate)
         {
             if (_players.TryGetValue(playerId, out var existing) && (!string.IsNullOrEmpty(existing.InstanceId) || existing.IsInTransit))
@@ -201,7 +201,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
         DateTimeOffset utcNow,
         Vector2? targetSpawnPoint = null)
     {
-        var limit = Math.Max(1, playerLimit);
+        var limit = Math.Max(0, playerLimit);
         lock (_gate)
         {
             var fencingError = ValidateFencingLocked(playerId, expectedFencingSessionId, out var player);
@@ -622,7 +622,9 @@ public sealed class InstanceRegistry : IInstanceRegistry
         public int AvailableSlots(int limit)
         {
             PlayerLimit = limit;
-            return Math.Max(0, limit - Players.Count - IncomingPlayers.Count);
+            return limit <= 0
+                ? int.MaxValue
+                : Math.Max(0, limit - Players.Count - IncomingPlayers.Count);
         }
 
         public WorldInstanceSnapshot ToSnapshot(int limit) => new(
@@ -632,7 +634,7 @@ public sealed class InstanceRegistry : IInstanceRegistry
             Status,
             Players.Count,
             IncomingPlayers.Count,
-            Math.Max(1, limit),
+            Math.Max(0, limit),
             OwnerNodeId,
             EndpointUrl);
     }

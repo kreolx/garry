@@ -110,6 +110,25 @@ describe('ChunkCache', () => {
     expect(out.length).toBe(0);
   });
 
+  it('requests only playable ring chunks when worldMapOnly is enabled', () => {
+    const cache = new ChunkCache(16);
+    const requested: string[] = [];
+    cache.updateVisibleRequests({
+      centerX: 100,
+      centerY: 100,
+      viewWidth: 800,
+      viewHeight: 600,
+      nowMs: 1_000,
+      marginChunks: 1,
+      maxInFlight: 8,
+      worldMapOnly: true,
+    }, (cx, cy) => { requested.push(chunkKey(cx, cy)); });
+
+    expect(requested).toEqual(['0,0', '1,0']);
+    expect(requested).not.toContain('-1,0');
+    expect(requested).not.toContain('0,-1');
+  });
+
   it('evicts least-recently-used chunks outside the visible set when capacity is exceeded', () => {
     const cache = new ChunkCache(4);
     cache.put(makeChunk(0, 0), 1);

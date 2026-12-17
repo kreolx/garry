@@ -617,6 +617,55 @@ function buildOutdoorDecor(atlas: WinterAtlas): void {
       rect(ctx, '#ffffff', ox + w / 2 - 2, oy + 2, 4, 5);
     });
   }
+
+  atlas.add('decor_castle_tower', 64, 80, (ctx, ox, oy) => {
+    ctx.fillStyle = 'rgba(15,23,42,0.3)';
+    ctx.fillRect(ox + 7, oy + 74, 50, 4);
+    rect(ctx, '#3f4653', ox + 12, oy + 22, 40, 52);
+    rect(ctx, '#596273', ox + 16, oy + 20, 32, 52);
+    rect(ctx, '#737e8f', ox + 18, oy + 24, 6, 42);
+    rect(ctx, '#303744', ox + 27, oy + 47, 12, 27);
+    rect(ctx, '#171e29', ox + 30, oy + 52, 6, 22);
+    rect(ctx, '#4b5563', ox + 8, oy + 14, 12, 14);
+    rect(ctx, '#4b5563', ox + 26, oy + 8, 12, 20);
+    rect(ctx, '#4b5563', ox + 44, oy + 16, 12, 12);
+    rect(ctx, '#dbe7f4', ox + 8, oy + 12, 12, 4);
+    rect(ctx, '#dbe7f4', ox + 26, oy + 6, 12, 4);
+    rect(ctx, '#dbe7f4', ox + 44, oy + 14, 12, 4);
+    for (let y = 30; y < 68; y += 12) {
+      rect(ctx, '#414a59', ox + 16, oy + y, 32, 2);
+      rect(ctx, '#8994a5', ox + 18 + (y % 24), oy + y - 5, 10, 4);
+    }
+  });
+
+  atlas.add('decor_castle_wall', 88, 52, (ctx, ox, oy) => {
+    ctx.fillStyle = 'rgba(15,23,42,0.25)';
+    ctx.fillRect(ox + 4, oy + 46, 80, 4);
+    rect(ctx, '#454e5d', ox + 5, oy + 18, 78, 28);
+    for (let row = 0; row < 3; row += 1) {
+      for (let col = 0; col < 7; col += 1) {
+        const x = ox + 7 + col * 11 + (row % 2) * 5;
+        rect(ctx, (row + col) % 3 === 0 ? '#687385' : '#596474', x, oy + 20 + row * 8, 9, 6);
+      }
+    }
+    rect(ctx, '#4b5563', ox + 4, oy + 10, 14, 12);
+    rect(ctx, '#4b5563', ox + 25, oy + 14, 14, 8);
+    rect(ctx, '#4b5563', ox + 50, oy + 6, 14, 16);
+    rect(ctx, '#4b5563', ox + 72, oy + 13, 12, 9);
+    rect(ctx, '#e2ecf7', ox + 4, oy + 8, 14, 4);
+    rect(ctx, '#e2ecf7', ox + 50, oy + 4, 14, 4);
+    rect(ctx, '#cbd9e8', ox + 72, oy + 11, 12, 3);
+  });
+
+  atlas.add('decor_rubble', 36, 26, (ctx, ox, oy) => {
+    ctx.fillStyle = 'rgba(15,23,42,0.22)';
+    ctx.fillRect(ox + 3, oy + 21, 30, 3);
+    rect(ctx, '#4b5563', ox + 4, oy + 13, 12, 8);
+    rect(ctx, '#6b7280', ox + 13, oy + 7, 13, 14);
+    rect(ctx, '#7c8798', ox + 16, oy + 8, 8, 4);
+    rect(ctx, '#454e5d', ox + 25, oy + 15, 8, 6);
+    rect(ctx, '#e4edf7', ox + 13, oy + 5, 10, 3);
+  });
 }
 
 function buildFurniture(atlas: WinterAtlas): void {

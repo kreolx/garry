@@ -17,21 +17,8 @@ public sealed class RealtimeSnowAndChunkTests
         await using var client = await server.ConnectAndJoinAsync("InteriorChunkWizard");
         var chunkCache = server.Factory.Services.GetRequiredService<WorldChunkCache>();
 
-        ChunkDescriptor? targetChunk = null;
-        DoorDescriptor? targetDoor = null;
-        for (var cx = 1; cx <= 3 && targetDoor is null; cx++)
-        {
-            var chunk = chunkCache.GetBaseChunk(cx, 0);
-            var door = chunk.Doors.FirstOrDefault(d => !string.IsNullOrEmpty(d.TargetInteriorId));
-            if (door is not null)
-            {
-                targetChunk = chunk;
-                targetDoor = door;
-            }
-        }
-
-        Assert.NotNull(targetChunk);
-        Assert.NotNull(targetDoor);
+        var targetChunk = chunkCache.GetBaseChunk(0, 0);
+        var targetDoor = targetChunk.Doors.First(d => !string.IsNullOrEmpty(d.TargetInteriorId));
 
         await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 }, requestId: "outdoor-0");
         var outdoor = await client.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser, c => c.ChunkX == 0 && c.ChunkY == 0);
