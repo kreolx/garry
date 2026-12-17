@@ -31,6 +31,7 @@ public sealed class RealtimeServerFixture : IDisposable
             ["Realtime:ReconnectGraceSeconds"] = "30",
             ["Realtime:PersistenceFlushIntervalSeconds"] = "1",
             ["Realtime:EnableLockOrderGuard"] = "true",
+            ["Realtime:InputHoldMs"] = "5000",
         };
         if (overrides is not null)
         {

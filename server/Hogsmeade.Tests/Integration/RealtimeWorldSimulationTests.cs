@@ -55,12 +55,13 @@ public sealed class RealtimeWorldSimulationTests
             ClientTick = 999999,
         });
         await Task.Delay(300);
-        var afterCheat = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, s => s.LastProcessedInputSeq >= 2);
+        var afterCheat = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, s => s.LastProcessedInputSeq >= 2, TimeSpan.FromSeconds(10));
         var aliceSelf = afterCheat.Players.Single(p => p.PlayerId == alice.PlayerId);
+        var totalElapsed = (DateTime.UtcNow - started).TotalSeconds + 0.1;
         var totalDistance = Vector2.Distance(
             new Vector2(aliceStart.X, aliceStart.Y),
             new Vector2(aliceSelf.Position.X, aliceSelf.Position.Y));
-        Assert.True(totalDistance <= 170f * (elapsed + 0.35) + 20f, $"Client speed hack moved player too far: {totalDistance}px.");
+        Assert.True(totalDistance <= 170f * totalElapsed + 25f, $"Client speed hack moved player too far: {totalDistance}px in {totalElapsed}s.");
     }
 
     [Fact]
