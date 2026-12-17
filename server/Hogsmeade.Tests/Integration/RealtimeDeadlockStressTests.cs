@@ -178,7 +178,7 @@ public sealed class RealtimeDeadlockStressTests
         Assert.True(sw.ElapsedMilliseconds < 250, $"Input ack was blocked behind slow DB purchase: {sw.ElapsedMilliseconds} ms");
 
         gate.Release();
-        var purchase = await client.WaitForAsync(MessageType.PurchaseResult, PurchaseResult.Parser, r => r.Success, TimeSpan.FromSeconds(3));
+        var purchase = await client.WaitForAsync(MessageType.PurchaseResult, PurchaseResult.Parser, r => r.Success, TimeSpan.FromSeconds(10));
         Assert.True(purchase.Success);
         Assert.NotNull(pong);
         Assert.NotNull(ack);

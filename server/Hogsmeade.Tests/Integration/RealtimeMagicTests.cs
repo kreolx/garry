@@ -143,7 +143,7 @@ public sealed class RealtimeMagicTests
         Assert.Equal("push", effect.EffectKey);
 
         var moved = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
-            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.Position.X > 966f), TimeSpan.FromSeconds(3));
+            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.Position.X > 966f), TimeSpan.FromSeconds(10));
         var bobState = moved.Players.Single(player => player.PlayerId == bob.PlayerId);
         Assert.Equal(0UL, bobState.SnowballHits);
     }

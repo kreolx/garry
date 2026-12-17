@@ -129,6 +129,12 @@ public sealed class RealtimeSnowAndChunkTests
         }
 
         Assert.Equal(0, simulation.RecentSnowRestoreCount);
+        // Drain snapshots that were already queued/in-flight before the restore entry expired.
+        var drainDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        while (DateTime.UtcNow < drainDeadline
+            && await client.ReceiveAsync(TimeSpan.FromMilliseconds(10)) is not null)
+        {
+        }
         client.Skipped.Clear();
         for (var i = 0; i < 6; i++)
         {

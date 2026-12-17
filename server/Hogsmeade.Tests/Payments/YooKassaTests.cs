@@ -620,8 +620,8 @@ public sealed class YooKassaTests
         Assert.Equal(200L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
         var ledgerAfterRecovery = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
         Assert.Equal(2, ledgerAfterRecovery!.Count(x => x.Reason == "payment"));
-        Assert.Single(ledgerAfterRecovery, x => x.ReferenceId == failingOrder.OrderId.ToString("D"));
-        Assert.Single(ledgerAfterRecovery, x => x.ReferenceId == healthyOrder.OrderId.ToString("D"));
+        Assert.Single(ledgerAfterRecovery!, x => x.ReferenceId == failingOrder.OrderId.ToString("D"));
+        Assert.Single(ledgerAfterRecovery!, x => x.ReferenceId == healthyOrder.OrderId.ToString("D"));
     }
 
     [Fact]

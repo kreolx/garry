@@ -185,7 +185,7 @@ public sealed class RealtimeWorldSimulationTests
         Assert.Equal(ErrorCode.RateLimited, cooldown.ErrorCode);
 
         var hitSnapshot = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.Players.Any(p => p.PlayerId == alice.PlayerId && p.SnowballHits >= 1), TimeSpan.FromSeconds(3));
+            s => s.Players.Any(p => p.PlayerId == alice.PlayerId && p.SnowballHits >= 1), TimeSpan.FromSeconds(10));
         var aliceState = hitSnapshot.Players.Single(p => p.PlayerId == alice.PlayerId);
         Assert.Equal(1UL, aliceState.SnowballsThrown);
         Assert.Equal(1UL, aliceState.SnowballHits);

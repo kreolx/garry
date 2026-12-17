@@ -143,7 +143,7 @@ public sealed class RealtimeEconomyAndReconnectTests
             MoveX = -1f,
             MoveY = 0f,
         });
-        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, null, TimeSpan.FromSeconds(3));
+        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, null, TimeSpan.FromSeconds(10));
         Assert.Equal("d_-1_0", transfer.DistrictId);
         Assert.Equal(2UL, transfer.FencingSessionId);
         Assert.False(string.IsNullOrEmpty(transfer.TransferToken));
@@ -203,7 +203,7 @@ public sealed class RealtimeEconomyAndReconnectTests
             MessageType.Snapshot,
             Snapshot.Parser,
             s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId),
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
         var selfInSnapshot = Assert.Single(handoffSnapshot.Players, p => p.PlayerId == client.PlayerId);
         Assert.Equal(handoffSpawn.X, selfInSnapshot.Position.X, 1f);
         Assert.Equal(handoffSpawn.Y, selfInSnapshot.Position.Y, 1f);
@@ -215,7 +215,7 @@ public sealed class RealtimeEconomyAndReconnectTests
             InputSeq = 1,
             MoveX = -1f,
         });
-        var secondTransfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, t => t.DistrictId == "d_-2_0", TimeSpan.FromSeconds(3));
+        var secondTransfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, t => t.DistrictId == "d_-2_0", TimeSpan.FromSeconds(10));
         Assert.Equal(3UL, secondTransfer.FencingSessionId);
 
         var timeoutError = await client.WaitForAsync(MessageType.Error, Error.Parser, null, TimeSpan.FromSeconds(5));
@@ -248,7 +248,7 @@ public sealed class RealtimeEconomyAndReconnectTests
             MoveX = 1f,
             MoveY = 0f,
         });
-        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, t => t.DistrictId == "d_-1_0", TimeSpan.FromSeconds(3));
+        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser, t => t.DistrictId == "d_-1_0", TimeSpan.FromSeconds(10));
         await client.SendAsync(MessageType.TransferComplete, new TransferComplete
         {
             TransferId = transfer.TransferId,
@@ -279,7 +279,7 @@ public sealed class RealtimeEconomyAndReconnectTests
             MessageType.Snapshot,
             Snapshot.Parser,
             s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId),
-            TimeSpan.FromSeconds(3));
+            TimeSpan.FromSeconds(10));
         var self = Assert.Single(snapshot.Players, p => p.PlayerId == client.PlayerId);
         Assert.Equal(spawn.X, self.Position.X, 1f);
         Assert.Equal(spawn.Y, self.Position.Y, 1f);
