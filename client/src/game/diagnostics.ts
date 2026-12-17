@@ -53,6 +53,9 @@ export function getDiagnostics() {
       snowballsThrown: (self?.snowballsThrown ?? 0n).toString(),
       pendingInputs: realtimeClient.predictor.pendingCount,
       mana: manaView ? { currentMana: manaView.currentMana, maxMana: manaView.maxMana } : null,
+      health: self && Number.isFinite(self.healthMax) && self.healthMax > 0
+        ? { current: self.healthCurrent ?? 0, max: self.healthMax }
+        : null,
     },
     players: Array.from(worldStore.players.values()).map((p) => ({
       playerId: p.playerId,
@@ -66,6 +69,8 @@ export function getDiagnostics() {
       snowballsThrown: p.snowballsThrown.toString(),
       manaCurrent: p.manaCurrent,
       manaMax: p.manaMax,
+      healthCurrent: p.healthCurrent ?? 0,
+      healthMax: p.healthMax ?? 0,
     })),
     latestPlayers: latestFrame
       ? Array.from(latestFrame.players.values()).map((p) => ({
@@ -80,6 +85,8 @@ export function getDiagnostics() {
           snowballsThrown: p.snowballsThrown.toString(),
           manaCurrent: p.manaCurrent,
           manaMax: p.manaMax,
+          healthCurrent: p.healthCurrent ?? 0,
+          healthMax: p.healthMax ?? 0,
         }))
       : [],
     snowballs: Array.from(worldStore.snowballs.values()).map((s) => ({
@@ -133,6 +140,30 @@ export function getDiagnostics() {
             : null,
         }
       : null,
+    duel: {
+      challenge: worldStore.duelChallenge ? {
+        challengeId: worldStore.duelChallenge.challengeId,
+        challengerPlayerId: worldStore.duelChallenge.challengerPlayerId,
+        challengerDisplayName: worldStore.duelChallenge.challengerDisplayName,
+        expiresAtUnixMs: worldStore.duelChallenge.expiresAtUnixMs.toString(),
+      } : null,
+      active: worldStore.activeDuel ? {
+        duelId: worldStore.activeDuel.duelId,
+        opponentPlayerId: worldStore.activeDuel.opponentPlayerId,
+        opponentDisplayName: worldStore.activeDuel.opponentDisplayName,
+      } : null,
+      leaderboard: worldStore.duelLeaderboard ? {
+        self: worldStore.duelLeaderboard.self ? {
+          playerId: worldStore.duelLeaderboard.self.playerId,
+          displayName: worldStore.duelLeaderboard.self.displayName,
+          rating: worldStore.duelLeaderboard.self.rating,
+          wins: worldStore.duelLeaderboard.self.wins,
+          losses: worldStore.duelLeaderboard.self.losses,
+          rank: worldStore.duelLeaderboard.self.rank,
+        } : null,
+        topCount: worldStore.duelLeaderboard.top.length,
+      } : null,
+    },
     lastError: worldStore.lastError ? { ...worldStore.lastError } : null,
     scene: sceneDiagnosticsProvider?.() ?? null,
   };

@@ -1,3 +1,6 @@
+using Hogsmeade.Server.Modules.Duels;
+using Hogsmeade.Server.Persistence.Stores;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Hogsmeade.Server.Modules.Realtime;
@@ -23,6 +26,14 @@ public static class RealtimeModule
         services.TryAddSingleton<RealtimeRateLimiters>();
         services.TryAddSingleton<RealtimeConnectionManager>();
         services.TryAddSingleton<WorldChunkCache>();
+        services.TryAddSingleton<IDuelRatingStore>(sp =>
+        {
+            var cfg = configuration ?? sp.GetService<IConfiguration>();
+            return EconomyStoreRegistration.IsInMemory(cfg)
+                ? new InMemoryDuelRatingStore()
+                : ActivatorUtilities.CreateInstance<EfDuelRatingStore>(sp);
+        });
+        services.TryAddSingleton<DuelService>(sp => new DuelService(sp.GetRequiredService<IDuelRatingStore>()));
         services.TryAddSingleton<RealtimeCommandProcessor>();
         services.TryAddSingleton<RealtimeConnectionHandler>();
         services.TryAddSingleton<SimulationBackgroundService>();

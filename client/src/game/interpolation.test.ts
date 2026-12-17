@@ -19,6 +19,8 @@ function player(id: string, x: number, y: number): PlayerState {
     manaCurrent: 100,
     manaMax: 100,
     manaRegenerationPercentPerMinute: 0,
+    healthCurrent: 100,
+    healthMax: 100,
   };
 }
 
@@ -195,6 +197,42 @@ describe('SnapshotInterpolator', () => {
 
     interp.samplePlayers(400, out);
     expect(entity?.manaUpdatedAtMs).toBe(250);
+  });
+
+  it('propagates health values and updates them when later snapshots change health', () => {
+    const interp = new SnapshotInterpolator(120);
+    interp.syncClock(1_000, 10n, 0, 0);
+    const first = player('p1', 0, 0);
+    first.healthCurrent = 75;
+    first.healthMax = 120;
+    interp.pushSnapshot(snapshot(10n, [first]), 10n, 0);
+
+    const out = new Map<string, InterpolatedPlayer>();
+    interp.samplePlayers(100, out);
+    const entity = out.get('p1');
+    expect(entity).toBeDefined();
+    expect(entity?.healthCurrent).toBe(75);
+    expect(entity?.healthMax).toBe(120);
+
+    // Unchanged health in a newer snapshot keeps the same entity and values.
+    const unchanged = player('p1', 0, 0);
+    unchanged.healthCurrent = 75;
+    unchanged.healthMax = 120;
+    interp.pushSnapshot(snapshot(12n, [unchanged]), 12n, 50);
+    interp.samplePlayers(200, out);
+    expect(out.get('p1')).toBe(entity);
+    expect(entity?.healthCurrent).toBe(75);
+    expect(entity?.healthMax).toBe(120);
+
+    // Changed health is copied onto the reused entity.
+    const updated = player('p1', 0, 0);
+    updated.healthCurrent = 30;
+    updated.healthMax = 150;
+    interp.pushSnapshot(snapshot(14n, [updated]), 14n, 100);
+    interp.samplePlayers(250, out);
+    expect(out.get('p1')).toBe(entity);
+    expect(entity?.healthCurrent).toBe(30);
+    expect(entity?.healthMax).toBe(150);
   });
 
   it('estimates server unix time using best-RTT clock offset', () => {

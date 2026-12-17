@@ -14,15 +14,22 @@ const BIOME_NAMES: Record<string, string> = {
 const TEACHER_NAMES: Record<string, string> = {
   village_charms: 'Профессор Пухль',
   village_tricks: 'Мадам Лучезарная',
+  village_dueling: 'Профессор Дуэлянт',
   forest_creatures: 'Магистр Трюфель',
   forest_growth: 'Профессор Ветвистая',
+  forest_combat: 'Профессор Огневик',
   lake_ice: 'Леди Изморозь',
   lake_water: 'Профессор Плесень',
+  lake_dark: 'Профессор Теневой',
   mountain_wind: 'Магистр Вихревой',
   mountain_echo: 'Профессор Гулькина',
+  mountain_healing: 'Профессор Живица',
   castle_transfiguration: 'Мадам Чашкина',
   castle_illusions: 'Профессор Мираж',
+  castle_healing: 'Мадам Милосердие',
 };
+
+const categoryOf = (spell: SpellDescriptor) => spell.category === 'damage' || spell.category === 'healing' ? spell.category : 'joke';
 
 export class MagicModal {
   private readonly root: HTMLElement;
@@ -32,6 +39,7 @@ export class MagicModal {
   private readonly unsubscribeSelection: () => void;
   private readonly unsubscribeMana: () => void;
   private manaRefreshTimer = 0;
+  private activeFilter: 'joke' | 'damage' | 'healing' = 'joke';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -120,10 +128,30 @@ export class MagicModal {
     }
     this.body.append(selection);
 
+    const filters = [
+      { category: 'joke', label: 'Шуточные заклинания', testid: 'spell-filter-joke' },
+      { category: 'damage', label: 'Заклинания урона', testid: 'spell-filter-damage' },
+      { category: 'healing', label: 'Заклинания лечения', testid: 'spell-filter-healing' },
+    ] as const;
+    const filterBar = el('div', 'magic-filters');
+    for (const filter of filters) {
+      const isActive = this.activeFilter === filter.category;
+      const count = magic.spells.filter((spell) => categoryOf(spell) === filter.category).length;
+      const filterButton = button(`${filter.label} (${count})`, `btn btn--sm magic-filter${isActive ? ' is-active' : ''}`, () => {
+        this.activeFilter = filter.category;
+        this.render();
+      });
+      filterButton.dataset.testid = filter.testid;
+      filterButton.setAttribute('aria-pressed', String(isActive));
+      filterBar.append(filterButton);
+    }
+    this.body.append(filterBar);
+
     const learnedCount = magic.spells.filter((spell) => spell.learned).length;
     this.body.append(el('div', 'hint', `Выучено ${learnedCount} из ${magic.spells.length}. Остальные заклинания открывают учителя в разных биомах.`));
     const spells = el('div', 'spell-grid');
-    for (const spell of magic.spells) {
+    const visibleSpells = magic.spells.filter((spell) => categoryOf(spell) === this.activeFilter);
+    for (const spell of visibleSpells) {
       spells.append(this.buildSpellCard(spell));
     }
     this.body.append(spells);

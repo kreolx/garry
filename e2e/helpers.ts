@@ -64,6 +64,7 @@ export interface Diagnostics {
     snowballHits: string;
     snowballsThrown: string;
     pendingInputs: number;
+    health?: { current: number; max: number } | null;
   };
   players: Array<{
     playerId: string;
@@ -75,6 +76,8 @@ export interface Diagnostics {
     moving: boolean;
     snowballHits: string;
     snowballsThrown: string;
+    healthCurrent?: number;
+    healthMax?: number;
   }>;
   latestPlayers: Array<{
     playerId: string;
@@ -86,6 +89,8 @@ export interface Diagnostics {
     moving: boolean;
     snowballHits: string;
     snowballsThrown: string;
+    healthCurrent?: number;
+    healthMax?: number;
   }>;
   snowballs: Array<{ snowballId: string; ownerPlayerId: string; x: number; y: number }>;
   chunks: {
@@ -121,6 +126,30 @@ export interface Diagnostics {
     state: MiniGameStateShape | null;
     end: { reason: string; result: MiniGameStateShape['result'] } | null;
   } | null;
+  duel?: {
+    challenge: {
+      challengeId: string;
+      challengerPlayerId: string;
+      challengerDisplayName: string;
+      expiresAtUnixMs: string;
+    } | null;
+    active: {
+      duelId: string;
+      opponentPlayerId: string;
+      opponentDisplayName: string;
+    } | null;
+    leaderboard: {
+      self: {
+        playerId: string;
+        displayName: string;
+        rating: number;
+        wins: number;
+        losses: number;
+        rank: number;
+      } | null;
+      topCount: number;
+    } | null;
+  };
   lastError: { code: number; message: string; fatal: boolean; at: number } | null;
   scene: {
     renderer: {

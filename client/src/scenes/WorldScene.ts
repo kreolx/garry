@@ -36,7 +36,7 @@ import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRendere
 import { InteriorRenderer } from './interiorRenderer';
 
 export interface InteractionTarget {
-  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info';
+  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player';
   id: string;
   label: string;
   x: number;
@@ -279,9 +279,10 @@ export class WorldScene extends Phaser.Scene {
       }),
       worldStore.on('spell-effect', (effect) => {
         const pos = vec2OrZero(effect.position);
-        const frame = effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
-          : effect.effectKey === 'snowflakes' || effect.effectKey === 'ice' ? 'fx_flake_2'
-            : effect.effectKey === 'mist' ? 'fx_steam' : 'fx_sparkle';
+        const frame = effect.effectKey.startsWith('damage_') || effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
+          : effect.effectKey.startsWith('heal_') ? 'fx_sparkle'
+            : effect.effectKey === 'snowflakes' || effect.effectKey === 'ice' ? 'fx_flake_2'
+              : effect.effectKey === 'mist' ? 'fx_steam' : 'fx_sparkle';
         this.spawnBurst(pos.x, pos.y - 20, frame, Math.round(8 * effect.power), 65, 0.9, 30);
         if (effect.ownerPlayerId === worldStore.playerId) this.audio.play('consume', 0.65);
       }),
@@ -457,6 +458,9 @@ export class WorldScene extends Phaser.Scene {
           realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
           this.hooks.onNpcDialogue(target.npc);
         }
+        break;
+      case 'player':
+        realtimeClient.sendInteraction(target.id, InteractionKind.DUEL_CHALLENGE);
         break;
     }
   }
@@ -991,6 +995,11 @@ export class WorldScene extends Phaser.Scene {
       fontFamily: 'system-ui, sans-serif',
       fontSize: `${Math.round(22 * Math.min(1.8, Math.max(0.8, effect.power)))}px`,
     }).setOrigin(0.5);
+    if (effect.effectKey.startsWith('damage_')) {
+      icon.setColor('#fca5a5');
+    } else if (effect.effectKey.startsWith('heal_')) {
+      icon.setColor('#86efac');
+    }
     children.push(icon);
     const container = this.add.container(0, 0, children);
     if (!this.settings.reducedMotion) {
@@ -1197,7 +1206,25 @@ export class WorldScene extends Phaser.Scene {
           };
         }
       }
-      return null;
+      let bestPlayer: InteractionTarget | null = null;
+      let bestPlayerDist = INTERACTION_RADIUS + 1;
+      for (const [playerKey, player] of worldStore.players) {
+        const playerId = player.playerId || playerKey;
+        if (playerId === worldStore.playerId) continue;
+        if ((player.interiorId || '') !== worldStore.interiorId) continue;
+        const dist = Math.hypot(player.x - pos.x, player.y - pos.y);
+        if (dist <= INTERACTION_RADIUS && dist < bestPlayerDist) {
+          bestPlayerDist = dist;
+          bestPlayer = {
+            type: 'player',
+            id: playerId,
+            label: `Вызвать на дуэль: ${player.displayName}`,
+            x: player.x,
+            y: player.y,
+          };
+        }
+      }
+      return bestPlayer;
     }
 
     let bestDoor: InteractionTarget | null = null;
@@ -1248,7 +1275,34 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    return bestDoor ?? bestNpc;
+    let bestPlayer: InteractionTarget | null = null;
+    let bestPlayerDist = INTERACTION_RADIUS + 1;
+    for (const [playerKey, player] of worldStore.players) {
+      const playerId = player.playerId || playerKey;
+      if (playerId === worldStore.playerId) continue;
+      if ((player.interiorId || '') !== '') continue;
+      const dist = Math.hypot(player.x - pos.x, player.y - pos.y);
+      if (dist <= INTERACTION_RADIUS && dist < bestPlayerDist) {
+        bestPlayerDist = dist;
+        bestPlayer = {
+          type: 'player',
+          id: playerId,
+          label: `Вызвать на дуэль: ${player.displayName}`,
+          x: player.x,
+          y: player.y,
+        };
+      }
+    }
+
+    const candidates: Array<{ target: InteractionTarget; dist: number }> = [];
+    if (bestDoor) candidates.push({ target: bestDoor, dist: bestDoorDist });
+    if (bestNpc) candidates.push({ target: bestNpc, dist: bestNpcDist });
+    if (bestPlayer) candidates.push({ target: bestPlayer, dist: bestPlayerDist });
+    let best: { target: InteractionTarget; dist: number } | null = null;
+    for (const candidate of candidates) {
+      if (!best || candidate.dist < best.dist) best = candidate;
+    }
+    return best?.target ?? null;
   }
 
   private spawnBurst(x: number, y: number, frame: string, count: number, speed: number, life: number, gravity: number): void {

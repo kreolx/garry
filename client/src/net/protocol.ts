@@ -5,6 +5,11 @@ import {
   ClearSnow,
   CastSpell,
   ClientHello,
+  DuelChallenge,
+  DuelEvent,
+  DuelLeaderboard,
+  DuelLeaderboardRequest,
+  DuelResponse,
   Envelope,
   EnterDoor,
   Error as ProtocolErrorMessage,
@@ -82,6 +87,11 @@ const codecs = new Map<MessageType, MessageCodec<unknown>>([
   [MessageType.MANA_STATE, ManaState],
   [MessageType.CAST_SPELL, CastSpell],
   [MessageType.SPELL_EFFECT, SpellEffect],
+  [MessageType.DUEL_CHALLENGE, DuelChallenge],
+  [MessageType.DUEL_RESPONSE, DuelResponse],
+  [MessageType.DUEL_EVENT, DuelEvent],
+  [MessageType.DUEL_LEADERBOARD_REQUEST, DuelLeaderboardRequest],
+  [MessageType.DUEL_LEADERBOARD, DuelLeaderboard],
   [MessageType.ERROR, ProtocolErrorMessage],
 ]);
 

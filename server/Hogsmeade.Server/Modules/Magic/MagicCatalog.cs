@@ -37,7 +37,8 @@ public sealed record SpellDefinition(
     float DurationSeconds,
     float Power,
     uint ManaCost,
-    uint MaxManaBonus)
+    uint MaxManaBonus,
+    string Category)
 {
     public string ItemId => $"spell_{SpellId}";
 }
@@ -49,6 +50,10 @@ public static class MagicCatalog
     public const string SnowmanSpellId = "snowman";
     public const float MaxTargetDistancePx = 320f;
     public const int MaxActiveEffectsPerInstance = 128;
+    public const string CategoryJoke = "joke";
+    public const string CategoryDamage = "damage";
+    public const string CategoryHealing = "healing";
+    public const double DefaultMaxHealth = 100.0;
 
     public static readonly IReadOnlyList<WandDefinition> Wands =
     [
@@ -63,16 +68,22 @@ public static class MagicCatalog
     [
         new("village_charms", "Профессор Пухль", "village", "Заснеженная деревня"),
         new("village_tricks", "Мадам Лучезарная", "village", "Заснеженная деревня"),
+        new("village_dueling", "Профессор Дуэлянт", "village", "Заснеженная деревня"),
         new("forest_creatures", "Магистр Трюфель", "forest", "Чарованный лес"),
         new("forest_growth", "Профессор Ветвистая", "forest", "Чарованный лес"),
+        new("forest_combat", "Профессор Огневик", "forest", "Чарованный лес"),
         new("lake_ice", "Леди Изморозь", "frozen_lake", "Морозное озеро"),
         new("lake_water", "Профессор Плесень", "frozen_lake", "Морозное озеро"),
+        new("lake_dark", "Профессор Теневой", "frozen_lake", "Морозное озеро"),
         new("mountain_wind", "Магистр Вихревой", "highlands", "Ветреные холмы"),
         new("mountain_echo", "Профессор Гулькина", "highlands", "Ветреные холмы"),
+        new("mountain_healing", "Профессор Живица", "highlands", "Ветреные холмы"),
         new("castle_transfiguration", "Мадам Чашкина", "castle", "Заколдованный двор"),
         new("castle_illusions", "Профессор Мираж", "castle", "Заколдованный двор"),
+        new("castle_healing", "Мадам Милосердие", "castle", "Заколдованный двор"),
     ];
 
+    private static readonly int[] LegacyTeacherIndex = [0, 1, 3, 4, 6, 7, 9, 10, 12, 13];
     public static readonly IReadOnlyList<SpellDefinition> Spells = BuildSpells();
     public static readonly IReadOnlyList<string> StarterItemIds =
     [
@@ -107,8 +118,8 @@ public static class MagicCatalog
     public static TeacherDefinition TeacherForChunk(int chunkX, int chunkY)
     {
         var biomeIndex = FloorMod(chunkX + chunkY * 2, 5);
-        var variant = FloorMod(chunkX / 2 + chunkY / 2, 2);
-        return Teachers[biomeIndex * 2 + variant];
+        var variant = FloorMod(chunkX / 2 + chunkY / 2 + (chunkX % 2) + 2 * (chunkY % 2), 3);
+        return Teachers[biomeIndex * 3 + variant];
     }
 
     public static WandDefinition ResolveActiveWand(IEnumerable<string> ownedItemIds)
@@ -155,6 +166,7 @@ public static class MagicCatalog
             Power = s.Power,
             ManaCost = s.ManaCost,
             MaxManaBonus = s.MaxManaBonus,
+            Category = s.Category,
         }));
         if (mana is not null)
         {
@@ -166,7 +178,7 @@ public static class MagicCatalog
 
     private static IReadOnlyList<SpellDefinition> BuildSpells()
     {
-        var spells = new List<SpellDefinition>(52)
+        var spells = new List<SpellDefinition>(71)
         {
             Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12, 3),
             Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60, 8),
@@ -237,7 +249,7 @@ public static class MagicCatalog
 
         for (var i = 0; i < learned.GetLength(0); i++)
         {
-            var teacher = Teachers[i / 5];
+            var teacher = Teachers[LegacyTeacherIndex[i / 5]];
             spells.Add(new SpellDefinition(
                 learned[i, 0],
                 learned[i, 1],
@@ -251,8 +263,36 @@ public static class MagicCatalog
                 6 + (i % 5),
                 1f + (i % 5) * 0.15f,
                 (uint)(4 + (i / 5) * 2 + (i % 5)),
-                (uint)(80 + i)));
+                (uint)(80 + i),
+                CategoryJoke));
         }
+
+        spells.AddRange(
+        [
+            Combat("stupefy", "Ступефай — оглушение", "Оглушающий алый луч: наносит урон цели рядом с прицелом.", "⚡", "damage_stun", "village_dueling", "village", 16, 1400, 4f, 15f, 10, 130),
+            Combat("expelliarmus", "Экспеллиармус — обезоруживание", "Мощный луч сбивает цель с ног и наносит урон.", "🪄", "damage_disarm", "village_dueling", "village", 20, 1600, 4f, 12f, 11, 131),
+            Combat("petrificus", "Петрификус Тоталус — оковы", "Сковывает тело цели, нанося урон.", "🗿", "damage_bind", "village_dueling", "village", 24, 1800, 5f, 14f, 12, 132),
+            Combat("diffindo", "Диффиндо — разрез", "Режущий луч наносит цели глубокую рану.", "✂️", "damage_slash", "village_dueling", "village", 28, 1500, 4f, 18f, 12, 133),
+
+            Combat("incendio", "Инчендио — пламя", "Поджигает цель и наносит урон огнём.", "🔥", "damage_fire", "forest_combat", "forest", 18, 1500, 4f, 16f, 11, 134),
+            Combat("confringo", "Конфринго — взрыв", "Взрывное заклятие бьёт по цели у прицела.", "💥", "damage_blast", "forest_combat", "forest", 22, 1800, 4f, 22f, 13, 135),
+            Combat("reducto", "Редукто — разрушение", "Мощный разрушающий луч наносит большой урон.", "🪨", "damage_crush", "forest_combat", "forest", 26, 2000, 4f, 24f, 14, 136),
+            Combat("bombarda", "Бомбарда — взрыв", "Оглушительный взрыв наносит тяжёлый урон цели у прицела.", "🧨", "damage_boom", "forest_combat", "forest", 34, 2600, 4f, 28f, 18, 137),
+
+            Combat("sectumsempra", "Сектумсемпра", "Наносит цели глубокие режущие раны.", "🩸", "damage_cut", "lake_dark", "frozen_lake", 32, 2200, 4f, 30f, 16, 138),
+            Combat("crucio", "Круциатус — пытка", "Невыносимая боль: сильный урон цели.", "😖", "damage_pain", "lake_dark", "frozen_lake", 40, 2800, 3f, 28f, 20, 139),
+            Combat("avada_kedavra", "Авада Кедавра", "Смертельное заклятие наносит огромный урон цели.", "💀", "damage_kill", "lake_dark", "frozen_lake", 64, 3400, 2f, 55f, 30, 140),
+            Combat("expulso", "Экспульсо — отбрасывание", "Взрывная волна отбрасывает и ранит цель.", "🌪️", "damage_push", "lake_dark", "frozen_lake", 30, 1900, 4f, 16f, 14, 141),
+
+            Heal("episkey", "Эпискей — малая помощь", "Затягивает мелкие травмы: лечит себя или союзника у прицела.", "💚", "heal_minor", "mountain_healing", "highlands", 14, 1500, 4f, 12f, 8, 142),
+            Heal("vulnera_sanentur", "Вульнера Санентур", "Заживляет глубокие раны, восстанавливая много здоровья.", "❤️", "heal_wounds", "mountain_healing", "highlands", 30, 2200, 5f, 28f, 14, 143),
+            Heal("ferula", "Ферула — шина", "Накладывает шину и бинт: лечит выбранного союзника или себя.", "🩹", "heal_bandage", "mountain_healing", "highlands", 20, 1800, 5f, 18f, 10, 144),
+            Heal("brackium_emendo", "Бракиум Эмендо", "Сращивает кости: мощное лечение себя или союзника.", "🦴", "heal_bones", "mountain_healing", "highlands", 34, 2400, 5f, 32f, 16, 145),
+
+            Heal("anapneo", "Анапнео — глоток воздуха", "Прочищает дыхание и восстанавливает силы.", "🌬️", "heal_breath", "castle_healing", "castle", 18, 1600, 4f, 16f, 9, 146),
+            Heal("rennervate", "Реннервейт — пробуждение", "Возвращает в сознание и лечит союзника рядом с прицелом.", "✨", "heal_revive", "castle_healing", "castle", 28, 2200, 5f, 24f, 13, 147),
+            Heal("protego", "Протего — щит", "Защитный барьер лечит выбранного союзника или себя.", "🛡️", "heal_shield", "castle_healing", "castle", 32, 2600, 6f, 20f, 15, 148),
+        ]);
 
         return spells;
     }
@@ -265,7 +305,39 @@ public static class MagicCatalog
         string effect,
         float duration,
         uint manaCost) =>
-        new(id, name, description, icon, effect, string.Empty, "village", 0, id == LightSpellId ? 700u : 1200u, duration, 1f, manaCost, 0);
+        new(id, name, description, icon, effect, string.Empty, "village", 0, id == LightSpellId ? 700u : 1200u, duration, 1f, manaCost, 0, CategoryJoke);
+
+    private static SpellDefinition Combat(
+        string id,
+        string name,
+        string description,
+        string icon,
+        string effect,
+        string teacherId,
+        string biome,
+        long priceGalleons,
+        uint cooldownMs,
+        float durationSeconds,
+        float power,
+        uint manaCost,
+        uint maxManaBonus) =>
+        new(id, name, description, icon, effect, teacherId, biome, priceGalleons, cooldownMs, durationSeconds, power, manaCost, maxManaBonus, CategoryDamage);
+
+    private static SpellDefinition Heal(
+        string id,
+        string name,
+        string description,
+        string icon,
+        string effect,
+        string teacherId,
+        string biome,
+        long priceGalleons,
+        uint cooldownMs,
+        float durationSeconds,
+        float power,
+        uint manaCost,
+        uint maxManaBonus) =>
+        new(id, name, description, icon, effect, teacherId, biome, priceGalleons, cooldownMs, durationSeconds, power, manaCost, maxManaBonus, CategoryHealing);
 
     private static IReadOnlyList<ShopItemDto> BuildShopItems()
     {
@@ -286,7 +358,7 @@ public static class MagicCatalog
             ShopItemKind.Spell,
             s.PriceGalleons,
             s.IconKey,
-            JsonSerializer.Serialize(new { spellId = s.SpellId, teacherId = s.TeacherId, biome = s.Biome }),
+            JsonSerializer.Serialize(new { spellId = s.SpellId, teacherId = s.TeacherId, biome = s.Biome, category = s.Category }),
             MaxManaBonus: (int)s.MaxManaBonus)));
         return items;
     }

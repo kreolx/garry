@@ -4,9 +4,16 @@ import {
   ChunkRequest,
   ClientHello,
   ClearSnow,
+  DuelChallenge,
+  DuelEvent,
+  DuelEventKind,
+  DuelLeaderboard,
+  DuelLeaderboardRequest,
+  DuelResponse,
   Envelope,
   ErrorCode,
   InputCommand,
+  InteractionKind,
   MagicState,
   ManaState,
   MessageType,
@@ -193,5 +200,135 @@ describe('protocol codec', () => {
     expect(ErrorCode.IDEMPOTENCY_CONFLICT).toBe(14);
     expect(ErrorCode.RESYNC_REQUIRED).toBe(15);
     expect(ErrorCode.INSUFFICIENT_MANA).toBe(17);
+  });
+
+  it('keeps duel MessageType, InteractionKind and DuelEventKind numeric mappings intact', () => {
+    expect(MessageType.DUEL_CHALLENGE).toBe(34);
+    expect(MessageType.DUEL_RESPONSE).toBe(35);
+    expect(MessageType.DUEL_EVENT).toBe(36);
+    expect(MessageType.DUEL_LEADERBOARD_REQUEST).toBe(37);
+    expect(MessageType.DUEL_LEADERBOARD).toBe(38);
+    expect(InteractionKind.DUEL_CHALLENGE).toBe(7);
+
+    expect(DuelEventKind.UNSPECIFIED).toBe(0);
+    expect(DuelEventKind.STARTED).toBe(1);
+    expect(DuelEventKind.ENDED).toBe(2);
+    expect(DuelEventKind.DECLINED).toBe(3);
+    expect(DuelEventKind.CANCELLED).toBe(4);
+    expect(DuelEventKind.EXPIRED).toBe(5);
+  });
+
+  it('roundtrips DuelChallenge preserving bigint expiresAtUnixMs', () => {
+    const challenge = DuelChallenge.create({
+      challengeId: 'duelch-1',
+      challengerPlayerId: 'player-1',
+      challengerDisplayName: 'Гарри Поттер',
+      expiresAtUnixMs: 1_800_000_000_123n,
+    });
+    const decoded = decodeEnvelope(encodeEnvelope(MessageType.DUEL_CHALLENGE, challenge, { sequence: 12n, serverTick: 340n }));
+    expect(decoded.type).toBe(MessageType.DUEL_CHALLENGE);
+    expect(decoded.sequence).toBe(12n);
+    expect(decoded.serverTick).toBe(340n);
+    const payload = decoded.payload as DuelChallenge;
+    expect(payload).toEqual(challenge);
+    expect(typeof payload.expiresAtUnixMs).toBe('bigint');
+    expect(payload.expiresAtUnixMs).toBe(1_800_000_000_123n);
+  });
+
+  it('roundtrips DuelResponse for both accept and decline', () => {
+    const accepted = decodeEnvelope(encodeEnvelope(
+      MessageType.DUEL_RESPONSE,
+      DuelResponse.create({ challengeId: 'duelch-1', accept: true }),
+      { requestId: 'duel-resp-1' },
+    ));
+    expect(accepted.type).toBe(MessageType.DUEL_RESPONSE);
+    expect(accepted.requestId).toBe('duel-resp-1');
+    expect(accepted.payload as DuelResponse).toEqual({ challengeId: 'duelch-1', accept: true });
+
+    const declined = decodeEnvelope(encodeEnvelope(
+      MessageType.DUEL_RESPONSE,
+      DuelResponse.create({ challengeId: 'duelch-2', accept: false }),
+    ));
+    expect(declined.type).toBe(MessageType.DUEL_RESPONSE);
+    expect(declined.payload as DuelResponse).toEqual({ challengeId: 'duelch-2', accept: false });
+  });
+
+  it('roundtrips DuelEvent started and ended payloads with all fields', () => {
+    const started = DuelEvent.create({
+      kind: DuelEventKind.STARTED,
+      duelId: 'duel-1',
+      opponentPlayerId: 'player-2',
+      opponentDisplayName: 'Драко Малфой',
+    });
+    const startedFrame = decodeEnvelope(encodeEnvelope(MessageType.DUEL_EVENT, started));
+    expect(startedFrame.type).toBe(MessageType.DUEL_EVENT);
+    expect(startedFrame.payload as DuelEvent).toEqual({
+      kind: DuelEventKind.STARTED,
+      duelId: 'duel-1',
+      opponentPlayerId: 'player-2',
+      opponentDisplayName: 'Драко Малфой',
+      winnerPlayerId: '',
+      winnerDisplayName: '',
+      loserPlayerId: '',
+      loserDisplayName: '',
+      galleonsReward: 0n,
+      ratingDelta: 0,
+      yourRating: 0,
+      message: '',
+    });
+
+    const ended = DuelEvent.create({
+      kind: DuelEventKind.ENDED,
+      duelId: 'duel-1',
+      opponentPlayerId: 'player-2',
+      opponentDisplayName: 'Драко Малфой',
+      winnerPlayerId: 'player-1',
+      winnerDisplayName: 'Гарри Поттер',
+      loserPlayerId: 'player-2',
+      loserDisplayName: 'Драко Малфой',
+      galleonsReward: 5n,
+      ratingDelta: 25,
+      yourRating: 1025,
+      message: 'Победа в дуэли! +25 рейтинга.',
+    });
+    const endedFrame = decodeEnvelope(encodeEnvelope(MessageType.DUEL_EVENT, ended));
+    expect(endedFrame.type).toBe(MessageType.DUEL_EVENT);
+    const payload = endedFrame.payload as DuelEvent;
+    expect(payload).toEqual(ended);
+    expect(payload.galleonsReward).toBe(5n);
+    expect(payload.ratingDelta).toBe(25);
+    expect(payload.yourRating).toBe(1025);
+  });
+
+  it('roundtrips DuelLeaderboardRequest and DuelLeaderboard with top and self entries', () => {
+    const request = decodeEnvelope(encodeEnvelope(
+      MessageType.DUEL_LEADERBOARD_REQUEST,
+      DuelLeaderboardRequest.create(),
+      { requestId: 'lb-req-1' },
+    ));
+    expect(request.type).toBe(MessageType.DUEL_LEADERBOARD_REQUEST);
+    expect(request.requestId).toBe('lb-req-1');
+    expect(request.payload as DuelLeaderboardRequest).toEqual({});
+
+    const leaderboard = DuelLeaderboard.create({
+      top: [
+        { playerId: 'player-1', displayName: 'Гарри Поттер', rating: 1050, wins: 2, losses: 0, rank: 1 },
+        { playerId: 'player-2', displayName: 'Драко Малфой', rating: 1000, wins: 0, losses: 1, rank: 2 },
+      ],
+      self: { playerId: 'player-2', displayName: 'Драко Малфой', rating: 1000, wins: 0, losses: 1, rank: 2 },
+    });
+    const decoded = decodeEnvelope(encodeEnvelope(MessageType.DUEL_LEADERBOARD, leaderboard));
+    expect(decoded.type).toBe(MessageType.DUEL_LEADERBOARD);
+    expect(decoded.payload as DuelLeaderboard).toEqual(leaderboard);
+
+    const empty = decodeEnvelope(encodeEnvelope(
+      MessageType.DUEL_LEADERBOARD,
+      DuelLeaderboard.create({
+        top: [],
+        self: { playerId: 'player-3', displayName: 'Новичок', rating: 1000, wins: 0, losses: 0, rank: 1 },
+      }),
+    )).payload as DuelLeaderboard;
+    expect(empty.top).toEqual([]);
+    expect(empty.self?.rank).toBe(1);
   });
 });

@@ -21,7 +21,7 @@ public sealed class ChunkGenerator : IChunkGenerator
         var originPxY = originY * WorldMath.TileSizePx;
         var isPlazaChunk = WorldMath.IsDistrictOriginChunk(chunkX, chunkY);
         var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
-        var teacher = TeacherForChunk(chunkX, chunkY, chunkKind);
+        var teachers = TeachersForChunk(chunkX, chunkY, chunkKind);
 
         var chunk = new ChunkDescriptor
         {
@@ -31,7 +31,13 @@ public sealed class ChunkGenerator : IChunkGenerator
             ChunkY = chunkY,
             SizeTiles = WorldMath.ChunkSizeTiles,
             TileSizePx = WorldMath.TileSizePx,
-            Biome = teacher.Biome,
+            Biome = chunkKind switch
+            {
+                WorldChunkKind.Village => "village",
+                WorldChunkKind.Forest => "forest",
+                WorldChunkKind.CastleRuins => "castle",
+                _ => teachers[0].Biome,
+            },
         };
 
         AddRoads(chunk, originX, originY);
@@ -49,7 +55,10 @@ public sealed class ChunkGenerator : IChunkGenerator
                 PlaceCastleRuins(chunk, originX, originY, originPxX, originPxY, wildProtectedZones, wildNpcs, ref stream);
             }
 
-            PlaceSpellTeacher(chunk, originX, originY, teacher, wildNpcs);
+            foreach (var teacher in teachers)
+            {
+                PlaceSpellTeacher(chunk, originX, originY, teacher, wildNpcs);
+            }
             foreach (var npc in wildNpcs)
             {
                 chunk.Npcs.Add(npc);
@@ -76,7 +85,10 @@ public sealed class ChunkGenerator : IChunkGenerator
 
         PlaceStreetFurniture(chunk, originX, originY, originPxX, originPxY, plots, protectedZones, outdoorNpcs, ref stream);
         PlaceYardDecor(chunk, originX, originY, originPxX, originPxY, occupied, plots, isPlazaChunk, protectedZones, outdoorNpcs, ref stream);
-        PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
+        foreach (var teacher in teachers)
+        {
+            PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
+        }
 
         foreach (var npc in outdoorNpcs)
         {
@@ -86,11 +98,11 @@ public sealed class ChunkGenerator : IChunkGenerator
         return chunk;
     }
 
-    private static TeacherDefinition TeacherForChunk(int chunkX, int chunkY, WorldChunkKind kind) => kind switch
+    private static IReadOnlyList<TeacherDefinition> TeachersForChunk(int chunkX, int chunkY, WorldChunkKind kind) => kind switch
     {
-        WorldChunkKind.Forest => MagicCatalog.Teachers[chunkX == WorldTopology.ForestChunkX ? 2 : 3],
-        WorldChunkKind.CastleRuins => MagicCatalog.Teachers[8],
-        _ => MagicCatalog.TeacherForChunk(chunkX, chunkY),
+        WorldChunkKind.Village => MagicCatalog.Teachers,
+        WorldChunkKind.Forest or WorldChunkKind.CastleRuins => [],
+        _ => [MagicCatalog.TeacherForChunk(chunkX, chunkY)],
     };
 
     private static void PlaceForest(
@@ -631,7 +643,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 
             outdoorNpcs.Add(new NpcDescriptor
             {
-                NpcId = $"npc_teacher_{chunk.ChunkX}_{chunk.ChunkY}",
+                NpcId = $"npc_teacher_{teacher.TeacherId}_{chunk.ChunkX}_{chunk.ChunkY}",
                 DisplayName = teacher.Name,
                 Role = "spell_teacher",
                 Position = new Vec2 { X = x, Y = y },

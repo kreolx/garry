@@ -9,45 +9,113 @@ namespace Hogsmeade.Tests.Magic;
 public sealed class MagicCatalogTests
 {
     [Fact]
-    public void Catalog_HasTwoStarterSpellsAndFiveLessonsPerTeacher()
+    public void Catalog_HasExpectedSpellAndTeacherCounts_AndValidCategories()
     {
-        Assert.Equal(52, MagicCatalog.Spells.Count);
-        Assert.Equal(10, MagicCatalog.Teachers.Count);
-        Assert.All(MagicCatalog.Teachers, teacher =>
-            Assert.Equal(5, MagicCatalog.Spells.Count(spell => spell.TeacherId == teacher.TeacherId)));
+        Assert.Equal(71, MagicCatalog.Spells.Count);
+        Assert.Equal(15, MagicCatalog.Teachers.Count);
         Assert.Equal(5, MagicCatalog.Teachers.Select(teacher => teacher.Biome).Distinct().Count());
+        Assert.All(MagicCatalog.Teachers.GroupBy(teacher => teacher.Biome), group => Assert.Equal(3, group.Count()));
+
+        var validCategories = new[]
+        {
+            MagicCatalog.CategoryJoke,
+            MagicCatalog.CategoryDamage,
+            MagicCatalog.CategoryHealing,
+        };
+        Assert.All(MagicCatalog.Spells, spell => Assert.Contains(spell.Category, validCategories));
+        Assert.Equal(52, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryJoke));
+        Assert.Equal(12, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryDamage));
+        Assert.Equal(7, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryHealing));
+
         Assert.True(MagicCatalog.TryGetSpell(MagicCatalog.LightSpellId, out var light));
         Assert.True(MagicCatalog.TryGetSpell(MagicCatalog.SnowmanSpellId, out var snowman));
         Assert.Equal(0, light.PriceGalleons);
         Assert.Equal(0, snowman.PriceGalleons);
+        Assert.Equal(MagicCatalog.CategoryJoke, light.Category);
+        Assert.Equal(MagicCatalog.CategoryJoke, snowman.Category);
+        Assert.Equal(2, MagicCatalog.Spells.Count(spell => spell.TeacherId.Length == 0));
         Assert.All(MagicCatalog.Spells.Where(spell => spell.TeacherId.Length > 0), spell => Assert.True(spell.PriceGalleons > 0));
+
+        var expectedLessonCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["village_charms"] = 5,
+            ["village_tricks"] = 5,
+            ["village_dueling"] = 4,
+            ["forest_creatures"] = 5,
+            ["forest_growth"] = 5,
+            ["forest_combat"] = 4,
+            ["lake_ice"] = 5,
+            ["lake_water"] = 5,
+            ["lake_dark"] = 4,
+            ["mountain_wind"] = 5,
+            ["mountain_echo"] = 5,
+            ["mountain_healing"] = 4,
+            ["castle_transfiguration"] = 5,
+            ["castle_illusions"] = 5,
+            ["castle_healing"] = 3,
+        };
+        Assert.Equal(MagicCatalog.Teachers.Count, expectedLessonCounts.Count);
+        foreach (var teacher in MagicCatalog.Teachers)
+        {
+            Assert.True(expectedLessonCounts.TryGetValue(teacher.TeacherId, out var expectedCount), $"Unexpected teacher '{teacher.TeacherId}'.");
+            var lessons = MagicCatalog.Spells.Where(spell => spell.TeacherId == teacher.TeacherId).ToArray();
+            Assert.Equal(expectedCount, lessons.Length);
+            Assert.All(lessons, spell =>
+            {
+                Assert.True(spell.PriceGalleons > 0, $"Spell '{spell.SpellId}' must have a positive price.");
+                Assert.Equal(teacher.Biome, spell.Biome);
+            });
+        }
     }
 
     [Fact]
-    public void PlayableRing_ContainsVillageForestAndCastleTeachersOnFreeTiles()
+    public void PlayableRing_ContainsAllFifteenTeachersOnFreeTiles()
     {
         var generator = new ChunkGenerator();
         var chunks = Enumerable.Range(0, WorldTopology.ChunkCount)
             .Select(x => generator.Generate(42, 1, x, 0))
             .ToArray();
+        var teacherIds = new List<string>();
 
         Assert.All(chunks, chunk =>
         {
             Assert.False(string.IsNullOrEmpty(chunk.Biome));
+            var teachers = chunk.Npcs.Where(npc => npc.Role == "spell_teacher").ToArray();
+            Assert.Equal(chunk.ChunkX == WorldTopology.VillageChunkX ? 15 : 0, teachers.Length);
+            foreach (var teacher in teachers)
+            {
+                Assert.True(MagicCatalog.TryGetTeacher(teacher.DialogueId, out _));
+                Assert.True(WorldCollision.IsCircleFree(
+                    new System.Numerics.Vector2(teacher.Position.X, teacher.Position.Y),
+                    10f,
+                    chunk.Collisions));
+                teacherIds.Add(teacher.DialogueId);
+            }
+        });
+
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
+            teacherIds.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void LegacyChunks_ContainCatalogTeacherMatchingCoordinates()
+    {
+        var generator = new ChunkGenerator();
+        var chunks = Enumerable.Range(0, 8)
+            .SelectMany(x => Enumerable.Range(0, 8).Select(y => (X: x, Y: y)))
+            .Where(c => !WorldTopology.IsPlayableChunk(c.X, c.Y))
+            .Select(c => generator.Generate(42, 1, c.X, c.Y))
+            .ToArray();
+
+        Assert.All(chunks, chunk =>
+        {
             var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher");
             Assert.True(MagicCatalog.TryGetTeacher(teacher.DialogueId, out var definition));
+            Assert.Equal(MagicCatalog.TeacherForChunk(chunk.ChunkX, chunk.ChunkY).TeacherId, teacher.DialogueId);
             Assert.Equal(chunk.Biome, definition.Biome);
-            Assert.True(WorldCollision.IsCircleFree(
-                new System.Numerics.Vector2(teacher.Position.X, teacher.Position.Y),
-                10f,
-                chunk.Collisions));
         });
-        var teacherIds = chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId).Distinct().ToArray();
-        Assert.Equal(4, teacherIds.Length);
-        Assert.Contains("village_charms", teacherIds);
-        Assert.Contains("forest_creatures", teacherIds);
-        Assert.Contains("forest_growth", teacherIds);
-        Assert.Contains("castle_transfiguration", teacherIds);
+        Assert.Equal(15, chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId).Distinct().Count());
     }
 
     [Fact]

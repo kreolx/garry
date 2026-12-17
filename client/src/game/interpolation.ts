@@ -24,6 +24,8 @@ export interface InterpolatedPlayer {
   manaCurrent: number;
   manaMax: number;
   manaRegenerationPercentPerMinute: number;
+  healthCurrent: number;
+  healthMax: number;
   manaUpdatedAtMs: number;
   lastGeneration?: number;
 }
@@ -193,6 +195,8 @@ export class SnapshotInterpolator {
           manaCurrent: nextPlayer.manaCurrent ?? 0,
           manaMax: nextPlayer.manaMax ?? 0,
           manaRegenerationPercentPerMinute: nextPlayer.manaRegenerationPercentPerMinute ?? 0,
+          healthCurrent: nextPlayer.healthCurrent ?? 0,
+          healthMax: nextPlayer.healthMax ?? 0,
           manaUpdatedAtMs: localNowMs,
           lastGeneration: generation,
         };
@@ -241,6 +245,8 @@ export class SnapshotInterpolator {
         entity.manaRegenerationPercentPerMinute = manaRegenerationPercentPerMinute;
         entity.manaUpdatedAtMs = localNowMs;
       }
+      entity.healthCurrent = nextPlayer.healthCurrent ?? 0;
+      entity.healthMax = nextPlayer.healthMax ?? 0;
       entity.lastGeneration = generation;
     }
 

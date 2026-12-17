@@ -13,22 +13,31 @@ namespace Hogsmeade.Tests.Integration;
 public sealed class RealtimeMagicTests
 {
     [Fact]
-    public async Task Join_GrantsStarterWandAndTwoSpells_AndEveryChunkHasBiomeTeacher()
+    public async Task Join_GrantsStarterWandAndTwoSpells_AndCityHasAllTeachers()
     {
         using var server = new RealtimeServerFixture();
         await using var alice = await server.ConnectAndJoinAsync("Alice");
 
         Assert.NotNull(alice.Magic);
         Assert.Equal(MagicCatalog.StarterWandId, alice.Magic.ActiveWandId);
-        Assert.Equal(52, alice.Magic.Spells.Count);
+        Assert.Equal(71, alice.Magic.Spells.Count);
         Assert.Equal(2, alice.Magic.Spells.Count(spell => spell.Learned));
+        Assert.All(alice.Magic.Spells, descriptor =>
+        {
+            var definition = MagicCatalog.Spells.Single(spell => spell.SpellId == descriptor.SpellId);
+            Assert.Equal(definition.Category, descriptor.Category);
+        });
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher");
+        var teachers = chunk.Npcs.Where(npc => npc.Role == "spell_teacher").ToArray();
+        Assert.Equal(15, teachers.Length);
         Assert.Equal("village", chunk.Biome);
-        Assert.Equal("village_charms", teacher.DialogueId);
-        Assert.Equal(5, alice.Magic.Spells.Count(spell => spell.TeacherId == teacher.DialogueId));
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
+            teachers.Select(t => t.DialogueId).OrderBy(id => id, StringComparer.Ordinal));
+        Assert.Equal(15, teachers.Select(t => t.NpcId).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(5, alice.Magic.Spells.Count(spell => spell.TeacherId == "village_charms"));
     }
 
     [Fact]
@@ -43,7 +52,7 @@ public sealed class RealtimeMagicTests
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher");
+        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_charms");
         var spell = alice.Magic!.Spells.Single(candidate => candidate.SpellId == "push");
         var foreignSpell = alice.Magic.Spells.First(candidate => candidate.TeacherId.Length > 0 && candidate.TeacherId != teacher.DialogueId);
         PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
@@ -116,7 +125,7 @@ public sealed class RealtimeMagicTests
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher");
+        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_charms");
         PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
         await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
         {
@@ -146,6 +155,109 @@ public sealed class RealtimeMagicTests
             snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.Position.X > 966f), TimeSpan.FromSeconds(10));
         var bobState = moved.Players.Single(player => player.PlayerId == bob.PlayerId);
         Assert.Equal(0UL, bobState.SnowballHits);
+    }
+
+    [Fact]
+    public async Task DamageAndHealingSpells_LearnedFromTeachers_UpdateTargetHealthInSnapshots()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("CombatHealer");
+        await using var alice = await server.ConnectAsync(cookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        await using var bob = await server.ConnectAndJoinAsync("CombatTarget");
+        await server.GrantAsync(cookie, 100);
+
+        Assert.Equal(100.0, MagicCatalog.DefaultMaxHealth);
+
+        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
+        var cityChunk = await alice.WaitForAsync(
+            MessageType.ChunkDescriptor,
+            ChunkDescriptor.Parser,
+            chunk => chunk.ChunkX == 0 && chunk.ChunkY == 0);
+        Assert.Equal("village", cityChunk.Biome);
+        var duelingTeacher = Assert.Single(cityChunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_dueling");
+        var healingTeacher = Assert.Single(cityChunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "mountain_healing");
+        PlacePlayer(server, alice.PlayerId, new Vector2(duelingTeacher.Position.X + 24f, duelingTeacher.Position.Y));
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = duelingTeacher.NpcId,
+            Kind = InteractionKind.LearnSpell,
+            OptionId = "stupefy",
+        }, requestId: "learn-stupefy");
+        var learnedDamage = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "learn-stupefy");
+        Assert.True(learnedDamage.Success, $"{learnedDamage.ErrorCode}: {learnedDamage.Message}");
+
+        PlacePlayer(server, alice.PlayerId, new Vector2(healingTeacher.Position.X + 24f, healingTeacher.Position.Y));
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = healingTeacher.NpcId,
+            Kind = InteractionKind.LearnSpell,
+            OptionId = "episkey",
+        }, requestId: "learn-episkey");
+        var learnedHealing = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "learn-episkey");
+        Assert.True(learnedHealing.Success, $"{learnedHealing.ErrorCode}: {learnedHealing.Message}");
+
+        var magic = await WaitForMagicStateAsync(alice, state => state.Spells.Any(spell => spell.SpellId == "episkey" && spell.Learned));
+        Assert.Equal(71, magic.Spells.Count);
+        Assert.Contains(magic.Spells, spell => spell.SpellId == "stupefy" && spell.Learned && spell.Category == MagicCatalog.CategoryDamage);
+        Assert.Contains(magic.Spells, spell => spell.SpellId == "episkey" && spell.Learned && spell.Category == MagicCatalog.CategoryHealing);
+        Assert.All(magic.Spells, descriptor =>
+        {
+            var definition = MagicCatalog.Spells.Single(spell => spell.SpellId == descriptor.SpellId);
+            Assert.Equal(definition.Category, descriptor.Category);
+            Assert.Equal(definition.Power, descriptor.Power);
+            Assert.Equal(definition.CooldownMs, descriptor.CooldownMs);
+            Assert.Equal(definition.ManaCost, descriptor.ManaCost);
+        });
+
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
+        await Task.Delay(120);
+        var initialSnapshot = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
+            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.Position.X == 956f && player.Position.Y == 1040f));
+        var initialTarget = initialSnapshot.Players.Single(player => player.PlayerId == bob.PlayerId);
+        Assert.Equal(100.0, initialTarget.HealthCurrent, 6);
+        Assert.Equal(100.0, initialTarget.HealthMax, 6);
+
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = "stupefy",
+            TargetPosition = new Vec2 { X = 956f, Y = 1040f },
+            Direction = Direction.Right,
+        }, requestId: "cast-stupefy");
+        var stupefyResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "cast-stupefy");
+        Assert.True(stupefyResult.Success, $"{stupefyResult.ErrorCode}: {stupefyResult.Message}");
+        var stupefyEffect = await WaitForSpellEffectAsync(bob, effect => effect.SpellId == "stupefy" && effect.OwnerPlayerId == alice.PlayerId);
+        Assert.Equal(bob.PlayerId, stupefyEffect.TargetPlayerId);
+        Assert.Equal("damage_stun", stupefyEffect.EffectKey);
+
+        var damagedSnapshot = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
+            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.HealthCurrent < 100.0), TimeSpan.FromSeconds(10));
+        var damagedTarget = damagedSnapshot.Players.Single(player => player.PlayerId == bob.PlayerId);
+        Assert.Equal(85.0, damagedTarget.HealthCurrent, 6);
+        Assert.Equal(100.0, damagedTarget.HealthMax, 6);
+
+        await Task.Delay(1600);
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 2,
+            SpellId = "episkey",
+            TargetPosition = new Vec2 { X = 956f, Y = 1040f },
+            Direction = Direction.Right,
+        }, requestId: "cast-episkey");
+        var episkeyResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "cast-episkey");
+        Assert.True(episkeyResult.Success, $"{episkeyResult.ErrorCode}: {episkeyResult.Message}");
+        var episkeyEffect = await WaitForSpellEffectAsync(bob, effect => effect.SpellId == "episkey" && effect.OwnerPlayerId == alice.PlayerId);
+        Assert.Equal(bob.PlayerId, episkeyEffect.TargetPlayerId);
+        Assert.Equal("heal_minor", episkeyEffect.EffectKey);
+
+        var healedSnapshot = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
+            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.HealthCurrent > 85.0), TimeSpan.FromSeconds(10));
+        var healedTarget = healedSnapshot.Players.Single(player => player.PlayerId == bob.PlayerId);
+        Assert.Equal(97.0, healedTarget.HealthCurrent, 6);
+        Assert.Equal(100.0, healedTarget.HealthMax, 6);
     }
 
     [Fact]
@@ -396,6 +508,17 @@ public sealed class RealtimeMagicTests
         return buffered is not null
             ? Task.FromResult(buffered)
             : client.WaitForAsync(MessageType.ManaState, ManaState.Parser, predicate);
+    }
+
+    private static Task<MagicState> WaitForMagicStateAsync(WsTestClient client, Func<MagicState, bool>? predicate = null)
+    {
+        var buffered = client.Skipped
+            .Where(envelope => envelope.Type == MessageType.MagicState)
+            .Select(envelope => MagicState.Parser.ParseFrom(envelope.Payload))
+            .FirstOrDefault(predicate ?? (_ => true));
+        return buffered is not null
+            ? Task.FromResult(buffered)
+            : client.WaitForAsync(MessageType.MagicState, MagicState.Parser, predicate);
     }
 
     private static void CollectEffectIds(WsTestClient client, HashSet<string> effectIds)

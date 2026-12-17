@@ -6,6 +6,11 @@ import {
   ClearSnow,
   ClientHello,
   Direction,
+  DuelChallenge,
+  DuelEvent,
+  DuelLeaderboard,
+  DuelLeaderboardRequest,
+  DuelResponse,
   EnterDoor,
   Error as ProtocolError,
   ErrorCode,
@@ -191,6 +196,7 @@ export class RealtimeClient {
     this.welcomed = false;
     this.chunkCache.clear();
     this.interpolator.reset();
+    this.resetDuelState();
     worldStore.setStatus('idle', 'Отключено');
   }
 
@@ -217,6 +223,7 @@ export class RealtimeClient {
     this.worldReady = false;
     this.lastAppliedSnapshotTick = 0n;
     this.awaitingFullSnapshot = false;
+    this.resetDuelState();
     worldStore.setStatus(
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
       this.reconnectAttempt > 0
@@ -345,6 +352,11 @@ export class RealtimeClient {
     return `${proto}//${window.location.host}/ws`;
   }
 
+  private resetDuelState(): void {
+    if (worldStore.duelChallenge) worldStore.setDuelChallenge(null);
+    if (worldStore.activeDuel) worldStore.setActiveDuel(null);
+  }
+
   private handleBinary(buffer: ArrayBuffer): void {
     let decoded;
     try {
@@ -407,6 +419,15 @@ export class RealtimeClient {
       case MessageType.TRANSFER_BEGIN:
         this.onTransferBegin(decoded.payload as TransferBegin);
         break;
+      case MessageType.DUEL_CHALLENGE:
+        worldStore.setDuelChallenge(decoded.payload as DuelChallenge);
+        break;
+      case MessageType.DUEL_EVENT:
+        worldStore.applyDuelEvent(decoded.payload as DuelEvent);
+        break;
+      case MessageType.DUEL_LEADERBOARD:
+        worldStore.setDuelLeaderboard(decoded.payload as DuelLeaderboard);
+        break;
       case MessageType.PING: {
         const ping = decoded.payload as Ping;
         this.send(MessageType.PONG, Pong.create({
@@ -438,6 +459,8 @@ export class RealtimeClient {
       case MessageType.MINI_GAME_COMMAND:
       case MessageType.PURCHASE_REQUEST:
       case MessageType.RESYNC_REQUEST:
+      case MessageType.DUEL_RESPONSE:
+      case MessageType.DUEL_LEADERBOARD_REQUEST:
       default:
         break;
     }
@@ -1117,6 +1140,14 @@ export class RealtimeClient {
       commandSeq,
       commandJson,
     }), createId());
+  }
+
+  sendDuelResponse(challengeId: string, accept: boolean): void {
+    this.send(MessageType.DUEL_RESPONSE, DuelResponse.create({ challengeId, accept }));
+  }
+
+  requestDuelLeaderboard(): void {
+    this.send(MessageType.DUEL_LEADERBOARD_REQUEST, DuelLeaderboardRequest.create());
   }
 
   private sendTrackedRequest<T>(type: MessageType, payload: unknown, expectedEvent: 'purchase' | 'action'): Promise<T> {
