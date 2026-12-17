@@ -72,16 +72,18 @@ public sealed class MagicCatalogTests
     public void PlayableRing_ContainsAllFifteenTeachersOnFreeTiles()
     {
         var generator = new ChunkGenerator();
-        var chunks = Enumerable.Range(0, WorldTopology.ChunkCount)
-            .Select(x => generator.Generate(42, 1, x, 0))
+        var chunks = Enumerable.Range(0, WorldTopology.ChunkColumns)
+            .SelectMany(x => Enumerable.Range(0, WorldTopology.ChunkRows)
+                .Select(y => generator.Generate(42, 1, x, y)))
             .ToArray();
         var teacherIds = new List<string>();
 
+        Assert.Equal(36, chunks.Length);
         Assert.All(chunks, chunk =>
         {
             Assert.False(string.IsNullOrEmpty(chunk.Biome));
             var teachers = chunk.Npcs.Where(npc => npc.Role == "spell_teacher").ToArray();
-            Assert.Equal(chunk.ChunkX == WorldTopology.VillageChunkX ? 15 : 0, teachers.Length);
+            Assert.Equal(WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY) ? 15 : 0, teachers.Length);
             foreach (var teacher in teachers)
             {
                 Assert.True(MagicCatalog.TryGetTeacher(teacher.DialogueId, out _));
@@ -93,29 +95,37 @@ public sealed class MagicCatalogTests
             }
         });
 
+        Assert.Equal(15, teacherIds.Count);
+        Assert.Equal(15, teacherIds.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(
             MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
-            teacherIds.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal));
+            teacherIds.OrderBy(id => id, StringComparer.Ordinal));
     }
 
     [Fact]
     public void LegacyChunks_ContainCatalogTeacherMatchingCoordinates()
     {
         var generator = new ChunkGenerator();
-        var chunks = Enumerable.Range(0, 8)
-            .SelectMany(x => Enumerable.Range(0, 8).Select(y => (X: x, Y: y)))
+        // 9x9 grid leaves rows y = 3..8 non-playable for x = 0..8, which covers all 15 catalog teachers.
+        var chunks = Enumerable.Range(0, 9)
+            .SelectMany(x => Enumerable.Range(0, 9).Select(y => (X: x, Y: y)))
             .Where(c => !WorldTopology.IsPlayableChunk(c.X, c.Y))
             .Select(c => generator.Generate(42, 1, c.X, c.Y))
             .ToArray();
 
         Assert.All(chunks, chunk =>
         {
+            Assert.False(WorldTopology.IsPlayableChunk(chunk.ChunkX, chunk.ChunkY));
             var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher");
             Assert.True(MagicCatalog.TryGetTeacher(teacher.DialogueId, out var definition));
             Assert.Equal(MagicCatalog.TeacherForChunk(chunk.ChunkX, chunk.ChunkY).TeacherId, teacher.DialogueId);
             Assert.Equal(chunk.Biome, definition.Biome);
         });
-        Assert.Equal(15, chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId).Distinct().Count());
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
+            chunks.Select(chunk => chunk.Npcs.Single(npc => npc.Role == "spell_teacher").DialogueId)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal));
     }
 
     [Fact]

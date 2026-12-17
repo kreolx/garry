@@ -437,8 +437,6 @@ public sealed class SimulationBackgroundService(
     {
         string? seatToRelease = null;
         string? instanceToReleaseSeat = null;
-        DistrictKey? handoffTarget = null;
-        Vector2 handoffSafePosition = default;
         string? timedOutTransferId = null;
         ulong expiredFencing = 0;
         var expiredDisconnect = false;
@@ -527,39 +525,22 @@ public sealed class SimulationBackgroundService(
                     player.ActiveClearSnow = null;
                     var desiredDelta = move * (_options.MoveSpeedPxPerSecond * dt);
                     var newPosition = MovePlayerWithCollisions(player, desiredDelta);
-                    var crossedDistrict = false;
 
                     if (string.IsNullOrEmpty(player.InteriorId))
                     {
                         newPosition = ClampToWorldBounds(newPosition);
-                        var newDistrict = WorldMath.DistrictFromWorld(newPosition.X, newPosition.Y);
-                        if (newDistrict != player.District)
-                        {
-                            crossedDistrict = true;
-                            player.Velocity = Vector2.Zero;
-                            player.Moving = false;
-                            if (nowMs >= player.NextHandoffAllowedAtMs)
-                            {
-                                handoffTarget = newDistrict;
-                                handoffSafePosition = player.Position;
-                                player.NextHandoffAllowedAtMs = nowMs + _options.HandoffRetryCooldownMs;
-                            }
-                        }
                     }
 
-                    if (!crossedDistrict)
+                    var actualDelta = WorldTopology.DeltaBetween(player.Position, newPosition);
+                    if (actualDelta != Vector2.Zero)
                     {
-                        var actualDelta = WorldTopology.DeltaBetween(player.Position, newPosition);
-                        if (actualDelta != Vector2.Zero)
-                        {
-                            player.Position = newPosition;
-                            player.CheckpointDirty = true;
-                            player.NeedsWorldSync = true;
-                        }
-
-                        player.Velocity = actualDelta / dt;
-                        player.Moving = actualDelta.LengthSquared() > 0.0001f;
+                        player.Position = newPosition;
+                        player.CheckpointDirty = true;
+                        player.NeedsWorldSync = true;
                     }
+
+                    player.Velocity = actualDelta / dt;
+                    player.Moving = actualDelta.LengthSquared() > 0.0001f;
                 }
             }
 
@@ -570,10 +551,6 @@ public sealed class SimulationBackgroundService(
                 if (string.IsNullOrEmpty(player.InteriorId))
                 {
                     pushed = ClampToWorldBounds(pushed);
-                    if (WorldMath.DistrictFromWorld(pushed.X, pushed.Y) != player.District)
-                    {
-                        pushed = player.Position;
-                    }
                 }
 
                 var actualPush = WorldTopology.DeltaBetween(player.Position, pushed);
@@ -596,11 +573,6 @@ public sealed class SimulationBackgroundService(
         if (seatToRelease is not null && instanceToReleaseSeat is not null)
         {
             RemoveSeatOccupancy(player.PlayerId, instanceToReleaseSeat, seatToRelease);
-        }
-
-        if (handoffTarget.HasValue)
-        {
-            EnqueueIo(ct => BeginHandoffAsync(player.PlayerId, handoffTarget.Value, handoffSafePosition, ct));
         }
 
         if (timedOutTransferId is not null)

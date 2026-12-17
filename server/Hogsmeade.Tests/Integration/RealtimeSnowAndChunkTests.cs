@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Tests.Realtime;
@@ -36,6 +37,85 @@ public sealed class RealtimeSnowAndChunkTests
         await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 6, ChunkY = 6 }, requestId: "interior-foreign");
         var denied = await client.WaitForAsync(MessageType.Error, Error.Parser, e => e.RequestId == "interior-foreign");
         Assert.Equal(ErrorCode.PermissionDenied, denied.Code);
+    }
+
+    [Fact]
+    public async Task FarForestChunk_ChunkRequestAndClearSnow_AreAcceptedOutsideVillage()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var client = await server.ConnectAndJoinAsync("FarSnowWizard");
+        var chunkCache = server.Factory.Services.GetRequiredService<WorldChunkCache>();
+
+        const int chunkX = 11;
+        const int chunkY = 2;
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(chunkX, chunkY));
+        var chunk = chunkCache.GetBaseChunk(chunkX, chunkY);
+        var (tile, playerPos) = FindEligibleTileWithFreePlayerPosition(chunk);
+
+        // Chunk requests are range-checked against the player's live position, so move into the far chunk first.
+        PlacePlayer(server.Factory, client.PlayerId, playerPos);
+        await Task.Delay(100);
+
+        await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = chunkX, ChunkY = chunkY }, requestId: "far-forest-chunk");
+        var descriptor = await client.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser,
+            c => c.ChunkX == chunkX && c.ChunkY == chunkY);
+        Assert.Equal("forest", descriptor.Biome);
+        Assert.Empty(descriptor.Buildings);
+
+        await client.SendAsync(MessageType.ClearSnow, new ClearSnow
+        {
+            InputSeq = 1,
+            ChunkX = chunkX,
+            ChunkY = chunkY,
+            Tile = new TileCoord { X = tile.X, Y = tile.Y },
+            Active = true,
+        }, requestId: "far-clear-start");
+
+        var completed = await client.WaitForAsync(
+            MessageType.ActionResult,
+            ActionResult.Parser,
+            r => r.InputSeq == 1 && r.Wallet is not null,
+            TimeSpan.FromSeconds(4));
+        Assert.True(completed.Success, $"{completed.ErrorCode}: {completed.Message}");
+        Assert.Equal(1L, completed.Wallet!.Tickets);
+        Assert.Equal(
+            SnowTileState.Cleared,
+            chunkCache.ResolveSnowState(chunkX, chunkY, tile.X, tile.Y, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+
+        await WaitForSnapshotWithSkippedAsync(client,
+            s => s.SnowUpdates.Any(d => d.ChunkX == chunkX && d.ChunkY == chunkY && d.Tile.X == tile.X && d.Tile.Y == tile.Y && d.State == SnowTileState.Cleared));
+    }
+
+    [Fact]
+    public async Task FarForestChunk_SnowmanCast_PlacesEffectOnPlayableTile()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var client = await server.ConnectAndJoinAsync("FarSnowmanWizard");
+
+        const int chunkX = 5;
+        const int chunkY = 2;
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(chunkX, chunkY));
+
+        var (casterX, casterY) = WorldMath.TileCenterToWorld(chunkX * 64L + 30, chunkY * 64L + 32);
+        var (targetX, targetY) = WorldMath.TileCenterToWorld(chunkX * 64L + 33, chunkY * 64L + 32);
+        PlacePlayer(server.Factory, client.PlayerId, new Vector2(casterX, casterY));
+        await Task.Delay(100);
+
+        await client.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = MagicCatalog.SnowmanSpellId,
+            TargetPosition = new Vec2 { X = targetX, Y = targetY },
+            Direction = Direction.Right,
+        }, requestId: "far-snowman");
+
+        var effect = await client.WaitForAsync(MessageType.SpellEffect, SpellEffect.Parser,
+            e => e.SpellId == MagicCatalog.SnowmanSpellId);
+        Assert.Equal(targetX, effect.Position.X, 1f);
+        Assert.Equal(targetY, effect.Position.Y, 1f);
+
+        var result = await client.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "far-snowman");
+        Assert.True(result.Success, $"{result.ErrorCode}: {result.Message}");
     }
 
     [Fact]
@@ -144,6 +224,32 @@ public sealed class RealtimeSnowAndChunkTests
         }
 
         throw new InvalidOperationException("No eligible snow tile.");
+    }
+
+    private static ((int X, int Y) Tile, Vector2 PlayerPos) FindEligibleTileWithFreePlayerPosition(ChunkDescriptor chunk)
+    {
+        for (var x = 2; x < 62; x++)
+        {
+            for (var y = 2; y < 62; y++)
+            {
+                if (!SnowRules.IsSnowEligibleTile(chunk, x, y))
+                {
+                    continue;
+                }
+
+                var center = SimulationBackgroundService.GetTileCenter(chunk.ChunkX, chunk.ChunkY, x, y);
+                foreach (var offset in new[] { new Vector2(36f, 0f), new Vector2(-36f, 0f), new Vector2(0f, 36f), new Vector2(0f, -36f) })
+                {
+                    var candidate = center + offset;
+                    if (WorldCollision.IsCircleFree(candidate, WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions))
+                    {
+                        return ((x, y), candidate);
+                    }
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"No eligible snow tile with free approach in chunk ({chunk.ChunkX},{chunk.ChunkY}).");
     }
 
     private static SnowDelta MakeDelta(int x, int y) => new()

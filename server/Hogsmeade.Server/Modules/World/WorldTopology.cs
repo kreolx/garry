@@ -12,26 +12,37 @@ public enum WorldChunkKind
 
 public static class WorldTopology
 {
-    public const int ChunkCount = 4;
+    public const int BlockSizeChunks = 3;
+    public const int BlockCount = 4;
+    public const int ChunkColumns = BlockCount * BlockSizeChunks;
+    public const int ChunkRows = BlockSizeChunks;
+    public const int ChunkCount = ChunkColumns * ChunkRows;
     public const int VillageChunkX = 0;
-    public const int ForestChunkX = 1;
-    public const int CastleChunkX = 2;
-    public const int ReturnForestChunkX = 3;
     public const int ChunkY = 0;
-    public const float WidthPx = ChunkCount * WorldMath.ChunkSizePx;
+    public const float WidthPx = ChunkColumns * WorldMath.ChunkSizePx;
+    public const float HeightPx = ChunkRows * WorldMath.ChunkSizePx;
 
     public static bool IsPlayableChunk(int chunkX, int chunkY) =>
-        chunkY == ChunkY && chunkX >= 0 && chunkX < ChunkCount;
+        (uint)chunkX < ChunkColumns && (uint)chunkY < ChunkRows;
+
+    public static int GetBlockIndex(int chunkX) =>
+        WorldMath.FloorDiv(chunkX, BlockSizeChunks);
+
+    public static bool IsVillageChunk(int chunkX, int chunkY) =>
+        IsPlayableChunk(chunkX, chunkY) && GetBlockIndex(chunkX) == 0;
+
+    public static bool IsVillageOriginChunk(int chunkX, int chunkY) =>
+        chunkX == VillageChunkX && chunkY == ChunkY;
 
     public static WorldChunkKind GetChunkKind(int chunkX, int chunkY)
     {
         if (!IsPlayableChunk(chunkX, chunkY)) return WorldChunkKind.OutOfBounds;
-        return chunkX switch
+        return GetBlockIndex(chunkX) switch
         {
-            VillageChunkX => WorldChunkKind.Village,
-            ForestChunkX => WorldChunkKind.Forest,
-            CastleChunkX => WorldChunkKind.CastleRuins,
-            ReturnForestChunkX => WorldChunkKind.Forest,
+            0 => WorldChunkKind.Village,
+            1 => WorldChunkKind.Forest,
+            2 => WorldChunkKind.CastleRuins,
+            3 => WorldChunkKind.Forest,
             _ => WorldChunkKind.OutOfBounds,
         };
     }
@@ -53,9 +64,10 @@ public static class WorldTopology
         }
 
         var inset = Math.Clamp(float.IsFinite(radius) ? Math.Max(1f, radius) + 1f : 11f, 1f, WorldMath.ChunkSizePx * 0.25f);
-        var y = Math.Clamp(position.Y, inset, WorldMath.ChunkSizePx - inset);
-        var canWrap = y >= WorldMath.RoadStartTile * WorldMath.TileSizePx + inset
-            && y <= WorldMath.RoadEndTileExclusive * WorldMath.TileSizePx - inset;
+        var y = Math.Clamp(position.Y, inset, HeightPx - inset);
+        var localY = y - MathF.Floor(y / WorldMath.ChunkSizePx) * WorldMath.ChunkSizePx;
+        var canWrap = localY >= WorldMath.RoadStartTile * WorldMath.TileSizePx + inset
+            && localY <= WorldMath.RoadEndTileExclusive * WorldMath.TileSizePx - inset;
         var x = position.X;
 
         if (canWrap)

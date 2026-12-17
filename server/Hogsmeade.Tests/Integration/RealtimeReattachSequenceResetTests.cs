@@ -92,7 +92,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await client.HelloAsync();
         var assigned = await client.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1040f));
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(WorldTopology.WidthPx - 20f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -141,7 +141,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await firstSocket.HelloAsync();
         await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(8172f, 1040f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WidthPx - 20f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {

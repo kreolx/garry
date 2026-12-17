@@ -152,8 +152,12 @@ public sealed class RealtimeEconomyAndReconnectTests
         Assert.Equal(initial.InstanceId, state.InstanceId);
         Assert.Equal(initial.FencingSessionId, state.FencingSessionId);
         Assert.Equal(walletBefore.Galleons, client.Wallet!.Galleons);
-        var forest = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, 3, 0);
-        Assert.True(WorldCollision.IsCircleFree(state.Position, WorldCollision.DefaultPlayerRadiusPx, forest.Collisions));
+        // WorldDirector state syncs periodically from the simulation; assert the live wrapped snapshot position.
+        var landing = WorldMath.ChunkFromWorld(self.Position.X, self.Position.Y);
+        Assert.Equal((WorldTopology.ChunkColumns - 1, 0), landing);
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(landing.ChunkX, landing.ChunkY));
+        var forest = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, landing.ChunkX, landing.ChunkY);
+        Assert.True(WorldCollision.IsCircleFree(new Vector2(self.Position.X, self.Position.Y), WorldCollision.DefaultPlayerRadiusPx, forest.Collisions));
     }
 
     [Fact]
@@ -188,8 +192,12 @@ public sealed class RealtimeEconomyAndReconnectTests
         Assert.Equal(DistrictKey.Default, state.District);
         Assert.Equal(initial.InstanceId, state.InstanceId);
         Assert.Equal(initial.FencingSessionId, state.FencingSessionId);
-        var village = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, 0, 0);
-        Assert.True(WorldCollision.IsCircleFree(state.Position, WorldCollision.DefaultPlayerRadiusPx, village.Collisions));
+        // WorldDirector state syncs periodically from the simulation; assert the live wrapped snapshot position.
+        var landing = WorldMath.ChunkFromWorld(self.Position.X, self.Position.Y);
+        Assert.Equal((0, 0), landing);
+        Assert.Equal(WorldChunkKind.Village, WorldTopology.GetChunkKind(landing.ChunkX, landing.ChunkY));
+        var village = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, landing.ChunkX, landing.ChunkY);
+        Assert.True(WorldCollision.IsCircleFree(new Vector2(self.Position.X, self.Position.Y), WorldCollision.DefaultPlayerRadiusPx, village.Collisions));
     }
 
     private static void PlacePlayer(WebApplicationFactory<Program> factory, string playerId, Vector2 position)

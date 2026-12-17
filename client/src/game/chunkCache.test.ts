@@ -18,6 +18,7 @@ import {
   snowTileIndex,
 } from './chunkCache';
 import { chunkFromWorld, chunkKey, localTileFromWorld } from './math';
+import { isPlayableChunk, WORLD_CHUNK_COLUMNS, WORLD_CHUNK_ROWS } from './worldTopology';
 
 function makeChunk(
   cx: number,
@@ -110,23 +111,52 @@ describe('ChunkCache', () => {
     expect(out.length).toBe(0);
   });
 
-  it('requests only playable ring chunks when worldMapOnly is enabled', () => {
-    const cache = new ChunkCache(16);
-    const requested: string[] = [];
-    cache.updateVisibleRequests({
-      centerX: 100,
-      centerY: 100,
-      viewWidth: 800,
-      viewHeight: 600,
-      nowMs: 1_000,
-      marginChunks: 1,
-      maxInFlight: 8,
-      worldMapOnly: true,
-    }, (cx, cy) => { requested.push(chunkKey(cx, cy)); });
+  it('requests only playable world chunks when worldMapOnly is enabled', () => {
+    const viewWidth = 800;
+    const viewHeight = 600;
+    const marginChunks = 1;
+    const collectRequested = (centerX: number, centerY: number): string[] => {
+      const cache = new ChunkCache(16);
+      const requested: string[] = [];
+      cache.updateVisibleRequests({
+        centerX,
+        centerY,
+        viewWidth,
+        viewHeight,
+        nowMs: 1_000,
+        marginChunks,
+        maxInFlight: 16,
+        worldMapOnly: true,
+      }, (cx, cy) => { requested.push(chunkKey(cx, cy)); });
+      return requested;
+    };
+    const playableInBounds = (centerX: number, centerY: number): string[] => {
+      const bounds = computeChunkBounds({ x: centerX, y: centerY }, viewWidth, viewHeight, marginChunks);
+      const keys: string[] = [];
+      for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
+        for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
+          if (isPlayableChunk(cx, cy)) keys.push(chunkKey(cx, cy));
+        }
+      }
+      return keys;
+    };
 
-    expect(requested).toEqual(['0,0', '1,0']);
-    expect(requested).not.toContain('-1,0');
-    expect(requested).not.toContain('0,-1');
+    const nearOrigin = collectRequested(100, 100);
+    expect(playableInBounds(100, 100)).toEqual(['0,0', '1,0', '0,1', '1,1']);
+    expect(nearOrigin).toEqual(['0,0', '1,0', '0,1', '1,1']);
+    expect(nearOrigin).not.toContain('-1,0');
+    expect(nearOrigin).not.toContain('0,-1');
+
+    const farCornerX = (WORLD_CHUNK_COLUMNS - 1) * CHUNK_SIZE_PX + 100;
+    const farCornerY = (WORLD_CHUNK_ROWS - 1) * CHUNK_SIZE_PX + 100;
+    const nearFarCorner = collectRequested(farCornerX, farCornerY);
+    const expectedFarCorner = playableInBounds(farCornerX, farCornerY);
+    expect(expectedFarCorner.length).toBeGreaterThan(0);
+    expect(new Set(nearFarCorner)).toEqual(new Set(expectedFarCorner));
+    for (const key of nearFarCorner) {
+      const [cx, cy] = key.split(',').map(Number);
+      expect(isPlayableChunk(cx, cy)).toBe(true);
+    }
   });
 
   it('evicts least-recently-used chunks outside the visible set when capacity is exceeded', () => {

@@ -2,15 +2,31 @@ import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
 import { chunkFromWorld, type Vec2Like } from '../game/math';
 import { CHUNK_SIZE_PX } from '../config';
-import { WORLD_CHUNKS, type WorldMapChunk } from '../game/worldTopology';
+import {
+  WORLD_CHUNKS,
+  WORLD_REGIONS,
+  worldChunkDefinition,
+  type WorldMapChunk,
+  type WorldMapRegion,
+  type WorldRegionId,
+} from '../game/worldTopology';
 import { button, clear, el } from './dom';
+
+const MAP_WIDTH = 880;
+const MAP_HEIGHT = 420;
+const MAP_MARGIN_X = 30;
+const CELL_SIZE = 56;
+const CELL_GAP = 6;
+const BLOCK_SIZE = 3 * CELL_SIZE + 2 * CELL_GAP;
+const BLOCK_GAP = (MAP_WIDTH - MAP_MARGIN_X * 2 - BLOCK_SIZE * WORLD_REGIONS.length) / (WORLD_REGIONS.length - 1);
+const BLOCK_TOP = 96;
 
 export class MapModal {
   private readonly root: HTMLElement;
   private backdrop: HTMLElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private summary: HTMLElement | null = null;
-  private readonly legend = new Map<string, HTMLElement>();
+  private readonly legend = new Map<WorldRegionId, HTMLElement>();
   private unsubscribers: Array<() => void> = [];
 
   constructor(root: HTMLElement) {
@@ -42,20 +58,26 @@ export class MapModal {
     this.summary = el('div', 'map-summary');
     this.summary.dataset.testid = 'world-map-progress';
     const canvas = el('canvas', 'world-map-canvas') as HTMLCanvasElement;
-    canvas.width = 840;
-    canvas.height = 400;
+    canvas.width = MAP_WIDTH;
+    canvas.height = MAP_HEIGHT;
     canvas.dataset.testid = 'world-map';
     canvas.setAttribute('role', 'img');
     this.canvas = canvas;
 
     const legend = el('div', 'world-map-legend');
-    for (const chunk of WORLD_CHUNKS) {
+    for (const region of WORLD_REGIONS) {
       const item = el('div', 'world-map-legend__item');
-      item.dataset.testid = `map-chunk-${chunk.chunkX}`;
-      this.legend.set(`${chunk.chunkX},${chunk.chunkY}`, item);
+      item.dataset.testid = `map-region-${region.id}`;
+      item.dataset.total = String(region.sizeChunks * region.sizeChunks);
+      this.legend.set(region.id, item);
       legend.append(item);
     }
-    body.append(this.summary, canvas, legend, el('div', 'hint', 'Пройдите по дороге через внешнюю границу последнего леса, чтобы вернуться в город с противоположной стороны.'));
+    body.append(
+      this.summary,
+      canvas,
+      legend,
+      el('div', 'hint', 'Пройдите по дороге через внешний край дальнего леса, чтобы вернуться в город с противоположной стороны.'),
+    );
     modal.append(header, body);
     backdrop.append(modal);
     backdrop.addEventListener('pointerdown', (event) => {
@@ -91,13 +113,21 @@ export class MapModal {
     this.summary.textContent = `Исследовано областей: ${exploration.count} из ${WORLD_CHUNKS.length}`;
     this.canvas.setAttribute('aria-label', `Карта мира. Исследовано ${exploration.count} из ${WORLD_CHUNKS.length} областей.`);
 
-    for (const chunk of WORLD_CHUNKS) {
-      const item = this.legend.get(`${chunk.chunkX},${chunk.chunkY}`);
+    for (const region of WORLD_REGIONS) {
+      const item = this.legend.get(region.id);
       if (!item) continue;
-      const explored = exploration.isExplored(chunk.chunkX, chunk.chunkY);
-      item.dataset.explored = String(explored);
-      item.className = `world-map-legend__item ${explored ? 'is-explored' : 'is-fog'}`;
-      item.textContent = explored ? chunk.name : 'Неизвестная область';
+      const total = region.sizeChunks * region.sizeChunks;
+      let count = 0;
+      for (let offsetY = 0; offsetY < region.sizeChunks; offsetY += 1) {
+        for (let offsetX = 0; offsetX < region.sizeChunks; offsetX += 1) {
+          if (exploration.isExplored(region.startX + offsetX, region.startY + offsetY)) count += 1;
+        }
+      }
+      item.dataset.exploredCount = String(count);
+      item.dataset.total = String(total);
+      const stateClass = count === total ? 'is-explored' : count === 0 ? 'is-fog' : 'is-partial';
+      item.className = `world-map-legend__item ${stateClass}`;
+      item.textContent = `${region.name}: ${count}/${total}`;
     }
 
     const position = worldStore.interiorId
@@ -109,15 +139,14 @@ export class MapModal {
   }
 }
 
+function blockX(regionIndex: number): number {
+  return MAP_MARGIN_X + regionIndex * (BLOCK_SIZE + BLOCK_GAP);
+}
+
 function drawWorldMap(canvas: HTMLCanvasElement, position: Vec2Like | null): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const exploration = realtimeClient.exploration;
-  const cardWidth = 180;
-  const cardHeight = 190;
-  const gap = 24;
-  const startX = 24;
-  const cardY = 82;
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#08111f';
@@ -125,17 +154,18 @@ function drawWorldMap(canvas: HTMLCanvasElement, position: Vec2Like | null): voi
   ctx.fillStyle = '#9fb3cd';
   ctx.font = '600 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Город → лес → замок → лес → город', canvas.width / 2, 34);
+  ctx.fillText('Город → лес → замок → дальний лес → город', canvas.width / 2, 34);
+
+  const centerY = BLOCK_TOP + BLOCK_SIZE / 2;
 
   ctx.strokeStyle = '#334a67';
   ctx.lineWidth = 5;
-  for (let i = 0; i < WORLD_CHUNKS.length - 1; i += 1) {
-    const x1 = startX + i * (cardWidth + gap) + cardWidth;
-    const x2 = x1 + gap;
-    const y = cardY + cardHeight / 2;
+  for (let i = 0; i < WORLD_REGIONS.length - 1; i += 1) {
+    const x1 = blockX(i) + BLOCK_SIZE;
+    const x2 = blockX(i + 1);
     ctx.beginPath();
-    ctx.moveTo(x1, y);
-    ctx.lineTo(x2, y);
+    ctx.moveTo(x1, centerY);
+    ctx.lineTo(x2, centerY);
     ctx.stroke();
   }
 
@@ -143,113 +173,113 @@ function drawWorldMap(canvas: HTMLCanvasElement, position: Vec2Like | null): voi
   ctx.lineWidth = 3;
   ctx.setLineDash([8, 7]);
   ctx.beginPath();
-  ctx.moveTo(startX + 3 * (cardWidth + gap) + cardWidth / 2, cardY + cardHeight);
-  ctx.bezierCurveTo(790, 370, 50, 370, startX + cardWidth / 2, cardY + cardHeight);
+  ctx.moveTo(blockX(WORLD_REGIONS.length - 1) + BLOCK_SIZE / 2, BLOCK_TOP + BLOCK_SIZE);
+  ctx.bezierCurveTo(820, 392, 60, 392, blockX(0) + BLOCK_SIZE / 2, BLOCK_TOP + BLOCK_SIZE);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  for (let i = 0; i < WORLD_CHUNKS.length; i += 1) {
-    const chunk = WORLD_CHUNKS[i];
-    const x = startX + i * (cardWidth + gap);
-    const explored = exploration.isExplored(chunk.chunkX, chunk.chunkY);
-    drawChunkCard(ctx, chunk, x, cardY, cardWidth, cardHeight, explored);
+  for (let i = 0; i < WORLD_REGIONS.length; i += 1) {
+    const region = WORLD_REGIONS[i];
+    drawRegionBlock(ctx, region, blockX(i), BLOCK_TOP, exploration.isExplored.bind(exploration));
   }
 
-  if (position) {
+  if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
     const { chunkX, chunkY } = chunkFromWorld(position.x, position.y);
-    const index = WORLD_CHUNKS.findIndex((chunk) => chunk.chunkX === chunkX && chunk.chunkY === chunkY);
-    if (index >= 0 && exploration.isExplored(chunkX, chunkY)) {
-      const localX = (position.x - chunkX * CHUNK_SIZE_PX) / CHUNK_SIZE_PX;
-      const localY = (position.y - chunkY * CHUNK_SIZE_PX) / CHUNK_SIZE_PX;
-      const x = startX + index * (cardWidth + gap) + Math.max(0, Math.min(1, localX)) * cardWidth;
-      const y = cardY + Math.max(0, Math.min(1, localY)) * cardHeight;
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#fff7d6';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(x, y, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    const chunk = worldChunkDefinition(chunkX, chunkY);
+    if (chunk && exploration.isExplored(chunkX, chunkY)) {
+      const regionIndex = WORLD_REGIONS.findIndex((region) => region.id === chunk.regionId);
+      if (regionIndex >= 0) {
+        const region = WORLD_REGIONS[regionIndex];
+        const col = chunk.chunkX - region.startX;
+        const row = chunk.chunkY - region.startY;
+        const localX = Math.max(0, Math.min(1, (position.x - chunkX * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
+        const localY = Math.max(0, Math.min(1, (position.y - chunkY * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
+        const cellX = blockX(regionIndex) + col * (CELL_SIZE + CELL_GAP);
+        const cellY = BLOCK_TOP + row * (CELL_SIZE + CELL_GAP);
+        const x = cellX + localX * CELL_SIZE;
+        const y = cellY + localY * CELL_SIZE;
+        ctx.fillStyle = '#fbbf24';
+        ctx.strokeStyle = '#fff7d6';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
 }
 
-function drawChunkCard(
+function drawRegionBlock(
   ctx: CanvasRenderingContext2D,
-  chunk: WorldMapChunk,
+  region: WorldMapRegion,
   x: number,
   y: number,
-  width: number,
-  height: number,
-  explored: boolean,
+  isExplored: (chunkX: number, chunkY: number) => boolean,
 ): void {
-  ctx.fillStyle = explored ? chunk.color : '#101b2e';
-  ctx.strokeStyle = explored ? '#7dd3fc' : '#263c56';
-  ctx.lineWidth = 2;
-  ctx.fillRect(x, y, width, height);
-  ctx.strokeRect(x, y, width, height);
-
-  if (!explored) {
-    ctx.strokeStyle = '#182942';
-    ctx.lineWidth = 1;
-    for (let offset = -height; offset < width; offset += 18) {
-      ctx.beginPath();
-      ctx.moveTo(x + Math.max(0, offset), y + Math.max(0, -offset));
-      ctx.lineTo(x + Math.min(width, offset + height), y + Math.min(height, height + offset));
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#58708e';
-    ctx.font = '700 40px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('?', x + width / 2, y + 90);
-    ctx.fillStyle = '#9fb3cd';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.fillText('Туман войны', x + width / 2, y + 125);
-    return;
-  }
-
-  ctx.fillStyle = 'rgba(232,240,250,0.7)';
-  ctx.fillRect(x, y + height / 2 - 9, width, 18);
-  drawChunkIcon(ctx, chunk, x + width / 2, y + 65);
-  ctx.fillStyle = '#f4f8ff';
-  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.fillStyle = '#c7d6ea';
+  ctx.font = '700 14px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  const words = chunk.name.split(' ');
-  if (words.length > 1) {
-    ctx.fillText(words.slice(0, -1).join(' '), x + width / 2, y + 142);
-    ctx.fillText(words[words.length - 1], x + width / 2, y + 163);
-  } else {
-    ctx.fillText(chunk.name, x + width / 2, y + 153);
+  ctx.fillText(region.shortName, x + BLOCK_SIZE / 2, y - 12);
+
+  for (let offsetY = 0; offsetY < region.sizeChunks; offsetY += 1) {
+    for (let offsetX = 0; offsetX < region.sizeChunks; offsetX += 1) {
+      const chunkX = region.startX + offsetX;
+      const chunkY = region.startY + offsetY;
+      const cellX = x + offsetX * (CELL_SIZE + CELL_GAP);
+      const cellY = y + offsetY * (CELL_SIZE + CELL_GAP);
+      const explored = isExplored(chunkX, chunkY);
+      const chunk = worldChunkDefinition(chunkX, chunkY);
+      drawChunkCell(ctx, chunk, cellX, cellY, CELL_SIZE, explored);
+    }
   }
 }
 
-function drawChunkIcon(ctx: CanvasRenderingContext2D, chunk: WorldMapChunk, x: number, y: number): void {
-  if (chunk.biome === 'forest') {
-    ctx.fillStyle = '#102f25';
-    for (const offset of [-28, 0, 28]) {
-      ctx.beginPath();
-      ctx.moveTo(x + offset, y - 38);
-      ctx.lineTo(x + offset - 20, y + 20);
-      ctx.lineTo(x + offset + 20, y + 20);
-      ctx.closePath();
-      ctx.fill();
-    }
+function drawChunkCell(
+  ctx: CanvasRenderingContext2D,
+  chunk: WorldMapChunk | undefined,
+  x: number,
+  y: number,
+  size: number,
+  explored: boolean,
+): void {
+  if (explored) {
+    ctx.fillStyle = chunk?.color ?? '#31547a';
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(x, y, size, size);
+    ctx.strokeRect(x, y, size, size);
     return;
   }
-  if (chunk.biome === 'castle') {
-    ctx.fillStyle = '#302c39';
-    ctx.fillRect(x - 40, y - 20, 80, 45);
-    ctx.fillRect(x - 44, y - 38, 18, 63);
-    ctx.fillRect(x + 26, y - 32, 18, 57);
-    ctx.clearRect(x - 7, y + 4, 14, 21);
-    return;
-  }
-  ctx.fillStyle = '#172c46';
-  ctx.fillRect(x - 42, y - 4, 84, 30);
+
+  ctx.fillStyle = '#101b2e';
+  ctx.strokeStyle = '#263c56';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x, y, size, size);
+  ctx.strokeRect(x, y, size, size);
+
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(x - 48, y - 4);
-  ctx.lineTo(x, y - 42);
-  ctx.lineTo(x + 48, y - 4);
-  ctx.closePath();
-  ctx.fill();
+  ctx.rect(x, y, size, size);
+  ctx.clip();
+  ctx.strokeStyle = '#182942';
+  ctx.lineWidth = 1;
+  for (let offset = -size; offset <= size; offset += 12) {
+    ctx.beginPath();
+    ctx.moveTo(x + offset, y);
+    ctx.lineTo(x + offset + size, y + size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + offset + size, y);
+    ctx.lineTo(x + offset, y + size);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = '#58708e';
+  ctx.font = '700 22px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('?', x + size / 2, y + size / 2);
+  ctx.textBaseline = 'alphabetic';
 }

@@ -1750,7 +1750,6 @@ public sealed class RealtimeCommandProcessor(
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
         string instanceId;
         string interiorId;
-        DistrictKey district;
         float cooldownMs;
         Vector2 casterPosition;
         Vector2 target = new(request.TargetPosition.X, request.TargetPosition.Y);
@@ -1797,7 +1796,6 @@ public sealed class RealtimeCommandProcessor(
 
             instanceId = player.InstanceId;
             interiorId = player.InteriorId;
-            district = player.District;
         }
 
         if (!simulation.TryGetInstance(instanceId, out var instance))
@@ -1817,7 +1815,8 @@ public sealed class RealtimeCommandProcessor(
             target = new Vector2(
                 MathF.Floor(target.X / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
                 MathF.Floor(target.Y / WorldMath.TileSizePx) * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f);
-            if (WorldMath.DistrictFromWorld(target.X, target.Y) != district || !chunkCache.IsCircleFreeOutdoor(target, 12f))
+            var (targetChunkX, targetChunkY) = WorldMath.ChunkFromWorld(target.X, target.Y);
+            if (!WorldTopology.IsPlayableChunk(targetChunkX, targetChunkY) || !chunkCache.IsCircleFreeOutdoor(target, 12f))
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Conflict, "На этой клетке нельзя построить снеговика.");
                 return;
@@ -2266,7 +2265,7 @@ public sealed class RealtimeCommandProcessor(
             }
 
             if (!WorldMath.IsInsideChunkLocal(request.Tile.X, request.Tile.Y)
-                || WorldMath.DistrictFromChunk(request.ChunkX, request.ChunkY) != player.District)
+                || !WorldTopology.IsPlayableChunk(request.ChunkX, request.ChunkY))
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.InvalidPayload, "Плитка должна находиться в текущем районе.");
                 return;

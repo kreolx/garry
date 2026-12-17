@@ -100,7 +100,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 
     private static IReadOnlyList<TeacherDefinition> TeachersForChunk(int chunkX, int chunkY, WorldChunkKind kind) => kind switch
     {
-        WorldChunkKind.Village => MagicCatalog.Teachers,
+        WorldChunkKind.Village => WorldTopology.IsVillageOriginChunk(chunkX, chunkY) ? MagicCatalog.Teachers : [],
         WorldChunkKind.Forest or WorldChunkKind.CastleRuins => [],
         _ => [MagicCatalog.TeacherForChunk(chunkX, chunkY)],
     };
