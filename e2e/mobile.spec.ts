@@ -138,9 +138,18 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       },
     });
     try {
-      await expect.poll(async () => (await getDiag(a.page)).chunks.cached).toBeGreaterThanOrEqual(4);
+      await expect.poll(async () => (await getDiag(a.page)).chunks.cached).toBeGreaterThanOrEqual(3);
+      const initialChunks = (await getDiag(a.page)).chunks.keys;
+      expect(initialChunks).toContain('0,0');
+      expect(initialChunks.every((key) => {
+        const [x, y] = key.split(',').map(Number);
+        return y === 0 && x >= 0 && x < 4;
+      })).toBe(true);
 
       const gate = a.page.getByTestId('orientation-gate');
+      await a.page.evaluate(async () => {
+        if (document.fullscreenElement) await document.exitFullscreen();
+      });
       await a.page.setViewportSize({ width: 390, height: 844 });
       await a.page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 844);
       await expect(gate).toBeVisible();

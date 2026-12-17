@@ -31,6 +31,11 @@ export class LocalPredictor {
   private nextSeq = 1n;
   private readonly pending: PendingInput[] = [];
   private readonly scratchColliders: CollisionRect[] = [];
+  private readonly normalizePosition: (position: Vec2Like) => Vec2Like;
+
+  constructor(normalizePosition: (position: Vec2Like) => Vec2Like = (position) => ({ ...position })) {
+    this.normalizePosition = normalizePosition;
+  }
 
   private predictedX = 0;
   private predictedY = 0;
@@ -92,7 +97,7 @@ export class LocalPredictor {
     const deltaX = moveX * scale * distance;
     const deltaY = moveY * scale * distance;
     const nearby = colliders(predictedX + deltaX * 0.5, predictedY + deltaY * 0.5, this.radius + Math.max(Math.abs(deltaX), Math.abs(deltaY)) + 8, this.scratchColliders);
-    return moveCircle({ x: predictedX, y: predictedY }, { x: deltaX, y: deltaY }, this.radius, nearby);
+    return this.normalizePosition(moveCircle({ x: predictedX, y: predictedY }, { x: deltaX, y: deltaY }, this.radius, nearby));
   }
 
   predictStep(moveX: number, moveY: number, dtSeconds: number, colliders: ColliderProvider): void {

@@ -20,7 +20,9 @@ public sealed record WorldInstanceSnapshot(
     string OwnerNodeId,
     string EndpointUrl)
 {
-    public int AvailableSlots => Math.Max(0, PlayerLimit - PlayerCount - ReservedCount);
+    public int AvailableSlots => PlayerLimit <= 0
+        ? int.MaxValue
+        : Math.Max(0, PlayerLimit - PlayerCount - ReservedCount);
     public bool IsFull => AvailableSlots <= 0;
 }
 

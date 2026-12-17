@@ -19,6 +19,7 @@ import { clear, isButtonClickTarget } from './ui/dom';
 import { installAutoFullscreenOnFirstGesture, registerServiceWorker } from './ui/fullscreen';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
+import { MapModal } from './ui/mapModal';
 import { MinigamesHub } from './ui/minigames/minigamesHub';
 import { EconomyModal } from './ui/shopModal';
 import { WardrobeModal } from './ui/wardrobeModal';
@@ -58,6 +59,7 @@ class HogsmeadeApp {
   private duelPanel: DuelPanel | null = null;
   private dialogue: NpcDialogue | null = null;
   private minigames: MinigamesHub | null = null;
+  private mapModal: MapModal | null = null;
   private authScreen: AuthScreen | null = null;
   private hudTimer = 0;
   private splashHideTimer = 0;
@@ -151,6 +153,7 @@ class HogsmeadeApp {
       },
     });
     this.minigames = new MinigamesHub(modalRoot, this.audio);
+    this.mapModal = new MapModal(modalRoot);
     this.authConfig ??= await api.getAuthConfig().catch(() => ({
       yandexIdEnabled: false,
       vkIdEnabled: false,
@@ -235,6 +238,7 @@ class HogsmeadeApp {
       onOpenInventory: () => this.economyModal?.open('inventory'),
       onOpenWardrobe: () => this.wardrobeModal?.open(),
       onOpenGames: () => this.minigames?.open(),
+      onOpenMap: () => this.mapModal?.open(),
       onOpenSpells: () => this.magicModal?.open(),
       onOpenMenu: () => this.menuModal?.open(),
       onOpenPayments: () => {
@@ -306,6 +310,7 @@ class HogsmeadeApp {
   private handleEscape(): void {
     if (this.duelPanel?.closeTopModal()) return;
     if (this.minigames?.isOpen) { this.minigames.close(); return; }
+    if (this.mapModal?.isOpen) { this.mapModal.close(); return; }
     if (this.vkVotesModal?.isOpen) { this.vkVotesModal.close(); return; }
     if (this.yooKassaModal?.isOpen) { this.yooKassaModal.close(); return; }
     if (this.devMockModal?.isOpen) { this.devMockModal.close(); return; }
@@ -325,7 +330,7 @@ class HogsmeadeApp {
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    const anyModalOpen = this.duelPanel?.isModalOpen || this.minigames?.isOpen || this.vkVotesModal?.isOpen || this.yooKassaModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
+    const anyModalOpen = this.duelPanel?.isModalOpen || this.minigames?.isOpen || this.mapModal?.isOpen || this.vkVotesModal?.isOpen || this.yooKassaModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
     if (anyModalOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -357,6 +362,8 @@ class HogsmeadeApp {
       this.hudTimer = 0;
     }
     this.minigames?.destroy();
+    this.mapModal?.destroy();
+    this.mapModal = null;
     this.devMockModal?.destroy();
     this.devMockModal = null;
     this.vkVotesModal?.destroy();

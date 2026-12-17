@@ -235,32 +235,32 @@ public sealed class WorldChunkCacheSnowAndLruTests
     }
 
     [Fact]
+    public void MoveCircleOutdoor_CrossesBothOuterRoadBoundaries()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+
+        var west = cache.MoveCircleOutdoor(new Vector2(14f, 1040f), new Vector2(-24f, 0f), 10f, scratch);
+        var east = cache.MoveCircleOutdoor(new Vector2(WorldTopology.WidthPx - 14f, 1040f), new Vector2(24f, 0f), 10f, scratch);
+
+        Assert.True(west.X > WorldTopology.WidthPx - 30f, $"West wrap failed: {west}");
+        Assert.True(east.X < 30f, $"East wrap failed: {east}");
+    }
+
+    [Fact]
     public void InteriorChunkRequest_MapsLocalZeroToOwningBuildingChunk_WithoutPermissionBypass()
     {
         var cache = CreateCache();
-        var found = false;
+        var interior = cache.GetBaseChunk(0, 0).Interiors.First();
 
-        for (var cx = 1; cx <= 4 && !found; cx++)
-        {
-            var chunk = cache.GetBaseChunk(cx, 0);
-            foreach (var interior in chunk.Interiors)
-            {
-                var resolved = cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 0, 0, out var rx, out var ry);
-                Assert.True(resolved, $"Failed for {interior.InteriorId} bld={interior.BuildingId} return=({interior.ReturnPoint.X},{interior.ReturnPoint.Y}) chunk=({chunk.ChunkX},{chunk.ChunkY}) owner={cache.ResolveInteriorOwnerChunk(DistrictKey.Default, interior.InteriorId)}");
-                Assert.Equal(cx, rx);
-                Assert.Equal(0, ry);
-
-                Assert.True(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, cx, 0, out rx, out ry));
-                Assert.Equal(cx, rx);
-
-                Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, cx + 1, 0, out _, out _));
-                Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 5, 5, out _, out _));
-                Assert.False(cache.TryResolveInteriorChunkRequest(new DistrictKey(1, 0), interior.InteriorId, 0, 0, out _, out _));
-                found = true;
-                break;
-            }
-        }
-
-        Assert.True(found, "Expected at least one building outside chunk (0,0).");
+        var resolved = cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 0, 0, out var rx, out var ry);
+        Assert.True(resolved);
+        Assert.Equal(0, rx);
+        Assert.Equal(0, ry);
+        Assert.True(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 0, 0, out rx, out ry));
+        Assert.Equal(0, rx);
+        Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 1, 0, out _, out _));
+        Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 5, 5, out _, out _));
+        Assert.False(cache.TryResolveInteriorChunkRequest(new DistrictKey(1, 0), interior.InteriorId, 0, 0, out _, out _));
     }
 }

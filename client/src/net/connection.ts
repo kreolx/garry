@@ -46,10 +46,12 @@ import {
 } from '../generated/game';
 import { CLIENT_BUILD, HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS, PROTOCOL_VERSION } from '../config';
 import { ChunkCache } from '../game/chunkCache';
+import { ExplorationTracker } from '../game/exploration';
 import { LocalPredictor } from '../game/prediction';
 import { SnapshotInterpolator } from '../game/interpolation';
 import { worldStore } from '../game/worldStore';
 import { vec2OrZero } from '../game/math';
+import { normalizeOutdoorPosition } from '../game/worldTopology';
 import {
   createId,
   decodeEnvelope,
@@ -109,7 +111,8 @@ const REPLACED_CLOSE_REASON = 'Replaced by a newer connection';
 
 export class RealtimeClient {
   readonly chunkCache = new ChunkCache();
-  readonly predictor = new LocalPredictor();
+  readonly exploration = new ExplorationTracker();
+  readonly predictor = new LocalPredictor(normalizeOutdoorPosition);
   readonly interpolator = new SnapshotInterpolator();
 
   private socket: WebSocket | null = null;
@@ -542,6 +545,7 @@ export class RealtimeClient {
     this.awaitingFullSnapshot = false;
 
     worldStore.setInstance(info);
+    this.exploration.configure(worldStore.playerId, info.worldSeed);
     this.worldReady = true;
     this.reconnectAttempt = 0;
     this.pendingTransferComplete = null;
@@ -630,6 +634,7 @@ export class RealtimeClient {
       const selfPos = vec2OrZero(self.position);
       worldStore.selfState = self;
       worldStore.seatId = self.seatId;
+      this.exploration.updatePlayer(selfPos, self.interiorId);
       if (self.interiorId !== previousInterior) {
         worldStore.setInterior(self.interiorId);
         this.predictor.reset(selfPos.x, selfPos.y);

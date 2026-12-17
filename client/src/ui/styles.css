@@ -1145,6 +1145,51 @@ body {
   font-size: 13px;
 }
 
+.map-summary {
+  margin-bottom: 10px;
+  color: var(--gold-soft);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.world-map-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 52vh;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: #08111f;
+}
+
+.world-map-legend {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.world-map-legend__item {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.world-map-legend__item.is-fog {
+  color: var(--text-muted);
+  background: rgba(11, 20, 36, 0.65);
+}
+
+.world-map-legend__item.is-explored {
+  color: var(--gold-soft);
+  background: rgba(27, 44, 71, 0.75);
+}
+
 .shop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));

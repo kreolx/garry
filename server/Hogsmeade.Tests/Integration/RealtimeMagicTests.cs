@@ -13,7 +13,7 @@ namespace Hogsmeade.Tests.Integration;
 public sealed class RealtimeMagicTests
 {
     [Fact]
-    public async Task Join_GrantsStarterWandAndTwoSpells_AndEveryChunkHasBiomeTeacher()
+    public async Task Join_GrantsStarterWandAndTwoSpells_AndCityHasAllTeachers()
     {
         using var server = new RealtimeServerFixture();
         await using var alice = await server.ConnectAndJoinAsync("Alice");
@@ -30,10 +30,14 @@ public sealed class RealtimeMagicTests
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher");
+        var teachers = chunk.Npcs.Where(npc => npc.Role == "spell_teacher").ToArray();
+        Assert.Equal(15, teachers.Length);
         Assert.Equal("village", chunk.Biome);
-        Assert.Equal("village_charms", teacher.DialogueId);
-        Assert.Equal(5, alice.Magic.Spells.Count(spell => spell.TeacherId == teacher.DialogueId));
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
+            teachers.Select(t => t.DialogueId).OrderBy(id => id, StringComparer.Ordinal));
+        Assert.Equal(15, teachers.Select(t => t.NpcId).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(5, alice.Magic.Spells.Count(spell => spell.TeacherId == "village_charms"));
     }
 
     [Fact]
@@ -48,7 +52,7 @@ public sealed class RealtimeMagicTests
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher");
+        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_charms");
         var spell = alice.Magic!.Spells.Single(candidate => candidate.SpellId == "push");
         var foreignSpell = alice.Magic.Spells.First(candidate => candidate.TeacherId.Length > 0 && candidate.TeacherId != teacher.DialogueId);
         PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
@@ -121,7 +125,7 @@ public sealed class RealtimeMagicTests
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
-        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher");
+        var teacher = chunk.Npcs.Single(npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_charms");
         PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
         await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
         {
@@ -166,14 +170,14 @@ public sealed class RealtimeMagicTests
 
         Assert.Equal(100.0, MagicCatalog.DefaultMaxHealth);
 
-        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 1, ChunkY = 2 });
-        var duelingChunk = await alice.WaitForAsync(
+        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
+        var cityChunk = await alice.WaitForAsync(
             MessageType.ChunkDescriptor,
             ChunkDescriptor.Parser,
-            chunk => chunk.ChunkX == 1 && chunk.ChunkY == 2);
-        var duelingTeacher = Assert.Single(duelingChunk.Npcs, npc => npc.Role == "spell_teacher");
-        Assert.Equal("village", duelingChunk.Biome);
-        Assert.Equal("village_dueling", duelingTeacher.DialogueId);
+            chunk => chunk.ChunkX == 0 && chunk.ChunkY == 0);
+        Assert.Equal("village", cityChunk.Biome);
+        var duelingTeacher = Assert.Single(cityChunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_dueling");
+        var healingTeacher = Assert.Single(cityChunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "mountain_healing");
         PlacePlayer(server, alice.PlayerId, new Vector2(duelingTeacher.Position.X + 24f, duelingTeacher.Position.Y));
         await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
         {
@@ -184,14 +188,6 @@ public sealed class RealtimeMagicTests
         var learnedDamage = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "learn-stupefy");
         Assert.True(learnedDamage.Success, $"{learnedDamage.ErrorCode}: {learnedDamage.Message}");
 
-        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 3, ChunkY = 0 });
-        var healingChunk = await alice.WaitForAsync(
-            MessageType.ChunkDescriptor,
-            ChunkDescriptor.Parser,
-            chunk => chunk.ChunkX == 3 && chunk.ChunkY == 0);
-        var healingTeacher = Assert.Single(healingChunk.Npcs, npc => npc.Role == "spell_teacher");
-        Assert.Equal("highlands", healingChunk.Biome);
-        Assert.Equal("mountain_healing", healingTeacher.DialogueId);
         PlacePlayer(server, alice.PlayerId, new Vector2(healingTeacher.Position.X + 24f, healingTeacher.Position.Y));
         await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
         {

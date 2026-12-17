@@ -10,6 +10,7 @@ export interface HudActions {
   onOpenInventory: () => void;
   onOpenWardrobe: () => void;
   onOpenGames: () => void;
+  onOpenMap: () => void;
   onOpenSpells: () => void;
   onOpenMenu: () => void;
   onOpenPayments: () => void;
@@ -143,6 +144,7 @@ export class Hud {
       ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
       ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
+      ['🗺️', 'Карта', 'hud-map', () => this.actions.onOpenMap()],
       ['👕', 'Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
       ['⚙️', 'Меню', 'hud-menu', () => this.actions.onOpenMenu()],
     ];

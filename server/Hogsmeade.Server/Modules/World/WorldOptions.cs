@@ -1,12 +1,10 @@
-using Hogsmeade.Contracts;
-
 namespace Hogsmeade.Server.Modules.World;
 
 public sealed class WorldOptions
 {
     public const string SectionName = "World";
 
-    public int InstancePlayerLimit { get; set; } = ProtocolConstants.DefaultInstancePlayerLimit;
+    public int InstancePlayerLimit { get; set; }
     public long WorldSeed { get; set; } = 20261214;
     public uint GeneratorVersion { get; set; } = 1;
     public string NodeId { get; set; } = string.Empty;

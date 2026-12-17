@@ -4,17 +4,16 @@ using Google.Protobuf;
 using Hogsmeade.Contracts;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Realtime;
+using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Tests.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Hogsmeade.Tests.Integration;
 
 /// <summary>
-/// Регрессии seq-reset при переподключении: после reload/replacement/abort handoff
-/// клиент начинает нумерацию input seq с 1, а серверный PlayerRuntimeState раньше
-/// переживал переподключение (LastReceivedInputSeq / LastProcessedInputSeq /
-/// PendingInput), поэтому новые входы молча отбрасывались и движение зависало,
-/// пока seq не перешагнул старое значение.
+/// Регрессии seq-reset при переподключении и движении по игровому кольцу:
+/// после reload/replacement клиент начинает нумерацию input seq с 1, а обычный
+/// переход через внешнюю границу мира не должен сбрасывать seq или fencing.
 /// </summary>
 public sealed class RealtimeReattachSequenceResetTests
 {
@@ -85,20 +84,15 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
-    public async Task HandoffTimeout_AbortRestores_AndAcceptsSeqOne()
+    public async Task RingWrap_EastBoundary_DoesNotResetInputSequenceOrFencing()
     {
-        using var server = new RealtimeServerFixture(new Dictionary<string, string?>
-        {
-            ["Realtime:HandoffTimeoutSeconds"] = "1",
-        });
-        var (cookie, _, _) = await server.LoginAsync("HandoffWizard");
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("RingSequenceWizard");
         await using var client = await server.ConnectAsync(cookie);
         await client.HelloAsync();
         var assigned = await client.JoinAsync();
 
-        // Подводим игрока к восточной границе района (район = 4×4 чанка = 8192px)
-        // и пересекаем её: сервер начнёт district handoff (TransferBegin), который намеренно не завершаем.
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1000f));
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -112,65 +106,46 @@ public sealed class RealtimeReattachSequenceResetTests
             await Task.Delay(60);
         }
 
-        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser);
-        Assert.NotEmpty(transfer.TransferId);
+        var wrapped = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 1000f),
+            TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain(client.Skipped, e => e.Type == MessageType.TransferBegin);
+        var pos = wrapped.Players.Single(p => p.PlayerId == client.PlayerId).Position;
 
-        // По таймауту handoff прерывается: AbortHandoffAndRestoreAsync восстанавливает
-        // игрока в исходном районе и шлёт свежий InstanceAssigned той же сессии.
-        // Клиент на него сбрасывает input sequence — сервер обязан сделать то же самое.
-        var restored = await client.WaitForAsync(
-            MessageType.InstanceAssigned,
-            InstanceAssigned.Parser,
-            a => a.DistrictId == assigned.DistrictId && a.InstanceId == assigned.InstanceId,
-            TimeSpan.FromSeconds(6));
+        var director = server.Factory.Services.GetRequiredService<IWorldDirector>();
+        var state = director.GetPlayer(client.PlayerId)!;
+        Assert.Equal(assigned.InstanceId, state.InstanceId);
+        Assert.Equal(assigned.FencingSessionId, state.FencingSessionId);
+        Assert.False(state.IsInTransit);
 
-        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
-        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after handoff abort.");
-        ulong lastReceived;
-        lock (player.Gate)
-        {
-            lastReceived = player.LastReceivedInputSeq;
-        }
-
-        Assert.Equal(0UL, lastReceived);
-
-        // Клиент после InstanceAssigned начинает нумерацию с seq=1 — сервер обязан принять вход.
-        var full = await client.WaitForAsync(
-            MessageType.Snapshot,
-            Snapshot.Parser,
-            s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId));
-        var pos = full.Players.Single(p => p.PlayerId == client.PlayerId).Position;
         await client.SendAsync(MessageType.InputCommand, new InputCommand
         {
-            InputSeq = 1,
+            InputSeq = 13,
             MoveX = 0f,
             MoveY = 1f,
             Facing = Direction.Down,
         });
-
-        var moved = await client.WaitForAsync(
-            MessageType.Snapshot,
-            Snapshot.Parser,
-            s => s.LastProcessedInputSeq >= 1
+        var moved = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 13
                 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.Y > pos.Y + 2f),
             TimeSpan.FromSeconds(5));
         Assert.True(moved.Players.Single(p => p.PlayerId == client.PlayerId).Moving);
     }
 
     [Fact]
-    public async Task HandoffComplete_InFlightStaleHighSeqInput_DoesNotPoisonReset_AcceptsSeqOneAndMovesPlayer()
+    public async Task RingWrapThenReattach_AcceptsSeqOneAndMovesPlayer()
     {
         using var server = new RealtimeServerFixture();
-        var (cookie, _, _) = await server.LoginAsync("HandoffSeqWizard");
-        await using var client = await server.ConnectAsync(cookie);
-        await client.HelloAsync();
-        await client.JoinAsync();
+        var (cookie, _, _) = await server.LoginAsync("RingReattachSeqWizard");
+        await using var firstSocket = await server.ConnectAsync(cookie);
+        await firstSocket.HelloAsync();
+        await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1000f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(8172f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
-            await client.SendAsync(MessageType.InputCommand, new InputCommand
+            await firstSocket.SendAsync(MessageType.InputCommand, new InputCommand
             {
                 InputSeq = seq,
                 MoveX = 1f,
@@ -179,18 +154,14 @@ public sealed class RealtimeReattachSequenceResetTests
             });
             await Task.Delay(60);
         }
+        await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X < 1000f),
+            TimeSpan.FromSeconds(5));
 
-        var transfer = await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser);
-        await client.SendAsync(MessageType.TransferComplete, new TransferComplete
-        {
-            TransferId = transfer.TransferId,
-            FencingSessionId = transfer.FencingSessionId,
-        });
-
-        await client.WaitForAsync(
-            MessageType.InstanceAssigned,
-            InstanceAssigned.Parser,
-            a => a.DistrictId == "d_1_0");
+        await using var client = await server.ConnectAsync(cookie);
+        await client.HelloAsync();
+        var reassigned = await client.JoinAsync();
+        Assert.Equal(DistrictKey.DefaultDistrictId, reassigned.DistrictId);
 
         var full = await client.WaitForAsync(
             MessageType.Snapshot,
@@ -198,16 +169,6 @@ public sealed class RealtimeReattachSequenceResetTests
             s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId));
         var pos = full.Players.Single(p => p.PlayerId == client.PlayerId).Position;
 
-        // Запоздалый вход со старой высокой нумерацией (отправлен до InstanceAssigned,
-        // но обработан fast-path уже после сброса LastReceivedInputSeq = 0) не должен
-        // отравлять сброс: следующий за ним seq=1 обязан быть принят и сдвинуть игрока.
-        await client.SendAsync(MessageType.InputCommand, new InputCommand
-        {
-            InputSeq = 100,
-            MoveX = 1f,
-            MoveY = 0f,
-            Facing = Direction.Right,
-        });
         await client.SendAsync(MessageType.InputCommand, new InputCommand
         {
             InputSeq = 1,
@@ -226,7 +187,7 @@ public sealed class RealtimeReattachSequenceResetTests
         Assert.True(moved.Players.Single(p => p.PlayerId == client.PlayerId).Moving);
 
         var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
-        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after handoff complete.");
+        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after reconnect.");
         lock (player.Gate)
         {
             Assert.False(player.RequireInputSeqReset);
@@ -235,37 +196,35 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
-    public async Task HandoffAbort_InFlightStaleHighSeqInput_DoesNotPoisonReset_AcceptsSeqOneAndMovesPlayer()
+    public async Task WestRingWrapThenReattach_AcceptsSeqOneAndMovesPlayer()
     {
-        using var server = new RealtimeServerFixture(new Dictionary<string, string?>
-        {
-            ["Realtime:HandoffTimeoutSeconds"] = "1",
-        });
-        var (cookie, _, _) = await server.LoginAsync("AbortSeqWizard");
-        await using var client = await server.ConnectAsync(cookie);
-        await client.HelloAsync();
-        var assigned = await client.JoinAsync();
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("WestRingReattachWizard");
+        await using var firstSocket = await server.ConnectAsync(cookie);
+        await firstSocket.HelloAsync();
+        await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(8172f, 1000f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(14f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
-            await client.SendAsync(MessageType.InputCommand, new InputCommand
+            await firstSocket.SendAsync(MessageType.InputCommand, new InputCommand
             {
                 InputSeq = seq,
-                MoveX = 1f,
+                MoveX = -1f,
                 MoveY = 0f,
-                Facing = Direction.Right,
+                Facing = Direction.Left,
             });
             await Task.Delay(60);
         }
+        await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X > WorldTopology.WidthPx - 1000f),
+            TimeSpan.FromSeconds(5));
 
-        await client.WaitForAsync(MessageType.TransferBegin, TransferBegin.Parser);
-        await client.WaitForAsync(
-            MessageType.InstanceAssigned,
-            InstanceAssigned.Parser,
-            a => a.DistrictId == assigned.DistrictId && a.InstanceId == assigned.InstanceId,
-            TimeSpan.FromSeconds(6));
+        await using var client = await server.ConnectAsync(cookie);
+        await client.HelloAsync();
+        var reassigned = await client.JoinAsync();
+        Assert.Equal(DistrictKey.DefaultDistrictId, reassigned.DistrictId);
 
         var full = await client.WaitForAsync(
             MessageType.Snapshot,
@@ -273,14 +232,6 @@ public sealed class RealtimeReattachSequenceResetTests
             s => s.IsFull && s.Players.Any(p => p.PlayerId == client.PlayerId));
         var pos = full.Players.Single(p => p.PlayerId == client.PlayerId).Position;
 
-        // После abort-сброса запоздалый вход с seq=100 тоже игнорируется до первого seq=1.
-        await client.SendAsync(MessageType.InputCommand, new InputCommand
-        {
-            InputSeq = 100,
-            MoveX = 1f,
-            MoveY = 0f,
-            Facing = Direction.Right,
-        });
         await client.SendAsync(MessageType.InputCommand, new InputCommand
         {
             InputSeq = 1,
@@ -299,7 +250,7 @@ public sealed class RealtimeReattachSequenceResetTests
         Assert.True(moved.Players.Single(p => p.PlayerId == client.PlayerId).Moving);
 
         var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
-        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after handoff abort.");
+        var player = simulation.GetPlayer(client.PlayerId) ?? throw new InvalidOperationException("Player missing after reconnect.");
         lock (player.Gate)
         {
             Assert.False(player.RequireInputSeqReset);

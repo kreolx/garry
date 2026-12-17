@@ -1,4 +1,5 @@
 import { CHUNK_SIZE_PX, CHUNK_SIZE_TILES, MAX_CHUNK_CACHE_ENTRIES, TILE_SIZE_PX } from '../config';
+import { isPlayableChunk } from './worldTopology';
 import { ChunkDescriptor, CollisionRect, SnowDelta } from '../generated/game';
 import {
   chunkFromWorld,
@@ -33,6 +34,7 @@ export interface VisibleChunkRequest {
   nowMs: number;
   marginChunks?: number;
   maxInFlight?: number;
+  worldMapOnly?: boolean;
 }
 
 export interface ChunkCacheStats {
@@ -323,6 +325,7 @@ export class ChunkCache {
     const missing: Array<{ cx: number; cy: number; distSq: number }> = [];
     for (let cy = bounds.minChunkY; cy <= bounds.maxChunkY; cy += 1) {
       for (let cx = bounds.minChunkX; cx <= bounds.maxChunkX; cx += 1) {
+        if (request.worldMapOnly && !isPlayableChunk(cx, cy)) continue;
         const key = chunkKey(cx, cy);
         this.desiredKeys.add(key);
         if (this.entries.has(key)) {

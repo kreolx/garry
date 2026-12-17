@@ -458,16 +458,7 @@ public sealed class RealtimeCommandProcessor(
 
     private async Task HandleJoinWorldAsync(RealtimeSession session, JoinWorld join, string requestId, CancellationToken ct)
     {
-        DistrictKey requestedDistrict;
-        try
-        {
-            requestedDistrict = DistrictKey.Parse(join.DistrictId);
-        }
-        catch (Exception ex) when (ex is FormatException or OverflowException)
-        {
-            SendError(session, ErrorCode.InvalidPayload, "Invalid district_id.", requestId);
-            return;
-        }
+        var requestedDistrict = DistrictKey.Default;
 
         if (join.PreferredInstanceId.Length > 128)
         {
@@ -498,22 +489,7 @@ public sealed class RealtimeCommandProcessor(
             return;
         }
 
-        var spawn = ChunkGenerator.GetDistrictSpawnPoint(requestedDistrict);
-        var checkpoint = await chunkCache.LoadCheckpointAsync(session.AccountId, ct).ConfigureAwait(false);
-        if (checkpoint is not null
-            && string.Equals(checkpoint.DistrictId, requestedDistrict.ToId(), StringComparison.Ordinal)
-            && double.IsFinite(checkpoint.PosX)
-            && double.IsFinite(checkpoint.PosY)
-            && checkpoint.PosX is >= -1_000_000 and <= 1_000_000
-            && checkpoint.PosY is >= -1_000_000 and <= 1_000_000)
-        {
-            var candidate = new Vector2((float)checkpoint.PosX, (float)checkpoint.PosY);
-            if (string.IsNullOrEmpty(checkpoint.InteriorId)
-                && chunkCache.IsCircleFreeOutdoor(candidate, _options.PlayerRadiusPx))
-            {
-                spawn = candidate;
-            }
-        }
+        var spawn = WorldTopology.GetVillageSpawnPoint();
 
         var result = await worldDirector.JoinWorldAsync(
             session.PlayerId,
@@ -2364,6 +2340,12 @@ public sealed class RealtimeCommandProcessor(
                 SendError(session, ErrorCode.PermissionDenied, "Chunk request is too far from the player.", requestId);
                 return;
             }
+        }
+
+        if (!WorldTopology.IsPlayableChunk(targetChunkX, targetChunkY))
+        {
+            SendError(session, ErrorCode.PermissionDenied, "Chunk is outside the playable world ring.", requestId);
+            return;
         }
 
         if (!simulation.HasOccupiedSeats(instanceId))

@@ -227,13 +227,12 @@ public sealed class RealtimeDuelTests
         await using var bob = await server.ConnectAndJoinAsync("Bob");
         await server.GrantAsync(aliceCookie, 100);
 
-        // Chunk (0, 1) is a frozen_lake chunk hosted by lake_dark (Профессор Теневой).
-        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 1 });
+        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await alice.WaitForAsync(
             MessageType.ChunkDescriptor,
             ChunkDescriptor.Parser,
-            c => c.ChunkX == 0 && c.ChunkY == 1);
-        Assert.Equal("frozen_lake", chunk.Biome);
+            c => c.ChunkX == 0 && c.ChunkY == 0);
+        Assert.Equal("village", chunk.Biome);
         var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "lake_dark");
 
         PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
@@ -540,11 +539,11 @@ public sealed class RealtimeDuelTests
 
     private static async Task LearnStupefyAsync(RealtimeServerFixture server, WsTestClient client, string requestId)
     {
-        await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 1, ChunkY = 2 });
+        await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await client.WaitForAsync(
             MessageType.ChunkDescriptor,
             ChunkDescriptor.Parser,
-            c => c.ChunkX == 1 && c.ChunkY == 2);
+            c => c.ChunkX == 0 && c.ChunkY == 0);
         var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_dueling");
         PlacePlayer(server, client.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
 

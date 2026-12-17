@@ -63,6 +63,12 @@ internal static class ChunkInvariantValidator
 
     private static void ValidateBuildings(ChunkDescriptor chunk, Aabb chunkBounds)
     {
+        if (WorldTopology.GetChunkKind(chunk.ChunkX, chunk.ChunkY) is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
+        {
+            Assert.Empty(chunk.Buildings);
+            return;
+        }
+
         Assert.InRange(chunk.Buildings.Count, 3, 4);
         Assert.Equal(chunk.Buildings.Count, chunk.Buildings.Select(b => b.BuildingId).Distinct(StringComparer.Ordinal).Count());
 

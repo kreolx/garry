@@ -559,6 +559,12 @@ export class OutdoorRenderer {
       case 'fir':
         img.setOrigin(0.5, 0.96).setDepth(worldDepth(pos.y));
         break;
+      case 'castle_tower':
+        img.setOrigin(0.5, 0.95).setDepth(worldDepth(pos.y));
+        break;
+      case 'castle_wall':
+        img.setOrigin(0.5, 0.8).setDepth(worldDepth(pos.y));
+        break;
       case 'sign':
         img.setOrigin(0.5, 0.92).setDepth(worldDepth(pos.y));
         break;
@@ -971,6 +977,9 @@ export function decorFrame(templateId: string, decorId: string, chunkX: number, 
     case 'cart': return 'decor_cart';
     case 'sign': return 'decor_sign';
     case 'fir': return `decor_fir_${hash % 2}`;
+    case 'castle_tower': return 'decor_castle_tower';
+    case 'castle_wall': return 'decor_castle_wall';
+    case 'rubble': return 'decor_rubble';
     default: return 'decor_snowdrift_0';
   }
 }
