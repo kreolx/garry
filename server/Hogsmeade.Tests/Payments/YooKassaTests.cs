@@ -346,6 +346,7 @@ public sealed class YooKassaTests
             Guid.NewGuid());
         await AssertErrorAsync(response, HttpStatusCode.BadRequest, "payment_verification_failed");
 
+        fake.SetPayment(order.ProviderPaymentId!, null);
         Assert.Equal(PaymentOrderStatus.Pending, (await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{order.OrderId:D}"))!.Status);
         Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
         Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
@@ -427,6 +428,199 @@ public sealed class YooKassaTests
     }
 
     [Fact]
+    public async Task GetOrder_PendingYooKassaPaymentSucceeded_ReconcilesAndCreditsExactlyOnce()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+        var order = await CreateOrderAsync(client, fake, "yk-get-reconcile-succeeded");
+        var paymentId = order.ProviderPaymentId!;
+        fake.SetPayment(paymentId, SucceededPayment(order));
+
+        var response = await client.GetAsync($"/api/payments/orders/{order.OrderId:D}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var completed = await response.Content.ReadFromJsonAsync<PaymentOrderDto>();
+        Assert.NotNull(completed);
+        Assert.Equal(PaymentOrderStatus.Completed, completed.Status);
+        Assert.NotNull(completed.CompletedAtUtc);
+        Assert.Equal([paymentId], fake.RequestedPaymentIds);
+        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledger = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        var entry = Assert.Single(ledger!);
+        Assert.Equal("payment", entry.Reason);
+        Assert.Equal(100L, entry.GalleonsDelta);
+        Assert.Equal(order.OrderId.ToString("D"), entry.ReferenceId);
+
+        var refetched = await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{order.OrderId:D}");
+        Assert.Equal(PaymentOrderStatus.Completed, refetched!.Status);
+        Assert.NotNull(refetched.CompletedAtUtc);
+        Assert.Equal([paymentId], fake.RequestedPaymentIds);
+        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledgerAfterRefetch = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        Assert.Single(ledgerAfterRefetch!, x => x.Reason == "payment");
+    }
+
+    [Fact]
+    public async Task GetOrder_PendingYooKassaPaymentStillPending_StaysPendingWithoutCredit()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+        var order = await CreateOrderAsync(client, fake, "yk-get-reconcile-pending");
+        var paymentId = order.ProviderPaymentId!;
+        fake.SetPayment(paymentId, SucceededPayment(order) with { Status = "pending", Paid = false });
+
+        var response = await client.GetAsync($"/api/payments/orders/{order.OrderId:D}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var fetched = await response.Content.ReadFromJsonAsync<PaymentOrderDto>();
+        Assert.NotNull(fetched);
+        Assert.Equal(PaymentOrderStatus.Pending, fetched.Status);
+        Assert.Null(fetched.CompletedAtUtc);
+        Assert.Equal([paymentId], fake.RequestedPaymentIds);
+        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
+    }
+
+    [Fact]
+    public async Task GetOrder_PendingYooKassaReconcileApiFailure_ReturnsPendingGracefully()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+        var order = await CreateOrderAsync(client, fake, "yk-get-reconcile-api-failure");
+        var paymentId = order.ProviderPaymentId!;
+        fake.SetPaymentException(paymentId, new HttpRequestException("boom"));
+
+        var response = await client.GetAsync($"/api/payments/orders/{order.OrderId:D}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var fetched = await response.Content.ReadFromJsonAsync<PaymentOrderDto>();
+        Assert.NotNull(fetched);
+        Assert.Equal(PaymentOrderStatus.Pending, fetched.Status);
+        Assert.Equal([paymentId], fake.RequestedPaymentIds);
+        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
+    }
+
+    [Fact]
+    public async Task GetOrder_PendingYooKassaReconcileMismatch_DoesNotCredit()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+
+        var tamperedPayments = new (string Suffix, Func<PaymentOrderDto, YooKassaPaymentInfo> Mutate)[]
+        {
+            ("different-id", order => SucceededPayment(order) with { Id = "pay-other" }),
+            ("different-order", order => SucceededPayment(order) with { OrderId = Guid.NewGuid() }),
+            ("missing-order", order => SucceededPayment(order) with { OrderId = null }),
+            ("amount-mismatch", order => SucceededPayment(order) with { AmountMinorUnits = 9_999 }),
+            ("currency-mismatch", order => SucceededPayment(order) with { Currency = "USD" }),
+            ("canceled", order => SucceededPayment(order) with { Status = "canceled", Paid = false }),
+            ("unpaid", order => SucceededPayment(order) with { Status = "succeeded", Paid = false }),
+        };
+
+        foreach (var (suffix, mutate) in tamperedPayments)
+        {
+            var order = await CreateOrderAsync(client, fake, $"yk-get-mismatch-{suffix}");
+            fake.SetPayment(order.ProviderPaymentId!, mutate(order));
+
+            var fetched = await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{order.OrderId:D}");
+            Assert.Equal(PaymentOrderStatus.Pending, fetched!.Status);
+        }
+
+        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
+    }
+
+    [Fact]
+    public async Task ReconcilePendingOrders_CompletesStalePendingYooKassaOrders_AndSkipsFreshOnes()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+        var staleOrder = await CreateOrderAsync(client, fake, "yk-bg-stale");
+        var freshOrder = await CreateOrderAsync(client, fake, "yk-bg-fresh");
+        fake.SetPayment(staleOrder.ProviderPaymentId!, SucceededPayment(staleOrder));
+        fake.SetPayment(freshOrder.ProviderPaymentId!, SucceededPayment(freshOrder));
+
+        var db = server.Services.GetRequiredService<InMemoryEconomyDatabase>();
+        db.PaymentOrders[staleOrder.OrderId].CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-5);
+
+        var service = server.Services.GetRequiredService<IPaymentService>();
+        var completed = await service.ReconcilePendingOrdersAsync();
+
+        Assert.Equal(1, completed);
+        Assert.Equal(PaymentOrderStatus.Pending, db.PaymentOrders[freshOrder.OrderId].Status);
+        Assert.DoesNotContain(freshOrder.ProviderPaymentId!, fake.RequestedPaymentIds);
+
+        var staleFetched = await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{staleOrder.OrderId:D}");
+        Assert.Equal(PaymentOrderStatus.Completed, staleFetched!.Status);
+        Assert.NotNull(staleFetched.CompletedAtUtc);
+        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledger = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        var entry = Assert.Single(ledger!);
+        Assert.Equal("payment", entry.Reason);
+        Assert.Equal(100L, entry.GalleonsDelta);
+        Assert.Equal(staleOrder.OrderId.ToString("D"), entry.ReferenceId);
+
+        var secondPass = await service.ReconcilePendingOrdersAsync();
+        Assert.Equal(0, secondPass);
+        Assert.Equal(PaymentOrderStatus.Pending, db.PaymentOrders[freshOrder.OrderId].Status);
+        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Single((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!, x => x.Reason == "payment");
+    }
+
+    [Fact]
+    public async Task ReconcilePendingOrders_WhenProviderDisabled_ReturnsZero()
+    {
+        using var server = CreateServer(yooKassaEnabled: false);
+        var service = server.Services.GetRequiredService<IPaymentService>();
+
+        Assert.Equal(0, await service.ReconcilePendingOrdersAsync());
+    }
+
+    [Fact]
+    public async Task ReconcilePendingOrders_WhenApiFails_ContinuesWithOtherOrders()
+    {
+        var fake = new FakeYooKassaApiClient();
+        using var server = CreateServerWithFake(fake);
+        using var client = await SignInDevAsync(server);
+        var failingOrder = await CreateOrderAsync(client, fake, "yk-bg-api-fail");
+        var healthyOrder = await CreateOrderAsync(client, fake, "yk-bg-api-healthy");
+        var db = server.Services.GetRequiredService<InMemoryEconomyDatabase>();
+        db.PaymentOrders[failingOrder.OrderId].CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-6);
+        db.PaymentOrders[healthyOrder.OrderId].CreatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-5);
+
+        fake.SetPaymentException(failingOrder.ProviderPaymentId!, new HttpRequestException("boom"));
+        fake.SetPayment(healthyOrder.ProviderPaymentId!, SucceededPayment(healthyOrder));
+
+        var service = server.Services.GetRequiredService<IPaymentService>();
+        var completed = await service.ReconcilePendingOrdersAsync();
+
+        Assert.Equal(1, completed);
+        Assert.Equal(PaymentOrderStatus.Pending, db.PaymentOrders[failingOrder.OrderId].Status);
+        var healthyFetched = await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{healthyOrder.OrderId:D}");
+        Assert.Equal(PaymentOrderStatus.Completed, healthyFetched!.Status);
+        Assert.NotNull(healthyFetched.CompletedAtUtc);
+        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledger = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        var entry = Assert.Single(ledger!);
+        Assert.Equal("payment", entry.Reason);
+        Assert.Equal(healthyOrder.OrderId.ToString("D"), entry.ReferenceId);
+
+        fake.SetPayment(failingOrder.ProviderPaymentId!, SucceededPayment(failingOrder));
+        var recovered = await service.ReconcilePendingOrdersAsync();
+
+        Assert.Equal(1, recovered);
+        Assert.Equal(PaymentOrderStatus.Completed, db.PaymentOrders[failingOrder.OrderId].Status);
+        Assert.Equal(200L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledgerAfterRecovery = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        Assert.Equal(2, ledgerAfterRecovery!.Count(x => x.Reason == "payment"));
+        Assert.Single(ledgerAfterRecovery, x => x.ReferenceId == failingOrder.OrderId.ToString("D"));
+        Assert.Single(ledgerAfterRecovery, x => x.ReferenceId == healthyOrder.OrderId.ToString("D"));
+    }
+
+    [Fact]
     public async Task Callback_PaymentCanceled_CancelsPendingOrder_Idempotently()
     {
         var fake = new FakeYooKassaApiClient();
@@ -456,6 +650,7 @@ public sealed class YooKassaTests
         using var server = CreateServerWithFake(fake);
         using var client = await SignInDevAsync(server);
         var order = await CreateOrderAsync(client, fake, "yk-cancel-bad-status");
+        fake.SetPayment(order.ProviderPaymentId!, SucceededPayment(order) with { Status = "pending", Paid = false });
 
         var response = await PostPaymentEventAsync(server, "payment.canceled", order.ProviderPaymentId!, order.OrderId);
         await AssertErrorAsync(response, HttpStatusCode.BadRequest, "payment_verification_failed");
@@ -600,6 +795,7 @@ public sealed class YooKassaTests
         using var server = CreateServerWithFake(fake);
         using var client = await SignInDevAsync(server);
         var order = await CreateOrderAsync(client, fake, "yk-unknown-event");
+        fake.SetPayment(order.ProviderPaymentId!, SucceededPayment(order) with { Status = "waiting_for_capture", Paid = false });
 
         var response = await PostPaymentEventAsync(
             server,
@@ -645,7 +841,8 @@ public sealed class YooKassaTests
             HttpStatusCode.InternalServerError,
             "temporary_storage_failure");
 
-        Assert.Equal(PaymentOrderStatus.Pending, (await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{order.OrderId:D}"))!.Status);
+        var db = server.Services.GetRequiredService<InMemoryEconomyDatabase>();
+        Assert.Equal(PaymentOrderStatus.Pending, db.PaymentOrders[order.OrderId].Status);
         Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
 
         store.CompleteFailure = null;
@@ -1313,11 +1510,23 @@ public sealed class YooKassaTests
             get { lock (_gate) return _requestedRefundIds.ToArray(); }
         }
 
-        public void SetPayment(string paymentId, YooKassaPaymentInfo? payment) =>
-            _getPayment = id => string.Equals(id, paymentId, StringComparison.Ordinal) ? payment : null;
+        public void SetPayment(string paymentId, YooKassaPaymentInfo? payment)
+        {
+            lock (_gate)
+            {
+                var previous = _getPayment;
+                _getPayment = id => string.Equals(id, paymentId, StringComparison.Ordinal) ? payment : previous(id);
+            }
+        }
 
-        public void SetPaymentException(string paymentId, Exception exception) =>
-            _getPayment = id => string.Equals(id, paymentId, StringComparison.Ordinal) ? throw exception : null;
+        public void SetPaymentException(string paymentId, Exception exception)
+        {
+            lock (_gate)
+            {
+                var previous = _getPayment;
+                _getPayment = id => string.Equals(id, paymentId, StringComparison.Ordinal) ? throw exception : previous(id);
+            }
+        }
 
         public void SetRefund(string refundId, YooKassaRefundInfo? refund) =>
             _getRefund = id => string.Equals(id, refundId, StringComparison.Ordinal) ? refund : null;

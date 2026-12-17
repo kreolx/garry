@@ -99,6 +99,7 @@ public static class PaymentsModule
         services.TryAddSingleton<IYooKassaNotificationVerifier, YooKassaNotificationVerifier>();
         services.TryAddSingleton<YooKassaNotificationHandler>();
         services.TryAddSingleton<IPaymentsModule, PaymentsModuleMarker>();
+        services.AddHostedService<PaymentReconciliationService>();
         return services;
     }
 

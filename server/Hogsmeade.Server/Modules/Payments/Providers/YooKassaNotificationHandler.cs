@@ -25,6 +25,10 @@ public sealed class YooKassaNotificationHandler(
             var notification = await verifier.VerifyNotificationAsync(context, cancellationToken);
             if (!notification.IsValid)
             {
+                logger?.LogWarning(
+                    "Rejected invalid YooKassa notification: {ErrorCode} {ErrorMessage}",
+                    notification.ErrorCode,
+                    notification.ErrorMessage);
                 return ErrorResult(
                     StatusCodes.Status400BadRequest,
                     notification.ErrorCode ?? "invalid_notification",
@@ -39,9 +43,22 @@ public sealed class YooKassaNotificationHandler(
                         YooKassaPaymentProvider.ProviderName,
                         paymentCallback,
                         cancellationToken);
-                    return completion.Success
-                        ? Results.Ok()
-                        : ErrorResult(StatusCodes.Status400BadRequest, ToErrorCode(completion.ErrorCode), completion.Message ?? "Не удалось обработать платёж.");
+                    if (completion.Success)
+                    {
+                        logger?.LogInformation(
+                            "Processed YooKassa payment.succeeded for payment {PaymentId} and order {OrderId}.",
+                            notification.PaymentId,
+                            notification.Callback?.OrderId);
+                        return Results.Ok();
+                    }
+
+                    logger?.LogWarning(
+                        "Failed to process YooKassa payment.succeeded for payment {PaymentId} and order {OrderId}: {ErrorCode} {Message}",
+                        notification.PaymentId,
+                        notification.Callback?.OrderId,
+                        completion.ErrorCode,
+                        completion.Message);
+                    return ErrorResult(StatusCodes.Status400BadRequest, ToErrorCode(completion.ErrorCode), completion.Message ?? "Не удалось обработать платёж.");
                 }
 
                 case YooKassaNotificationKind.PaymentCanceled when notification.Callback is { } cancelCallback:

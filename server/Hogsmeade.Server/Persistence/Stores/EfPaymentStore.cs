@@ -284,6 +284,26 @@ public sealed class EfPaymentStore(
         return GetOrderInternalAsync(orderId, null, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<PaymentOrderDto>> ListPendingOrdersAsync(
+        string provider,
+        DateTimeOffset olderThanUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var clampedLimit = Math.Clamp(limit, 1, 500);
+        var orders = await db.PaymentOrders
+            .AsNoTracking()
+            .Where(x => x.Provider == provider
+                && x.Status == PaymentOrderStatus.Pending
+                && x.ProviderPaymentId != null
+                && x.CreatedAtUtc <= olderThanUtc)
+            .OrderBy(x => x.CreatedAtUtc)
+            .Take(clampedLimit)
+            .ToListAsync(cancellationToken);
+        return orders.Select(x => PaymentDomain.ToDto(x)).ToList();
+    }
+
     public async Task<PaymentCallbackResultDto> CompleteOrderAsync(
         string provider,
         VerifiedPaymentCallback callback,

@@ -264,6 +264,8 @@ class HogsmeadeApp {
       // Wallet will also arrive over WebSocket WalletBalance.
     }
 
+    this.yooKassaModal?.resumePendingOrder();
+
     this.hudTimer = window.setInterval(() => this.hud?.update(), 250);
   }
 

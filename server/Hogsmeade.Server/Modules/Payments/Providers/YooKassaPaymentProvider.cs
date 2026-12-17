@@ -67,6 +67,40 @@ public sealed class YooKassaPaymentProvider(
         return new ProviderCallbackResult(PaymentProviderStatus.Available, notification.Callback);
     }
 
+    public async Task<VerifiedPaymentCallback?> GetVerifiedCompletionAsync(
+        PaymentOrderDto order,
+        CancellationToken cancellationToken)
+    {
+        if (!IsEnabled
+            || string.IsNullOrWhiteSpace(order.ProviderPaymentId)
+            || order.Status != PaymentOrderStatus.Pending)
+        {
+            return null;
+        }
+
+        var payment = await apiClient.GetPaymentAsync(order.ProviderPaymentId, cancellationToken);
+        if (payment is null)
+        {
+            return null;
+        }
+
+        if (!string.Equals(payment.Id, order.ProviderPaymentId, StringComparison.Ordinal)
+            || payment.OrderId != order.OrderId
+            || !string.Equals(payment.Status, "succeeded", StringComparison.Ordinal)
+            || !payment.Paid
+            || payment.AmountMinorUnits != order.AmountMinorUnits
+            || !string.Equals(payment.Currency, order.Currency, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return new VerifiedPaymentCallback(
+            order.OrderId,
+            payment.Id,
+            payment.AmountMinorUnits,
+            payment.Currency);
+    }
+
     internal static bool IsVkMiniAppSession(ClaimsPrincipal? user) =>
         string.Equals(user?.FindFirstValue(AuthModule.ProviderClaim), "vk_mini_app", StringComparison.Ordinal);
 }

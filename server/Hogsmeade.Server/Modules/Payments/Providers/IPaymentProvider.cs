@@ -28,6 +28,9 @@ public interface IPaymentProvider
     bool IsEnabled { get; }
     Task<ProviderCreateOrderResult> CreateOrderAsync(PaymentOrder order, PaymentPackageDto package, CancellationToken cancellationToken);
     Task<ProviderCallbackResult> VerifyCallbackAsync(HttpContext context, CancellationToken cancellationToken);
+
+    Task<VerifiedPaymentCallback?> GetVerifiedCompletionAsync(PaymentOrderDto order, CancellationToken cancellationToken) =>
+        Task.FromResult<VerifiedPaymentCallback?>(null);
 }
 
 public interface IPaymentProviderResolver

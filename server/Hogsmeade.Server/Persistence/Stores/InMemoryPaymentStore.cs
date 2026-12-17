@@ -258,6 +258,36 @@ public sealed class InMemoryPaymentStore(InMemoryEconomyDatabase database) : IPa
         return database.PaymentOrders.TryGetValue(orderId, out var order) ? PaymentDomain.ToDto(order) : null;
     }
 
+    public Task<IReadOnlyList<PaymentOrderDto>> ListPendingOrdersAsync(
+        string provider,
+        DateTimeOffset olderThanUtc,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var clampedLimit = Math.Clamp(limit, 1, 500);
+        PaymentOrder[] snapshot;
+        try
+        {
+            snapshot = database.PaymentOrders.Values.ToArray();
+        }
+        catch (InvalidOperationException)
+        {
+            return Task.FromResult<IReadOnlyList<PaymentOrderDto>>([]);
+        }
+
+        IReadOnlyList<PaymentOrderDto> orders = snapshot
+            .Where(x => string.Equals(x.Provider, provider, StringComparison.Ordinal)
+                && x.Status == PaymentOrderStatus.Pending
+                && !string.IsNullOrWhiteSpace(x.ProviderPaymentId)
+                && x.CreatedAtUtc <= olderThanUtc)
+            .OrderBy(x => x.CreatedAtUtc)
+            .Take(clampedLimit)
+            .Select(x => PaymentDomain.ToDto(x))
+            .ToList();
+        return Task.FromResult(orders);
+    }
+
     public async Task<PaymentCallbackResultDto> CompleteOrderAsync(
         string provider,
         VerifiedPaymentCallback callback,

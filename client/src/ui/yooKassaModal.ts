@@ -6,6 +6,11 @@ import { button, clear, createRulesLink, el, formatNumber } from './dom';
 
 const PENDING_ORDER_KEY = 'hogsmeade.pendingYooKassaOrder';
 
+type OrderSyncResult =
+  | { kind: 'synced'; order: PaymentOrderDto }
+  | { kind: 'not-found' }
+  | { kind: 'error'; error: unknown };
+
 export class YooKassaModal {
   private readonly root: HTMLElement;
   private readonly audio: AudioManager;
@@ -16,6 +21,8 @@ export class YooKassaModal {
   private currentOrder: PaymentOrderDto | null = null;
   private rulesAccepted = false;
   private refreshing = false;
+  private resumePendingOrderActive = false;
+  private readonly announcedOrderTransitions = new Set<string>();
 
   constructor(root: HTMLElement, audio: AudioManager) {
     this.root = root;
@@ -24,6 +31,17 @@ export class YooKassaModal {
 
   get isOpen(): boolean {
     return this.backdrop !== null;
+  }
+
+  resumePendingOrder(): void {
+    if (this.resumePendingOrderActive) return;
+    const pendingOrderId = readPendingOrderId();
+    if (!pendingOrderId) return;
+
+    this.resumePendingOrderActive = true;
+    void this.pollPendingOrder(pendingOrderId).finally(() => {
+      this.resumePendingOrderActive = false;
+    });
   }
 
   open(): void {
@@ -201,7 +219,32 @@ export class YooKassaModal {
     await this.render();
   }
 
-  private async syncOrderFromServer(orderId: string): Promise<void> {
+  private async pollPendingOrder(orderId: string): Promise<void> {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      if (readPendingOrderId() !== orderId) return;
+
+      const result = await this.syncOrderFromServer(orderId, false);
+      if (result.kind === 'not-found') return;
+      if (result.kind === 'error') {
+        if (result.error instanceof ApiError) {
+          if (result.error.status === 401 || result.error.status === 403) return;
+          if (!isRetryableHttpStatus(result.error.status)) return;
+        }
+      } else {
+        if (this.backdrop !== null) {
+          await this.render();
+        }
+        if (result.order.status !== 'pending') return;
+      }
+
+      if (readPendingOrderId() !== orderId) return;
+      if (attempt < 29) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, 2000));
+      }
+    }
+  }
+
+  private async syncOrderFromServer(orderId: string, emitErrorNotice = true): Promise<OrderSyncResult> {
     try {
       const order = await api.getPaymentOrder(orderId);
       const previous = this.currentOrder?.orderId === order.orderId ? this.currentOrder : null;
@@ -209,7 +252,9 @@ export class YooKassaModal {
 
       if (order.status === 'completed') {
         clearPendingOrderId();
-        if (previous?.status !== 'completed') {
+        const announcementKey = `${order.orderId}:${order.status}`;
+        if (previous?.status !== 'completed' && !this.announcedOrderTransitions.has(announcementKey)) {
+          this.announcedOrderTransitions.add(announcementKey);
           this.audio.play('purchase');
           try {
             const wallet = await api.getWallet();
@@ -227,24 +272,30 @@ export class YooKassaModal {
             tone: 'success',
           });
         }
-        return;
+        return { kind: 'synced', order };
       }
 
       if (order.status === 'refunded' || order.status === 'cancelled' || order.status === 'failed') {
         clearPendingOrderId();
-        if (previous?.status !== order.status) {
+        const announcementKey = `${order.orderId}:${order.status}`;
+        if (previous?.status !== order.status && !this.announcedOrderTransitions.has(announcementKey)) {
+          this.announcedOrderTransitions.add(announcementKey);
           worldStore.emit('notice', { message: `Заказ ${statusLabel(order.status).toLowerCase()}.`, tone: 'info' });
         }
       }
+      return { kind: 'synced', order };
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         clearPendingOrderId();
         if (this.currentOrder?.orderId === orderId) {
           this.currentOrder = null;
         }
-        return;
+        return { kind: 'not-found' };
       }
-      worldStore.emit('notice', { message: describeError(error), tone: 'error' });
+      if (emitErrorNotice) {
+        worldStore.emit('notice', { message: describeError(error), tone: 'error' });
+      }
+      return { kind: 'error', error };
     }
   }
 

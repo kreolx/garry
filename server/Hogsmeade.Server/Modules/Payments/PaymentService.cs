@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.Payments.Providers;
 using Hogsmeade.Server.Persistence.Entities;
@@ -18,12 +19,15 @@ public interface IPaymentService
     Task<PaymentCallbackResultDto> ProcessVerifiedCallbackAsync(string provider, VerifiedPaymentCallback callback, CancellationToken cancellationToken = default);
 
     Task<PaymentCallbackResultDto> ProcessRefundAsync(string provider, VerifiedPaymentCallback callback, CancellationToken cancellationToken = default);
+
+    Task<int> ReconcilePendingOrdersAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed class PaymentService(
     IPaymentStore store,
     IPaymentCatalog catalog,
-    IPaymentProviderResolver providers) : IPaymentService
+    IPaymentProviderResolver providers,
+    ILogger<PaymentService>? logger = null) : IPaymentService
 {
     public IReadOnlyList<PaymentPackageDto> GetPackages() => catalog.Packages;
 
@@ -138,7 +142,117 @@ public sealed class PaymentService(
         }
 
         var order = await store.GetOrderAsync(playerId, orderId, cancellationToken);
-        return order is null ? null : Enrich(order);
+        if (order is null)
+        {
+            return null;
+        }
+
+        if (order.Status == PaymentOrderStatus.Pending && !string.IsNullOrWhiteSpace(order.ProviderPaymentId))
+        {
+            _ = await TryReconcilePendingOrderAsync(order, cancellationToken);
+            order = await store.GetOrderAsync(playerId, orderId, cancellationToken) ?? order;
+        }
+
+        return Enrich(order);
+    }
+
+    public async Task<int> ReconcilePendingOrdersAsync(CancellationToken cancellationToken = default)
+    {
+        var provider = providers.Find(YooKassaPaymentProvider.ProviderName);
+        if (provider is null || !provider.IsEnabled)
+        {
+            return 0;
+        }
+
+        var olderThanUtc = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(30);
+        var orders = await store.ListPendingOrdersAsync(provider.Name, olderThanUtc, 100, cancellationToken);
+        var completed = 0;
+        var failed = 0;
+        foreach (var order in orders)
+        {
+            try
+            {
+                if (await TryReconcilePendingOrderAsync(order, cancellationToken))
+                {
+                    completed++;
+                }
+            }
+            catch (Exception ex) when (ex is DbException or TimeoutException or HttpRequestException
+                || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                failed++;
+                logger?.LogWarning(
+                    ex,
+                    "Failed to reconcile pending payment order {OrderId} during background reconciliation.",
+                    order.OrderId);
+            }
+        }
+
+        if (completed > 0)
+        {
+            logger?.LogInformation(
+                "Background payment reconciliation completed {Completed} of {Total} pending orders.",
+                completed,
+                orders.Count);
+        }
+
+        if (failed > 0)
+        {
+            logger?.LogWarning(
+                "Background payment reconciliation failed for {Failed} of {Total} pending orders.",
+                failed,
+                orders.Count);
+        }
+
+        return completed;
+    }
+
+    private async Task<bool> TryReconcilePendingOrderAsync(PaymentOrderDto order, CancellationToken cancellationToken)
+    {
+        var provider = providers.Find(order.Provider);
+        if (provider is null || !provider.IsEnabled)
+        {
+            return false;
+        }
+
+        VerifiedPaymentCallback? callback;
+        try
+        {
+            callback = await provider.GetVerifiedCompletionAsync(order, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger?.LogWarning(
+                ex,
+                "Failed to reconcile pending payment order {OrderId} via provider {Provider}; returning stored state.",
+                order.OrderId,
+                provider.Name);
+            return false;
+        }
+
+        if (callback is null)
+        {
+            return false;
+        }
+
+        var result = await ProcessVerifiedCallbackAsync(provider.Name, callback, cancellationToken);
+        if (result is null || !result.Success)
+        {
+            logger?.LogWarning(
+                "Reconciliation of payment order {OrderId} via provider {Provider} did not complete: {ErrorCode} {Message}",
+                order.OrderId,
+                provider.Name,
+                result?.ErrorCode,
+                result?.Message);
+            return false;
+        }
+
+        logger?.LogInformation(
+            "Reconciled pending payment order {OrderId} via provider {Provider} with payment {ProviderPaymentId}.",
+            order.OrderId,
+            provider.Name,
+            callback.ProviderPaymentId);
+        return true;
     }
 
     public async Task<PaymentCallbackResultDto> HandleCallbackAsync(

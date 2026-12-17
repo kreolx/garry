@@ -53,4 +53,11 @@ public interface IPaymentStore
         string provider,
         VerifiedPaymentCallback callback,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PaymentOrderDto>> ListPendingOrdersAsync(
+        string provider,
+        DateTimeOffset olderThanUtc,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<PaymentOrderDto>>([]);
 }
