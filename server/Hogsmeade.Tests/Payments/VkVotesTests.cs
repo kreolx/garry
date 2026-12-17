@@ -124,7 +124,7 @@ public sealed class VkVotesTests
             Assert.Equal(14L, response.GetProperty("price").GetInt64());
         }
 
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
 
         var chargeParams = BaseParams(item, "order_status_change", "2044594");
         chargeParams["status"] = "chargeable";
@@ -141,14 +141,14 @@ public sealed class VkVotesTests
         var completedOrder = await client.GetFromJsonAsync<PaymentOrderDto>($"/api/payments/orders/{order.OrderId:D}");
         Assert.Equal(PaymentOrderStatus.Completed, completedOrder!.Status);
         Assert.Equal("vk_votes:live:2044594", completedOrder.ProviderPaymentId);
-        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(125L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
 
         var replay = await PostNotificationAsync(server, chargeParams);
         using (var doc = await ReadJsonAsync(replay))
         {
             Assert.Equal(2044594L, doc.RootElement.GetProperty("response").GetProperty("order_id").GetInt64());
         }
-        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(125L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
         var ledger = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
         Assert.Single(ledger!, x => x.Reason == "payment");
     }
@@ -167,7 +167,7 @@ public sealed class VkVotesTests
         var response = await PostNotificationAsync(server, tampered, signWith: parameters);
 
         await AssertVkErrorAsync(response, 10);
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class VkVotesTests
 
         var response = await PostNotificationAsync(server, parameters);
         await AssertVkErrorAsync(response, 22);
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class VkVotesTests
 
         var response = await PostNotificationAsync(server, parameters);
         await AssertVkErrorAsync(response, 11);
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
     }
 
     [Fact]
@@ -327,13 +327,13 @@ public sealed class VkVotesTests
         faultyStore.ThrowOnRead = false;
         faultyStore.ThrowOnComplete = true;
         await AssertVkRetryableError2Async(await PostNotificationAsync(server, charge));
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
 
         faultyStore.ThrowOnComplete = false;
         var recovered = await PostNotificationAsync(server, charge);
         using var doc = await ReadJsonAsync(recovered);
         Assert.Equal(order.AppOrderId!.Value, doc.RootElement.GetProperty("response").GetProperty("app_order_id").GetInt64());
-        Assert.Equal(100L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        Assert.Equal(125L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
     }
 
     private static async Task AssertVkRetryableError2Async(HttpResponseMessage response)

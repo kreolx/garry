@@ -1798,7 +1798,7 @@ body {
   }
 
   html.touch-device .hud-bottom {
-    bottom: calc(126px + var(--safe-bottom));
+    bottom: calc(10px + var(--safe-bottom));
   }
 
   .hud-spell-bar {

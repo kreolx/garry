@@ -157,8 +157,12 @@ public sealed class YooKassaTests
         Assert.Equal(0, fake.CreateCallCount);
         Assert.Empty(server.Services.GetRequiredService<InMemoryEconomyDatabase>().PaymentOrders);
         Assert.Empty(server.Services.GetRequiredService<InMemoryEconomyDatabase>().LedgerEntries);
-        Assert.Equal(0L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
-        Assert.Empty((await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger"))!);
+        Assert.Equal(25L, (await client.GetFromJsonAsync<WalletDto>("/api/economy/wallet"))!.Galleons);
+        var ledger = await client.GetFromJsonAsync<List<LedgerEntryDto>>("/api/economy/ledger");
+        var welcomeBonus = Assert.Single(ledger!);
+        Assert.Equal("welcome_bonus", welcomeBonus.Reason);
+        Assert.Equal(25L, welcomeBonus.GalleonsDelta);
+        Assert.DoesNotContain(ledger!, x => x.Reason == "payment");
     }
 
     [Fact]

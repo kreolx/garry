@@ -26,9 +26,28 @@ public sealed class EfEconomyStore(
             }
 
             var now = PostgresTransactionRunner.UtcNow();
+            var accountProvider = await db.Accounts
+                .AsNoTracking()
+                .Where(x => x.Id == playerId)
+                .Select(x => x.Provider)
+                .SingleOrDefaultAsync(ct);
             await EnsureAccountAsync(db, playerId, displayName, now, ct);
             var wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
-            db.Wallets.Add(wallet);
+            if (EconomyDomain.IsWelcomeBonusEligible(accountProvider))
+            {
+                wallet.Galleons = EconomyDomain.WelcomeBonusGalleons;
+                wallet.Version = 1;
+                db.Wallets.Add(wallet);
+                db.LedgerEntries.Add(EconomyDomain.CreateWelcomeBonusLedgerEntry(
+                    playerId,
+                    InMemoryEconomyDatabase.ToDto(wallet),
+                    now));
+            }
+            else
+            {
+                db.Wallets.Add(wallet);
+            }
+
             await db.SaveChangesAsync(ct);
             return InMemoryEconomyDatabase.ToDto(wallet);
         }, logger, cancellationToken);

@@ -320,8 +320,22 @@ public sealed class InMemoryEconomyStore(
 
         if (!database.Wallets.TryGetValue(playerId, out var wallet))
         {
+            var provider = database.Accounts[playerId].Provider;
             wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
-            database.Wallets[playerId] = wallet;
+            if (EconomyDomain.IsWelcomeBonusEligible(provider))
+            {
+                wallet.Galleons = EconomyDomain.WelcomeBonusGalleons;
+                wallet.Version = 1;
+                database.Wallets[playerId] = wallet;
+                var walletDto = InMemoryEconomyDatabase.ToDto(wallet);
+                var entry = EconomyDomain.CreateWelcomeBonusLedgerEntry(playerId, walletDto, now);
+                database.LedgerByKey[(playerId, entry.IdempotencyKey)] = entry;
+                database.LedgerEntries.Add(entry);
+            }
+            else
+            {
+                database.Wallets[playerId] = wallet;
+            }
         }
 
         return wallet;

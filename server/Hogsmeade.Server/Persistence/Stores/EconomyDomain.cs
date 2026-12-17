@@ -37,6 +37,29 @@ internal static class EconomyDomain
     public const string DevGrantReason = "dev_grant";
     public const string PaymentReason = "payment";
     public const string PaymentRefundReason = "payment_refund";
+    public const string WelcomeBonusReason = "welcome_bonus";
+    public const string WelcomeBonusIdempotencyKey = "welcome_bonus";
+    public const long WelcomeBonusGalleons = 25;
+
+    public static bool IsWelcomeBonusEligible(string? accountProvider) =>
+        !string.IsNullOrWhiteSpace(accountProvider)
+        && !string.Equals(accountProvider, "dev", StringComparison.OrdinalIgnoreCase);
+
+    public static LedgerEntry CreateWelcomeBonusLedgerEntry(
+        Guid playerId,
+        WalletDto updatedWallet,
+        DateTimeOffset now) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            PlayerId = playerId,
+            IdempotencyKey = WelcomeBonusIdempotencyKey,
+            GalleonsDelta = WelcomeBonusGalleons,
+            TicketsDelta = 0,
+            Reason = WelcomeBonusReason,
+            ReferenceId = LedgerReceipt.EncodeGrant(updatedWallet.Galleons, updatedWallet.Tickets, updatedWallet.Version),
+            CreatedAtUtc = now,
+        };
 
     public static EconomyDecision<PurchaseResultDto> DecidePurchase(
         Guid playerId,

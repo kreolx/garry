@@ -52,9 +52,6 @@ const BACKGROUND_MUSIC_VOLUME = 0.22;
 export class AudioManager {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
-  private ambientGain: GainNode | null = null;
-  private ambientNodes: AudioNode[] = [];
-  private chimeTimer: ReturnType<typeof setTimeout> | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private readonly sampleBuffers = new Map<string, AudioBuffer>();
   private readonly sampleLoads = new Map<string, Promise<void>>();
@@ -89,7 +86,6 @@ export class AudioManager {
       this.noiseBuffer = this.createNoiseBuffer(this.context, 2.5);
       this.unlocked = true;
       this.loadSamples();
-      this.startAmbient();
     } catch {
       this.context = null;
     }
@@ -257,63 +253,6 @@ export class AudioManager {
     return true;
   }
 
-  private startAmbient(): void {
-    if (!this.context || !this.master || !this.noiseBuffer) return;
-    const ctx = this.context;
-    this.ambientGain = ctx.createGain();
-    this.ambientGain.gain.value = 0.18;
-    this.ambientGain.connect(this.master);
-
-    const wind = ctx.createBufferSource();
-    wind.buffer = this.noiseBuffer;
-    wind.loop = true;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 420;
-    filter.Q.value = 0.6;
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.08;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 180;
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-    wind.connect(filter);
-    filter.connect(this.ambientGain);
-    wind.start();
-    lfo.start();
-    this.ambientNodes.push(wind, filter, lfo, lfoGain);
-    this.scheduleChime();
-  }
-
-  private scheduleChime(): void {
-    if (!this.context || !this.ambientGain) return;
-    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-    const playChime = () => {
-      if (!this.context || !this.ambientGain) return;
-      const t = this.context.currentTime;
-      const root = scale[Math.floor(Math.random() * scale.length)];
-      this.ambientBell(root, t, 0.05);
-      if (Math.random() > 0.4) this.ambientBell(root * 1.5, t + 0.6, 0.03);
-      this.chimeTimer = setTimeout(playChime, 7000 + Math.random() * 8000);
-    };
-    this.chimeTimer = setTimeout(playChime, 2500);
-  }
-
-  private ambientBell(freq: number, start: number, gainValue: number): void {
-    if (!this.context || !this.ambientGain) return;
-    const osc = this.context.createOscillator();
-    const gain = this.context.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(gainValue, start + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
-    osc.connect(gain);
-    gain.connect(this.ambientGain);
-    osc.start(start);
-    osc.stop(start + 2.5);
-  }
-
   private tone(freq: number, duration: number, type: OscillatorType, volume: number, start: number, endFreq?: number): void {
     if (!this.context || !this.master) return;
     const osc = this.context.createOscillator();
@@ -367,14 +306,6 @@ export class AudioManager {
   dispose(): void {
     this.music?.pause();
     this.music = null;
-    if (this.chimeTimer !== null) clearTimeout(this.chimeTimer);
-    for (const node of this.ambientNodes) {
-      if ('stop' in node && typeof (node as AudioBufferSourceNode).stop === 'function') {
-        try { (node as AudioBufferSourceNode).stop(); } catch { /* ignore */ }
-      }
-      node.disconnect();
-    }
-    this.ambientNodes = [];
     if (this.context) void this.context.close();
     this.context = null;
     this.unlocked = false;
