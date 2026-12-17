@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Persistence.Stores;
 
 namespace Hogsmeade.Server.Modules.Duels;
 
@@ -90,10 +91,15 @@ public sealed class DuelService
     public const long ChallengeLifetimeMs = 30_000;
 
     private readonly object _sync = new();
-    private readonly Dictionary<string, DuelProfile> _profiles = new(StringComparer.Ordinal);
+    private readonly IDuelRatingStore _store;
     private readonly Dictionary<string, DuelChallengeState> _challengesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DuelState> _duelsById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _duelIdByPlayer = new(StringComparer.Ordinal);
+
+    public DuelService(IDuelRatingStore? store = null)
+    {
+        _store = store ?? new InMemoryDuelRatingStore();
+    }
 
     public bool TryCreateChallenge(
         string challengerId,
@@ -133,9 +139,6 @@ public sealed class DuelService
                 error = "Один из игроков уже участвует в дуэли или у него есть активный вызов.";
                 return false;
             }
-
-            EnsureProfile(challengerId, challengerName);
-            EnsureProfile(targetId, targetName);
 
             challenge = new DuelChallengeState(
                 $"duelch-{Guid.NewGuid():N}",
@@ -188,8 +191,6 @@ public sealed class DuelService
             }
 
             _challengesById.Remove(challengeId);
-            EnsureProfile(challenge.ChallengerId, challenge.ChallengerName);
-            EnsureProfile(challenge.TargetId, challenge.TargetName);
 
             var duel = new DuelState(
                 $"duel-{Guid.NewGuid():N}",
@@ -243,50 +244,54 @@ public sealed class DuelService
         }
     }
 
-    public DuelCompletion? CompleteDuel(string duelId, string winnerId)
+    public async Task<DuelCompletion?> CompleteDuelAsync(string duelId, string winnerId, CancellationToken cancellationToken = default)
     {
+        DuelState duel;
+        bool winnerIsA;
         lock (_sync)
         {
-            if (!_duelsById.TryGetValue(duelId, out var duel))
+            if (!_duelsById.TryGetValue(duelId, out var found))
             {
                 return null;
             }
 
-            var winnerIsA = string.Equals(winnerId, duel.PlayerAId, StringComparison.Ordinal);
-            var winnerIsB = string.Equals(winnerId, duel.PlayerBId, StringComparison.Ordinal);
+            winnerIsA = string.Equals(winnerId, found.PlayerAId, StringComparison.Ordinal);
+            var winnerIsB = string.Equals(winnerId, found.PlayerBId, StringComparison.Ordinal);
             if (!winnerIsA && !winnerIsB)
             {
                 return null;
             }
 
             RemoveDuelLocked(duelId);
-
-            var winnerIdResolved = winnerIsA ? duel.PlayerAId : duel.PlayerBId;
-            var winnerDuelName = winnerIsA ? duel.PlayerAName : duel.PlayerBName;
-            var loserIdResolved = winnerIsA ? duel.PlayerBId : duel.PlayerAId;
-            var loserDuelName = winnerIsA ? duel.PlayerBName : duel.PlayerAName;
-
-            var winnerProfile = EnsureProfile(winnerIdResolved, winnerDuelName);
-            var loserProfile = EnsureProfile(loserIdResolved, loserDuelName);
-
-            winnerProfile.Rating += WinnerRatingDelta;
-            winnerProfile.Wins += 1;
-            loserProfile.Losses += 1;
-
-            var winnerName = string.IsNullOrEmpty(winnerDuelName) ? winnerProfile.DisplayName : winnerDuelName;
-            var loserName = string.IsNullOrEmpty(loserDuelName) ? loserProfile.DisplayName : loserDuelName;
-
-            return new DuelCompletion(
-                duel,
-                winnerProfile.PlayerId,
-                winnerName,
-                loserProfile.PlayerId,
-                loserName,
-                winnerProfile.Rating,
-                loserProfile.Rating,
-                WinnerRatingDelta,
-                LoserRatingDelta);
+            duel = found;
         }
+
+        var winnerIdResolved = winnerIsA ? duel.PlayerAId : duel.PlayerBId;
+        var winnerDuelName = winnerIsA ? duel.PlayerAName : duel.PlayerBName;
+        var loserIdResolved = winnerIsA ? duel.PlayerBId : duel.PlayerAId;
+        var loserDuelName = winnerIsA ? duel.PlayerBName : duel.PlayerAName;
+
+        var (winnerRecord, loserRecord) = await _store.RecordResultAsync(
+            winnerIdResolved,
+            winnerDuelName,
+            loserIdResolved,
+            loserDuelName,
+            WinnerRatingDelta,
+            cancellationToken).ConfigureAwait(false);
+
+        var winnerName = string.IsNullOrEmpty(winnerDuelName) ? winnerRecord.DisplayName : winnerDuelName;
+        var loserName = string.IsNullOrEmpty(loserDuelName) ? loserRecord.DisplayName : loserDuelName;
+
+        return new DuelCompletion(
+            duel,
+            winnerRecord.PlayerId,
+            winnerName,
+            loserRecord.PlayerId,
+            loserName,
+            winnerRecord.Rating,
+            loserRecord.Rating,
+            WinnerRatingDelta,
+            LoserRatingDelta);
     }
 
     public DuelDisconnectResult RemovePlayer(string playerId)
@@ -322,51 +327,62 @@ public sealed class DuelService
         }
     }
 
-    public int GetRating(string playerId)
+    public async Task<int> GetRatingAsync(string playerId, CancellationToken cancellationToken = default)
     {
-        lock (_sync)
-        {
-            return _profiles.TryGetValue(playerId, out var profile) ? profile.Rating : DefaultRating;
-        }
+        var record = await _store.GetAsync(playerId, cancellationToken).ConfigureAwait(false);
+        return record?.Rating ?? DefaultRating;
     }
 
-    public DuelLeaderboard BuildLeaderboard(string selfPlayerId, string selfDisplayName)
+    public async Task<DuelLeaderboard> BuildLeaderboardAsync(
+        string selfPlayerId,
+        string selfDisplayName,
+        CancellationToken cancellationToken = default)
     {
-        lock (_sync)
+        var selfRecord = await _store.EnsureAsync(selfPlayerId, selfDisplayName, cancellationToken).ConfigureAwait(false);
+        var all = await _store.GetAllAsync(cancellationToken).ConfigureAwait(false);
+
+        var entries = new List<DuelRatingRecord>(all.Count + 1);
+        foreach (var record in all)
         {
-            var selfProfile = EnsureProfile(selfPlayerId, selfDisplayName);
-            var ordered = _profiles.Values
-                .OrderByDescending(p => p.Rating)
-                .ThenByDescending(p => p.Wins)
-                .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(p => p.PlayerId, StringComparer.Ordinal)
-                .ToList();
-
-            var leaderboard = new DuelLeaderboard();
-            var selfRank = 0;
-            for (var i = 0; i < ordered.Count; i++)
+            if (!string.Equals(record.PlayerId, selfPlayerId, StringComparison.Ordinal))
             {
-                var profile = ordered[i];
-                var rank = i + 1;
-                if (i < 20)
-                {
-                    leaderboard.Top.Add(ToRankEntry(profile, rank));
-                }
-
-                if (string.Equals(profile.PlayerId, selfPlayerId, StringComparison.Ordinal))
-                {
-                    selfRank = rank;
-                }
+                entries.Add(record);
             }
-
-            if (selfRank == 0)
-            {
-                selfRank = ordered.Count + 1;
-            }
-
-            leaderboard.Self = ToRankEntry(selfProfile, selfRank);
-            return leaderboard;
         }
+
+        entries.Add(selfRecord);
+
+        var ordered = entries
+            .OrderByDescending(p => p.Rating)
+            .ThenByDescending(p => p.Wins)
+            .ThenBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.PlayerId, StringComparer.Ordinal)
+            .ToList();
+
+        var leaderboard = new DuelLeaderboard();
+        var selfRank = 0;
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var record = ordered[i];
+            var rank = i + 1;
+            if (i < 20)
+            {
+                leaderboard.Top.Add(ToRankEntry(record, rank));
+            }
+
+            if (string.Equals(record.PlayerId, selfPlayerId, StringComparison.Ordinal))
+            {
+                selfRank = rank;
+            }
+        }
+
+        if (selfRank == 0)
+        {
+            selfRank = ordered.Count + 1;
+        }
+
+        leaderboard.Self = ToRankEntry(selfRecord, selfRank);
+        return leaderboard;
     }
 
     private void PruneExpiredChallenges(long nowMs)
@@ -439,38 +455,13 @@ public sealed class DuelService
         return duel;
     }
 
-    private DuelProfile EnsureProfile(string playerId, string displayName)
+    private static DuelRankEntry ToRankEntry(DuelRatingRecord record, int rank) => new()
     {
-        if (!_profiles.TryGetValue(playerId, out var profile))
-        {
-            profile = new DuelProfile(playerId);
-            _profiles[playerId] = profile;
-        }
-
-        if (!string.IsNullOrEmpty(displayName))
-        {
-            profile.DisplayName = displayName;
-        }
-
-        return profile;
-    }
-
-    private static DuelRankEntry ToRankEntry(DuelProfile profile, int rank) => new()
-    {
-        PlayerId = profile.PlayerId,
-        DisplayName = profile.DisplayName,
-        Rating = profile.Rating,
-        Wins = profile.Wins,
-        Losses = profile.Losses,
+        PlayerId = record.PlayerId,
+        DisplayName = record.DisplayName,
+        Rating = record.Rating,
+        Wins = record.Wins,
+        Losses = record.Losses,
         Rank = rank,
     };
-
-    private sealed class DuelProfile(string playerId)
-    {
-        public string PlayerId { get; } = playerId;
-        public string DisplayName { get; set; } = string.Empty;
-        public int Rating { get; set; } = DefaultRating;
-        public int Wins { get; set; }
-        public int Losses { get; set; }
-    }
 }

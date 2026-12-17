@@ -18,7 +18,7 @@ public sealed class DuelServiceTests
     }
 
     [Fact]
-    public void TryCreateChallenge_CreatesPendingChallengeWithLifetime_AndRegistersDefaultRatings()
+    public async Task TryCreateChallenge_CreatesPendingChallengeWithLifetime_AndRegistersDefaultRatings()
     {
         var service = new DuelService();
         const long nowMs = 1_000_000L;
@@ -35,8 +35,8 @@ public sealed class DuelServiceTests
         Assert.Equal(InstanceId, challenge.InstanceId);
         Assert.Equal("interior_1", challenge.InteriorId);
         Assert.Equal(nowMs + DuelService.ChallengeLifetimeMs, challenge.ExpiresAtUnixMs);
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_a"));
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_b"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_a"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_b"));
         Assert.False(service.TryGetDuelForPlayer("p_a", out _));
         Assert.False(service.TryGetDuelForPlayer("p_b", out _));
     }
@@ -125,7 +125,7 @@ public sealed class DuelServiceTests
     }
 
     [Fact]
-    public void Respond_Decline_RemovesChallengeWithoutStartingDuel()
+    public async Task Respond_Decline_RemovesChallengeWithoutStartingDuel()
     {
         var service = new DuelService();
         Assert.True(service.TryCreateChallenge("p_a", "Alice", "p_b", "Bob", InstanceId, InteriorId, 1000L, out var challenge, out _));
@@ -138,8 +138,8 @@ public sealed class DuelServiceTests
         Assert.False(service.TryGetDuelForPlayer("p_a", out _));
         Assert.False(service.TryGetDuelForPlayer("p_b", out _));
         Assert.Equal(DuelResponseStatus.NotFound, service.Respond(challenge.ChallengeId, "p_b", accept: false, nowMs: 1002L).Status);
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_a"));
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_b"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_a"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_b"));
     }
 
     [Fact]
@@ -208,12 +208,12 @@ public sealed class DuelServiceTests
     }
 
     [Fact]
-    public void CompleteDuel_AwardsWinnerRatingAndStats_AndLeavesLoserRatingUnchanged()
+    public async Task CompleteDuel_AwardsWinnerRatingAndStats_AndLeavesLoserRatingUnchanged()
     {
         var service = new DuelService();
         var duel = StartDuel(service, "p_a", "Alice", "p_b", "Bob", nowMs: 1000L);
 
-        var completion = service.CompleteDuel(duel.DuelId, "p_a");
+        var completion = await service.CompleteDuelAsync(duel.DuelId, "p_a");
 
         Assert.NotNull(completion);
         Assert.Equal(duel, completion.Duel);
@@ -225,13 +225,13 @@ public sealed class DuelServiceTests
         Assert.Equal(1000, completion.LoserRating);
         Assert.Equal(DuelService.WinnerRatingDelta, completion.WinnerDelta);
         Assert.Equal(DuelService.LoserRatingDelta, completion.LoserDelta);
-        Assert.Equal(1025, service.GetRating("p_a"));
-        Assert.Equal(1000, service.GetRating("p_b"));
+        Assert.Equal(1025, await service.GetRatingAsync("p_a"));
+        Assert.Equal(1000, await service.GetRatingAsync("p_b"));
         Assert.False(service.TryGetDuelForPlayer("p_a", out _));
         Assert.False(service.TryGetDuelForPlayer("p_b", out _));
         Assert.False(service.TryGetDuel(duel.DuelId, out _));
 
-        var board = service.BuildLeaderboard("p_b", "Bob");
+        var board = await service.BuildLeaderboardAsync("p_b", "Bob");
         var winnerEntry = Assert.Single(board.Top, entry => entry.PlayerId == "p_a");
         Assert.Equal(1, winnerEntry.Rank);
         Assert.Equal(1, winnerEntry.Wins);
@@ -245,34 +245,34 @@ public sealed class DuelServiceTests
 
         // Rematch: previous loser can win and overtake on wins tie-break.
         var rematch = StartDuel(service, "p_b", "Bob", "p_a", "Alice", nowMs: 2000L);
-        var rematchCompletion = service.CompleteDuel(rematch.DuelId, "p_b");
+        var rematchCompletion = await service.CompleteDuelAsync(rematch.DuelId, "p_b");
         Assert.NotNull(rematchCompletion);
         Assert.Equal(1025, rematchCompletion.WinnerRating);
         Assert.Equal(1025, rematchCompletion.LoserRating);
-        var tied = service.BuildLeaderboard("p_a", "Alice");
+        var tied = await service.BuildLeaderboardAsync("p_a", "Alice");
         Assert.Equal("p_a", tied.Top[0].PlayerId); // "Alice" < "Bob" when rating and wins are tied.
         Assert.Equal(1, tied.Top[0].Wins);
         Assert.Equal(1, tied.Top[0].Losses);
     }
 
     [Fact]
-    public void CompleteDuel_RejectsNonParticipantOrUnknownDuel_AndDoesNotCompleteTwice()
+    public async Task CompleteDuel_RejectsNonParticipantOrUnknownDuel_AndDoesNotCompleteTwice()
     {
         var service = new DuelService();
         var duel = StartDuel(service, "p_a", "Alice", "p_b", "Bob", nowMs: 1000L);
 
-        Assert.Null(service.CompleteDuel("duel-missing", "p_a"));
-        Assert.Null(service.CompleteDuel(duel.DuelId, "p_intruder"));
+        Assert.Null(await service.CompleteDuelAsync("duel-missing", "p_a"));
+        Assert.Null(await service.CompleteDuelAsync(duel.DuelId, "p_intruder"));
         Assert.True(service.TryGetDuelForPlayer("p_a", out _));
 
-        Assert.NotNull(service.CompleteDuel(duel.DuelId, "p_b"));
-        Assert.Null(service.CompleteDuel(duel.DuelId, "p_b"));
-        Assert.Equal(1025, service.GetRating("p_b"));
-        Assert.Equal(1000, service.GetRating("p_a"));
+        Assert.NotNull(await service.CompleteDuelAsync(duel.DuelId, "p_b"));
+        Assert.Null(await service.CompleteDuelAsync(duel.DuelId, "p_b"));
+        Assert.Equal(1025, await service.GetRatingAsync("p_b"));
+        Assert.Equal(1000, await service.GetRatingAsync("p_a"));
     }
 
     [Fact]
-    public void CancelDuel_RemovesActiveDuelWithoutChangingRatingsOrStats()
+    public async Task CancelDuel_RemovesActiveDuelWithoutChangingRatingsOrStats()
     {
         var service = new DuelService();
         var duel = StartDuel(service, "p_a", "Alice", "p_b", "Bob", nowMs: 1000L);
@@ -283,16 +283,21 @@ public sealed class DuelServiceTests
         Assert.Null(service.CancelDuel(duel.DuelId));
         Assert.False(service.TryGetDuelForPlayer("p_a", out _));
         Assert.False(service.TryGetDuelForPlayer("p_b", out _));
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_a"));
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_b"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_a"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_b"));
 
-        var board = service.BuildLeaderboard("p_a", "Alice");
+        // Challenges/cancelled duels do not persist profiles; ensure both participants before reading the board.
+        await service.BuildLeaderboardAsync("p_b", "Bob");
+        var board = await service.BuildLeaderboardAsync("p_a", "Alice");
+        Assert.Equal(2, board.Top.Count);
         Assert.All(board.Top, entry =>
         {
             Assert.Equal(0, entry.Wins);
             Assert.Equal(0, entry.Losses);
             Assert.Equal(DuelService.DefaultRating, entry.Rating);
         });
+        Assert.Contains(board.Top, entry => entry.PlayerId == "p_a" && entry.DisplayName == "Alice");
+        Assert.Contains(board.Top, entry => entry.PlayerId == "p_b" && entry.DisplayName == "Bob");
 
         Assert.True(service.TryCreateChallenge("p_a", "Alice", "p_b", "Bob", InstanceId, InteriorId, 1500L, out _, out _));
     }
@@ -324,7 +329,7 @@ public sealed class DuelServiceTests
     }
 
     [Fact]
-    public void RemovePlayer_CancelsActiveDuelWithoutAffectingOtherDuelsOrRatings()
+    public async Task RemovePlayer_CancelsActiveDuelWithoutAffectingOtherDuelsOrRatings()
     {
         var service = new DuelService();
         var ab = StartDuel(service, "p_a", "Alice", "p_b", "Bob", nowMs: 1000L);
@@ -339,36 +344,36 @@ public sealed class DuelServiceTests
         Assert.False(service.TryGetDuelForPlayer("p_b", out _));
         Assert.True(service.TryGetDuelForPlayer("p_c", out var carolDuel));
         Assert.Equal(cd.DuelId, carolDuel.DuelId);
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_a"));
-        Assert.Equal(DuelService.DefaultRating, service.GetRating("p_b"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_a"));
+        Assert.Equal(DuelService.DefaultRating, await service.GetRatingAsync("p_b"));
     }
 
     [Fact]
-    public void BuildLeaderboard_OrdersByRatingThenWinsThenDisplayNameThenPlayerId()
+    public async Task BuildLeaderboard_OrdersByRatingThenWinsThenDisplayNameThenPlayerId()
     {
         var service = new DuelService();
         var zedFirst = StartDuel(service, "p_zed", "Zed", "p_bag", "Bag", nowMs: 1000L);
-        service.CompleteDuel(zedFirst.DuelId, "p_zed");
+        await service.CompleteDuelAsync(zedFirst.DuelId, "p_zed");
         var zedSecond = StartDuel(service, "p_zed", "Zed", "p_bag", "Bag", nowMs: 2000L);
-        service.CompleteDuel(zedSecond.DuelId, "p_zed");
+        await service.CompleteDuelAsync(zedSecond.DuelId, "p_zed");
 
         var amyWins = StartDuel(service, "p_amy", "amy", "p_bag", "Bag", nowMs: 3000L);
-        service.CompleteDuel(amyWins.DuelId, "p_amy");
+        await service.CompleteDuelAsync(amyWins.DuelId, "p_amy");
         for (var i = 0; i < 3; i++)
         {
             var amyLoss = StartDuel(service, "p_amy", "amy", "p_foe", "Foe", nowMs: 4000L + i);
-            service.CompleteDuel(amyLoss.DuelId, "p_foe");
+            await service.CompleteDuelAsync(amyLoss.DuelId, "p_foe");
         }
 
         var bobWins = StartDuel(service, "p_bob", "Bob", "p_bag", "Bag", nowMs: 5000L);
-        service.CompleteDuel(bobWins.DuelId, "p_bob");
+        await service.CompleteDuelAsync(bobWins.DuelId, "p_bob");
 
         // Same rating (1000) and same wins (0): ordinal-ignore-case name, then ordinal player id.
-        service.BuildLeaderboard("p_same_b", "Same");
-        service.BuildLeaderboard("p_same_a", "Same");
-        service.BuildLeaderboard("p_new", "New");
+        await service.BuildLeaderboardAsync("p_same_b", "Same");
+        await service.BuildLeaderboardAsync("p_same_a", "Same");
+        await service.BuildLeaderboardAsync("p_new", "New");
 
-        var board = service.BuildLeaderboard("p_zed", "ZedRenamed");
+        var board = await service.BuildLeaderboardAsync("p_zed", "ZedRenamed");
 
         // "Foe" has 1075 rating (3 wins against Amy).
         Assert.Equal(
@@ -385,18 +390,18 @@ public sealed class DuelServiceTests
     }
 
     [Fact]
-    public void BuildLeaderboard_CapsTopAtTwenty_AndReturnsPersonalizedSelfOutsideTop()
+    public async Task BuildLeaderboard_CapsTopAtTwenty_AndReturnsPersonalizedSelfOutsideTop()
     {
         var service = new DuelService();
         for (var i = 0; i < 24; i++)
         {
-            service.BuildLeaderboard($"p_{i:D2}", $"Player{i:D2}");
+            await service.BuildLeaderboardAsync($"p_{i:D2}", $"Player{i:D2}");
         }
 
         var decisive = StartDuel(service, "p_24", "Player24", "p_00", "Player00", nowMs: 1000L);
-        service.CompleteDuel(decisive.DuelId, "p_24");
+        await service.CompleteDuelAsync(decisive.DuelId, "p_24");
 
-        var board = service.BuildLeaderboard("p_23", "Player23");
+        var board = await service.BuildLeaderboardAsync("p_23", "Player23");
 
         Assert.Equal(20, board.Top.Count);
         for (var i = 0; i < board.Top.Count; i++)
@@ -416,7 +421,7 @@ public sealed class DuelServiceTests
         Assert.Equal(25, board.Self.Rank);
         Assert.Equal(DuelService.DefaultRating, board.Self.Rating);
 
-        var newcomer = service.BuildLeaderboard("p_25", "Player25");
+        var newcomer = await service.BuildLeaderboardAsync("p_25", "Player25");
         Assert.Equal(26, newcomer.Self.Rank);
         Assert.Equal(DuelService.DefaultRating, newcomer.Self.Rating);
         Assert.Equal(0, newcomer.Self.Wins);

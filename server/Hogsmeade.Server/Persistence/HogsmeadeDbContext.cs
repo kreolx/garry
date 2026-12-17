@@ -13,6 +13,7 @@ public sealed class HogsmeadeDbContext(DbContextOptions<HogsmeadeDbContext> opti
     public DbSet<PaymentOrder> PaymentOrders => Set<PaymentOrder>();
     public DbSet<SnowDelta> SnowDeltas => Set<SnowDelta>();
     public DbSet<PlayerCheckpoint> PlayerCheckpoints => Set<PlayerCheckpoint>();
+    public DbSet<DuelRating> DuelRatings => Set<DuelRating>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

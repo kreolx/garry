@@ -89,6 +89,51 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.DuelRating", b =>
+                {
+                    b.Property<string>("PlayerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("player_id");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("display_name");
+
+                    b.Property<int>("Losses")
+                        .HasColumnType("integer")
+                        .HasColumnName("losses");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer")
+                        .HasColumnName("rating");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("integer")
+                        .HasColumnName("wins");
+
+                    b.HasKey("PlayerId")
+                        .HasName("pk_duel_ratings");
+
+                    b.HasIndex("Rating", "Wins")
+                        .HasDatabaseName("ix_duel_ratings_rating_wins");
+
+                    b.ToTable("duel_ratings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_duel_ratings_losses_non_negative", "losses >= 0");
+
+                            t.HasCheckConstraint("ck_duel_ratings_rating_non_negative", "rating >= 0");
+
+                            t.HasCheckConstraint("ck_duel_ratings_wins_non_negative", "wins >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.InventoryItem", b =>
                 {
                     b.Property<Guid>("Id")

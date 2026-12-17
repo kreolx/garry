@@ -326,7 +326,9 @@ public sealed class RealtimeCommandProcessor(
             case MessageType.DuelLeaderboardRequest:
                 if (TryParse(session, envelope, DuelLeaderboardRequest.Parser, out _))
                 {
-                    session.Enqueue(MessageType.DuelLeaderboard, _duels.BuildLeaderboard(player.PlayerId, player.DisplayName));
+                    session.Enqueue(
+                        MessageType.DuelLeaderboard,
+                        await _duels.BuildLeaderboardAsync(player.PlayerId, player.DisplayName, ct).ConfigureAwait(false));
                 }
 
                 break;
@@ -673,7 +675,9 @@ public sealed class RealtimeCommandProcessor(
         await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
         session.Enqueue(MessageType.ShopCatalog, catalog.ToProto(), maxBytes: _options.ChunkMaxEnvelopeBytes);
-        session.Enqueue(MessageType.DuelLeaderboard, _duels.BuildLeaderboard(player.PlayerId, player.DisplayName));
+        session.Enqueue(
+            MessageType.DuelLeaderboard,
+            await _duels.BuildLeaderboardAsync(player.PlayerId, player.DisplayName, ct).ConfigureAwait(false));
 
         var miniState = miniGameManager.Reconnect(session.PlayerId);
         if (miniState is not null)
@@ -1072,7 +1076,7 @@ public sealed class RealtimeCommandProcessor(
             $"Вызов на дуэль отправлен игроку {targetDisplayName}.");
     }
 
-    private Task HandleDuelResponseAsync(
+    private async Task HandleDuelResponseAsync(
         RealtimeSession session,
         PlayerRuntimeState player,
         DuelResponse request,
@@ -1082,7 +1086,7 @@ public sealed class RealtimeCommandProcessor(
         if (string.IsNullOrEmpty(request.ChallengeId) || request.ChallengeId.Length > 128)
         {
             SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Укажите корректный challenge_id (<=128).");
-            return Task.CompletedTask;
+            return;
         }
 
         var nowMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
@@ -1092,7 +1096,7 @@ public sealed class RealtimeCommandProcessor(
             case DuelResponseStatus.NotFound:
             case DuelResponseStatus.NotAllowed:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Вызов не найден или уже неактуален.");
-                return Task.CompletedTask;
+                return;
 
             case DuelResponseStatus.Expired:
                 if (result.Challenge is not null)
@@ -1109,7 +1113,7 @@ public sealed class RealtimeCommandProcessor(
                 }
 
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вызов на дуэль истёк.");
-                return Task.CompletedTask;
+                return;
 
             case DuelResponseStatus.Declined:
                 if (result.Challenge is not null)
@@ -1126,34 +1130,35 @@ public sealed class RealtimeCommandProcessor(
                 }
 
                 SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Вы отклонили вызов. Штрафов нет.");
-                return Task.CompletedTask;
+                return;
 
             case DuelResponseStatus.Busy:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Один из игроков уже участвует в дуэли.");
-                return Task.CompletedTask;
+                return;
 
             case DuelResponseStatus.Accepted:
                 if (result.Challenge is null || result.Duel is null)
                 {
                     SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Дуэль не может начаться: игрок недоступен.");
-                    return Task.CompletedTask;
+                    return;
                 }
 
-                StartAcceptedDuel(session, player, result.Challenge, result.Duel, requestId);
-                return Task.CompletedTask;
+                await StartAcceptedDuelAsync(session, player, result.Challenge, result.Duel, requestId, ct).ConfigureAwait(false);
+                return;
 
             default:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Вызов не найден или уже неактуален.");
-                return Task.CompletedTask;
+                return;
         }
     }
 
-    private void StartAcceptedDuel(
+    private async Task StartAcceptedDuelAsync(
         RealtimeSession session,
         PlayerRuntimeState responderRuntime,
         DuelChallengeState challenge,
         DuelState duel,
-        string requestId)
+        string requestId,
+        CancellationToken ct)
     {
         var challenger = simulation.GetPlayer(challenge.ChallengerId);
         var responder = simulation.GetPlayer(responderRuntime.PlayerId);
@@ -1222,13 +1227,16 @@ public sealed class RealtimeCommandProcessor(
         challengerSession = GetActiveSession(challenger.PlayerId);
         responderSession = GetActiveSession(responder.PlayerId);
 
+        var challengerRating = await _duels.GetRatingAsync(challenger.PlayerId, ct).ConfigureAwait(false);
+        var responderRating = await _duels.GetRatingAsync(responder.PlayerId, ct).ConfigureAwait(false);
+
         challengerSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
         {
             Kind = DuelEventKind.Started,
             DuelId = duel.DuelId,
             OpponentPlayerId = responder.PlayerId,
             OpponentDisplayName = responderName,
-            YourRating = _duels.GetRating(challenger.PlayerId),
+            YourRating = challengerRating,
             Message = $"Дуэль началась! Соперник: {responderName}.",
         });
         responderSession?.Enqueue(MessageType.DuelEvent, new DuelEvent
@@ -1237,7 +1245,7 @@ public sealed class RealtimeCommandProcessor(
             DuelId = duel.DuelId,
             OpponentPlayerId = challenger.PlayerId,
             OpponentDisplayName = challengerName,
-            YourRating = _duels.GetRating(responder.PlayerId),
+            YourRating = responderRating,
             Message = $"Дуэль началась! Соперник: {challengerName}.",
         });
         SendActionResult(session, responder, requestId, 0, true, ErrorCode.Unspecified, "Дуэль началась!");
@@ -2115,7 +2123,7 @@ public sealed class RealtimeCommandProcessor(
             loser.CheckpointDirty = true;
         }
 
-        var completion = _duels.CompleteDuel(duel.DuelId, winner.PlayerId);
+        var completion = await _duels.CompleteDuelAsync(duel.DuelId, winner.PlayerId, ct).ConfigureAwait(false);
         if (completion is null)
         {
             return;
@@ -2210,12 +2218,10 @@ public sealed class RealtimeCommandProcessor(
             winnerSession?.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
         }
 
-        winnerSession?.Enqueue(
-            MessageType.DuelLeaderboard,
-            _duels.BuildLeaderboard(winner.PlayerId, winnerName));
-        loserSession?.Enqueue(
-            MessageType.DuelLeaderboard,
-            _duels.BuildLeaderboard(loser.PlayerId, loserName));
+        var winnerLeaderboard = await _duels.BuildLeaderboardAsync(winner.PlayerId, winnerName, ct).ConfigureAwait(false);
+        var loserLeaderboard = await _duels.BuildLeaderboardAsync(loser.PlayerId, loserName, ct).ConfigureAwait(false);
+        winnerSession?.Enqueue(MessageType.DuelLeaderboard, winnerLeaderboard);
+        loserSession?.Enqueue(MessageType.DuelLeaderboard, loserLeaderboard);
 
         logger.LogInformation(
             "Duel {DuelId} ended: winner {WinnerId}, loser {LoserId}, rating delta {RatingDelta}",
