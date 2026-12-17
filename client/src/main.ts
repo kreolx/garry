@@ -16,6 +16,7 @@ import { DevMockModal } from './ui/devMockModal';
 import { VkVotesModal } from './ui/vkVotesModal';
 import { YooKassaModal } from './ui/yooKassaModal';
 import { clear, isButtonClickTarget } from './ui/dom';
+import { installAutoFullscreenOnFirstGesture, registerServiceWorker } from './ui/fullscreen';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
 import { MinigamesHub } from './ui/minigames/minigamesHub';
@@ -65,6 +66,7 @@ class HogsmeadeApp {
   constructor() {
     if (this.isTouch) {
       document.documentElement.classList.add('touch-device');
+      installAutoFullscreenOnFirstGesture();
     }
 
     const gameContainer = document.getElementById('game');
@@ -380,6 +382,7 @@ class HogsmeadeApp {
 };
 
 void initVkMiniApp();
+registerServiceWorker();
 
 new HogsmeadeApp().start().catch((error) => {
   console.error('[hogsmeade] fatal boot error', error);

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Snowflake app icon">
+  <defs>
+    <radialGradient id="bg" cx="38%" cy="28%" r="85%">
+      <stop offset="0" stop-color="#1b3558" />
+      <stop offset="0.62" stop-color="#102139" />
+      <stop offset="1" stop-color="#0b1424" />
+    </radialGradient>
+    <g id="arm">
+      <path d="M256 256V96M256 154l-44-44M256 154l44-44" />
+    </g>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#7dd3fc" stroke-width="4" opacity="0.2" />
+  <g fill="none" stroke="#fbbf24" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#arm" />
+    <use href="#arm" transform="rotate(60 256 256)" />
+    <use href="#arm" transform="rotate(120 256 256)" />
+    <use href="#arm" transform="rotate(180 256 256)" />
+    <use href="#arm" transform="rotate(240 256 256)" />
+    <use href="#arm" transform="rotate(300 256 256)" />
+  </g>
+  <circle cx="256" cy="256" r="18" fill="#fde68a" />
+  <g fill="#7dd3fc">
+    <circle cx="108" cy="126" r="7" opacity="0.8" />
+    <circle cx="404" cy="126" r="7" opacity="0.8" />
+    <circle cx="108" cy="386" r="7" opacity="0.8" />
+    <circle cx="404" cy="386" r="7" opacity="0.8" />
+  </g>
+</svg>

@@ -3,6 +3,7 @@ import { worldStore } from '../game/worldStore';
 import { InteractionTarget } from '../scenes/WorldScene';
 import { AudioManager } from '../audio/audio';
 import { button, clear, el, formatNumber, setHidden } from './dom';
+import { isFullscreenActive, isFullscreenSupported, toggleFullscreen } from './fullscreen';
 
 export interface HudActions {
   onOpenShop: () => void;
@@ -32,6 +33,7 @@ export class Hud {
   private activeSpellIcon!: HTMLElement;
   private activeSpellName!: HTMLElement;
   private spellButton?: HTMLButtonElement;
+  private fullscreenButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
   private promptKey!: HTMLElement;
   private promptLabel!: HTMLElement;
@@ -49,6 +51,9 @@ export class Hud {
   private lastInstanceNoticeHidden: boolean | null = null;
   private lastGalleonsText = '';
   private lastTicketsText = '';
+  private readonly onFullscreenChange = (): void => {
+    this.refreshFullscreenButton();
+  };
 
   constructor(root: HTMLElement, audio: AudioManager, actions: HudActions) {
     this.root = root;
@@ -146,6 +151,18 @@ export class Hud {
       btn.dataset.testid = testId;
       nav.append(btn);
     }
+    if (isFullscreenSupported()) {
+      this.fullscreenButton = button('', 'btn hud-fullscreen-btn', () => {
+        void toggleFullscreen().then(() => this.refreshFullscreenButton());
+      });
+      const fullscreenIcon = el('span', 'hud-nav__icon', '⛶');
+      fullscreenIcon.setAttribute('aria-hidden', 'true');
+      this.fullscreenButton.append(fullscreenIcon);
+      this.fullscreenButton.dataset.testid = 'hud-fullscreen';
+      nav.append(this.fullscreenButton);
+      document.addEventListener('fullscreenchange', this.onFullscreenChange);
+      this.refreshFullscreenButton();
+    }
     bottom.append(spellBar, nav);
 
     this.effectsBox = el('div', 'hud-effects');
@@ -207,6 +224,13 @@ export class Hud {
     this.refreshInstance();
     this.refreshWallet();
     this.refreshMagic();
+  }
+
+  private refreshFullscreenButton(): void {
+    if (!this.fullscreenButton) return;
+    const label = isFullscreenActive() ? 'Выйти из полноэкранного режима' : 'Во весь экран';
+    this.fullscreenButton.setAttribute('aria-label', label);
+    this.fullscreenButton.title = label;
   }
 
   private refreshMagic(): void {
@@ -346,6 +370,7 @@ export class Hud {
   destroy(): void {
     for (const u of this.unsubscribers) u();
     this.unsubscribers = [];
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     setHidden(this.root, true);
     clear(this.root);
   }

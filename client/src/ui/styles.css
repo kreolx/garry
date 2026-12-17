@@ -735,6 +735,10 @@ body {
   flex: 0 0 auto;
 }
 
+.hud-nav .hud-fullscreen-btn {
+  display: none;
+}
+
 .hud-nav .btn:hover,
 .hud-spell-btn:hover {
   background: var(--bg-hover);
@@ -1860,6 +1864,10 @@ body {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+
+  html.touch-device .hud-nav .hud-fullscreen-btn {
+    display: inline-flex;
   }
 
   html.touch-device .hud-active-spell {
