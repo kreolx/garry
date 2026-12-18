@@ -88,6 +88,7 @@ app.MapEconomyEndpoints();
 app.MapPaymentEndpoints();
 app.MapRealtimeEndpoints();
 app.MapHogsmeadeObservabilityEndpoints();
+app.MapWorldMapEndpoints();
 
 app.Run();
 

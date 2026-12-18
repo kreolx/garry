@@ -28,6 +28,7 @@ public static class WorldModule
             sp.GetRequiredService<CustomWorldMap>(),
             sp.GetService<ILogger<ChunkGenerator>>()));
         services.TryAddSingleton<IInstanceRegistry, InstanceRegistry>();
+        services.TryAddSingleton<WorldMapOverviewService>();
 
         if (configuration.GetValue($"{WorldOptions.SectionName}:EnableRedisCatalog", false))
         {
