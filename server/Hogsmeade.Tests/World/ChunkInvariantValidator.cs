@@ -69,13 +69,30 @@ internal static class ChunkInvariantValidator
 
     private static void ValidateBuildings(ChunkDescriptor chunk, Aabb chunkBounds)
     {
-        if (WorldTopology.GetChunkKind(chunk.ChunkX, chunk.ChunkY) is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
+        var kind = WorldTopology.GetChunkKind(chunk.ChunkX, chunk.ChunkY);
+        if (kind is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
         {
             Assert.Empty(chunk.Buildings);
             return;
         }
 
-        Assert.InRange(chunk.Buildings.Count, 3, 4);
+        if (kind == WorldChunkKind.Village)
+        {
+            if (WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY))
+            {
+                Assert.Equal(4, chunk.Buildings.Count);
+            }
+            else
+            {
+                Assert.InRange(chunk.Buildings.Count, 16, 40);
+            }
+        }
+        else
+        {
+            // Legacy OutOfBounds generation keeps the original sparse village layout.
+            Assert.InRange(chunk.Buildings.Count, 3, 4);
+        }
+
         Assert.Equal(chunk.Buildings.Count, chunk.Buildings.Select(b => b.BuildingId).Distinct(StringComparer.Ordinal).Count());
 
         var footprints = chunk.Buildings.Select(b => Aabb.FromRect(b.Footprint)).ToArray();
@@ -120,10 +137,6 @@ internal static class ChunkInvariantValidator
             originY * 32f,
             WorldMath.RoadWidthTiles * 32f,
             WorldMath.ChunkSizePx);
-        var plazaTreeCollider = chunk.Decor
-            .Where(d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir")
-            .Select(d => d.Collision?.ColliderId)
-            .FirstOrDefault();
         var doorAndApproach = chunk.Doors
             .SelectMany(d => new[]
             {
@@ -138,18 +151,7 @@ internal static class ChunkInvariantValidator
         {
             var box = boxes[i];
             Assert.True(box.Width > 0f && box.Height > 0f, $"Degenerate collider {chunk.Collisions[i].ColliderId}.");
-            if (chunk.Collisions[i].ColliderId != plazaTreeCollider)
-            {
-                Assert.False(box.Intersects(roadH) || box.Intersects(roadV), $"Collider {chunk.Collisions[i].ColliderId} overlaps road.");
-            }
-            else
-            {
-                var (ox, oy) = (originX + WorldMath.RoadStartTile, originY + WorldMath.RoadStartTile);
-                var (px1, py1) = WorldMath.TileCenterToWorld(ox, oy);
-                var (px2, py2) = WorldMath.TileCenterToWorld(ox + 3, oy);
-                Assert.True(WorldCollision.IsCircleFree(new Vector2(px1, py1), 10f, chunk.Collisions));
-                Assert.True(WorldCollision.IsCircleFree(new Vector2(px2, py2), 10f, chunk.Collisions));
-            }
+            Assert.False(box.Intersects(roadH) || box.Intersects(roadV), $"Collider {chunk.Collisions[i].ColliderId} overlaps road.");
 
             foreach (var protectedBox in doorAndApproach)
             {
@@ -288,7 +290,7 @@ internal static class ChunkInvariantValidator
 
             if (building.Style == BuildingStyle.Inn)
             {
-                Assert.InRange(building.TemplateVariant, 0, 2);
+                Assert.InRange(building.TemplateVariant, 0, BuildingCatalog.InnVariantCount - 1);
                 Assert.Contains(interior.Npcs, n => n.Role == "barkeeper");
                 Assert.True(interior.Seats.Count >= 4, "Inn must have seats for patrons.");
             }

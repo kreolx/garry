@@ -360,6 +360,23 @@ public sealed class WorldTopologyTests
                     Assert.Equal("village", chunk.Biome);
                     Assert.NotEmpty(chunk.Buildings);
                     Assert.NotEmpty(chunk.Doors);
+                    if (WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY))
+                    {
+                        Assert.Equal(4, chunk.Buildings.Count);
+                        foreach (var template in new[]
+                        {
+                            "fountain", "carousel", "ferris_wheel", "ice_rink", "christmas_tree",
+                            "gazebo", "market_stall", "gift_stack", "candy_cane", "snow_fort",
+                            "festive_lamp", "sled",
+                        })
+                        {
+                            Assert.Contains(chunk.Decor, d => d.TemplateId == template);
+                        }
+                    }
+                    else
+                    {
+                        Assert.InRange(chunk.Buildings.Count, 16, 40);
+                    }
                     break;
                 case WorldChunkKind.Forest:
                     Assert.Equal("forest", chunk.Biome);
@@ -399,19 +416,14 @@ public sealed class WorldTopologyTests
             }
 
             // Roads exist in every chunk: main road at local Y = RoadStartTile+2, cross road at local X = RoadStartTile+2.
-            // Only the hub (0,0) has a central fir at the exact crossroads, so the adjacent tile
-            // provides the walkable bypass around the tree.
+            // All road lanes are clear of blockers in every chunk, including the hub.
             var (originX, originY) = WorldMath.ChunkOriginTile(chunk.ChunkX, chunk.ChunkY);
-            var isPlazaChunk = WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY);
             var centerLane = WorldMath.RoadStartTile + 2;
             var bypassLane = WorldMath.RoadStartTile + 1;
             for (var x = 0; x < WorldMath.ChunkSizeTiles; x += 4)
             {
-                if (!isPlazaChunk || x != centerLane)
-                {
-                    var (px, py) = WorldMath.TileCenterToWorld(originX + x, originY + centerLane);
-                    Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
-                }
+                var (px, py) = WorldMath.TileCenterToWorld(originX + x, originY + centerLane);
+                Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
 
                 var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + x, originY + bypassLane);
                 Assert.True(WorldCollision.IsCircleFree(new Vector2(bypassX, bypassY), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
@@ -419,11 +431,8 @@ public sealed class WorldTopologyTests
 
             for (var y = 0; y < WorldMath.ChunkSizeTiles; y += 8)
             {
-                if (!isPlazaChunk || y != centerLane)
-                {
-                    var (px, py) = WorldMath.TileCenterToWorld(originX + centerLane, originY + y);
-                    Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
-                }
+                var (px, py) = WorldMath.TileCenterToWorld(originX + centerLane, originY + y);
+                Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
 
                 var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + bypassLane, originY + y);
                 Assert.True(WorldCollision.IsCircleFree(new Vector2(bypassX, bypassY), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));

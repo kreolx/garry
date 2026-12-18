@@ -43,26 +43,38 @@ public sealed class ChunkGeneratorTopologyTests
         }
     }
 
+    private static readonly string[] HubParkTemplates =
+    [
+        "fountain", "carousel", "ferris_wheel", "ice_rink", "christmas_tree",
+        "gazebo", "market_stall", "gift_stack", "candy_cane", "snow_fort",
+        "festive_lamp", "sled",
+    ];
+
+    // Festive lamps also appear in non-hub pocket parks; the rest are hub-only attractions.
+    private static readonly string[] HubOnlyLandmarks =
+        HubParkTemplates.Where(t => t != "festive_lamp").ToArray();
+
     [Fact]
-    public void HubChunk_ContainsCentralPlaza_AndOtherChunksDoNot()
+    public void HubChunk_ContainsThemedParks_AndOtherChunksDoNot()
     {
-        // Only the village hub (0,0) has a central plaza.
+        // Only the village hub (0,0) has themed park attractions.
         var hub = _generator.Generate(77L, 1, 0, 0);
         Assert.True(WorldTopology.IsVillageOriginChunk(0, 0));
         Assert.True(WorldTopology.IsPlayableChunk(0, 0));
-        var (ox, oy) = WorldMath.ChunkOriginTile(0, 0);
+        Assert.Equal(4, hub.Buildings.Count);
 
-        var plazaTree = Assert.Single(hub.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir");
-        var plazaTreeTile = WorldMath.ChunkSizeTiles / 2;
-        var (treeX, treeY) = WorldMath.TileCenterToWorld(ox + plazaTreeTile, oy + plazaTreeTile);
-        Assert.Equal(treeX, plazaTree.Position.X, 2);
-        Assert.Equal(treeY, plazaTree.Position.Y, 2);
+        foreach (var template in HubParkTemplates)
+        {
+            Assert.Contains(hub.Decor, d => d.TemplateId == template);
+        }
 
         Assert.True(hub.Decor.Count(d => d.TemplateId == "bench") >= 4);
-        Assert.True(hub.Decor.Count(d => d.TemplateId == "lamp") >= 4);
+        Assert.True(hub.Decor.Count(d => d.TemplateId is "lamp" or "festive_lamp") >= 4);
+        Assert.Contains(hub.Npcs, n => n.Role == "villager");
+        Assert.DoesNotContain(hub.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal));
         ChunkInvariantValidator.Validate(hub);
 
-        // Playable wild chunks (including district-origin math cells) have no plaza or buildings.
+        // Playable wild chunks (including district-origin math cells) have no attractions or buildings.
         (int X, int Y)[] wildChunks = [(4, 0), (3, 0), (-4, 1), (0, -4), (2, -1)];
         foreach (var (cx, cy) in wildChunks)
         {
@@ -72,9 +84,13 @@ public sealed class ChunkGeneratorTopologyTests
             Assert.NotEqual(WorldChunkKind.Village, WorldTopology.GetChunkKind(cx, cy));
             Assert.Empty(chunk.Buildings);
             Assert.DoesNotContain(chunk.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal));
+            foreach (var template in HubOnlyLandmarks)
+            {
+                Assert.DoesNotContain(chunk.Decor, d => d.TemplateId == template);
+            }
         }
 
-        // Non-hub playable village chunks generate village content without a central plaza.
+        // Non-hub playable village chunks generate dense city rows without hub-only attractions.
         (int X, int Y)[] playableVillages = [(1, 0), (-1, 0), (-1, -1), (1, 1)];
         foreach (var (cx, cy) in playableVillages)
         {
@@ -83,9 +99,13 @@ public sealed class ChunkGeneratorTopologyTests
             var chunk = _generator.Generate(77L, 1, cx, cy);
             Assert.NotEmpty(chunk.Buildings);
             Assert.DoesNotContain(chunk.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal));
+            foreach (var template in HubOnlyLandmarks)
+            {
+                Assert.DoesNotContain(chunk.Decor, d => d.TemplateId == template);
+            }
         }
 
-        // Out-of-bounds chunks that are not the hub still do not generate a plaza.
+        // Out-of-bounds chunks that are not the hub still do not generate hub attractions.
         (int X, int Y)[] legacyChunks = [(5, 0), (-5, 0), (0, -5), (0, 5), (5, 5), (-6, -6)];
         foreach (var (cx, cy) in legacyChunks)
         {
@@ -95,6 +115,11 @@ public sealed class ChunkGeneratorTopologyTests
             if (chunk.Decor.Any(d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal)))
             {
                 Assert.Fail($"Legacy chunk ({cx},{cy}) must not generate a plaza.");
+            }
+
+            foreach (var template in HubOnlyLandmarks)
+            {
+                Assert.DoesNotContain(chunk.Decor, d => d.TemplateId == template);
             }
         }
     }
@@ -133,7 +158,7 @@ public sealed class ChunkGeneratorTopologyTests
         Assert.Contains(BuildingStyle.House, styles);
         Assert.Contains(BuildingStyle.Inn, styles);
         Assert.Contains(BuildingStyle.Shop, styles);
-        Assert.Equal([0, 1, 2], innVariants.OrderBy(v => v).ToArray());
+        Assert.Equal([0, 1, 2, 3], innVariants.OrderBy(v => v).ToArray());
         Assert.True(names.Count >= 10, "Expected varied seed-dependent building names.");
 
         string[] requiredDecor = ["lamp", "bench", "snowdrift", "snowman", "cart", "sign", "fir"];

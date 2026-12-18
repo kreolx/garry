@@ -1,3 +1,4 @@
+using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Magic;
 
@@ -12,10 +13,48 @@ public sealed class ChunkGenerator : IChunkGenerator
 {
     private const float WallThickness = 8f;
     private const int BaseChunkSizeTiles = 64;
+    private const int CityHorizontalRowLength = 57;
+    private const int CityHorizontalMinBuildingSum = 48;
+    private const int CityHorizontalMaxBuildingSum = 54;
+    private const int MaxVerticalStripOverlapWidth = 18;
 
     private static int Scale => WorldMath.ChunkSizeTiles / BaseChunkSizeTiles;
 
     private static int S(int baseTile) => baseTile * Scale;
+
+    private static readonly int[] CityHouseVariants =
+    [
+        0, 1, 2, 3, 4, 5, 6, 7,
+        0, 1, 2, 3, 4, 5, 6, 7,
+        0, 1,
+    ];
+
+    private static readonly int[] CityShopVariants =
+    [
+        0, 1, 2, 3,
+        0, 1, 2, 3,
+    ];
+
+    private static readonly int[] CityInnVariants =
+    [
+        0, 1, 2, 3,
+        0, 1,
+    ];
+
+    private static readonly (int Dx, int Dy)[] DecorOffsets =
+    [
+        (0, 0),
+        (1, 0), (-1, 0), (0, 1), (0, -1),
+        (1, 1), (-1, 1), (1, -1), (-1, -1),
+        (2, 0), (-2, 0), (0, 2), (0, -2),
+        (2, 2), (-2, 2), (2, -2), (-2, -2),
+        (3, 0), (-3, 0), (0, 3), (0, -3),
+        (3, 3), (-3, 3), (3, -3), (-3, -3),
+        (4, 0), (-4, 0), (0, 4), (0, -4),
+        (4, 4), (-4, 4), (4, -4), (-4, -4),
+        (6, 0), (-6, 0), (0, 6), (0, -6),
+        (6, 6), (-6, 6), (6, -6), (-6, -6),
+    ];
 
     public ChunkDescriptor Generate(long worldSeed, uint generatorVersion, int chunkX, int chunkY)
     {
@@ -84,25 +123,53 @@ public sealed class ChunkGenerator : IChunkGenerator
             return chunk;
         }
 
-        var occupied = PickOccupiedQuadrants(isPlazaChunk, ref stream);
-        var styles = PickBuildingStyles(isPlazaChunk, occupied, ref stream);
         var outdoorNpcs = new List<NpcDescriptor>();
         var protectedZones = new List<Aabb>();
-        var plots = new List<PlotInfo>();
 
-        for (var i = 0; i < occupied.Count; i++)
+        if (chunkKind == WorldChunkKind.Village)
         {
-            var plot = BuildPlot(chunk, originX, originY, occupied[i], styles[i], isPlazaChunk, protectedZones, ref stream);
-            plots.Add(plot);
+            if (isPlazaChunk)
+            {
+                GenerateHubCity(
+                    chunk,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    ref stream);
+            }
+            else
+            {
+                GenerateCityChunk(
+                    chunk,
+                    chunkX,
+                    chunkY,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    ref stream);
+            }
+        }
+        else
+        {
+            // Legacy OutOfBounds generation keeps the original sparse village layout.
+            BuildLegacyVillageContent(
+                chunk,
+                false,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                protectedZones,
+                outdoorNpcs,
+                ref stream);
         }
 
-        if (isPlazaChunk)
-        {
-            BuildCentralPlaza(chunk, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, ref stream);
-        }
-
-        PlaceStreetFurniture(chunk, originX, originY, originPxX, originPxY, plots, protectedZones, outdoorNpcs, ref stream);
-        PlaceYardDecor(chunk, originX, originY, originPxX, originPxY, occupied, plots, isPlazaChunk, protectedZones, outdoorNpcs, ref stream);
         foreach (var teacher in teachers)
         {
             PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
@@ -239,6 +306,1197 @@ public sealed class ChunkGenerator : IChunkGenerator
             WidthTiles = WorldMath.RoadWidthTiles,
             Kind = RoadKind.Cross,
         });
+    }
+
+    // ---------------------------------------------------------------------
+    // Dense city generation
+    // ---------------------------------------------------------------------
+
+    private static void GenerateCityChunk(
+        ChunkDescriptor chunk,
+        int chunkX,
+        int chunkY,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        var horizontalPlans = new CityRowPlan[4];
+        var verticalPlans = new CityRowPlan[4];
+        var verticalLengths = new int[4];
+        var planned = false;
+
+        for (var attempt = 0; attempt < 1024 && !planned; attempt++)
+        {
+            var houses = new List<BuildingTemplate>(CityHouseVariants.Length);
+            foreach (var variant in CityHouseVariants)
+            {
+                houses.Add(BuildingCatalog.GetHouseTemplate(variant));
+            }
+
+            var shops = new List<BuildingTemplate>(CityShopVariants.Length);
+            foreach (var variant in CityShopVariants)
+            {
+                shops.Add(BuildingCatalog.GetShopTemplate(variant));
+            }
+
+            var inns = new List<BuildingTemplate>(CityInnVariants.Length);
+            foreach (var variant in CityInnVariants)
+            {
+                inns.Add(BuildingCatalog.GetInnTemplate(variant));
+            }
+
+            var rowPlans = new CityRowPlan[4];
+            var ok = true;
+            for (var q = 0; q < 4; q++)
+            {
+                if (!TryPlanHorizontalRow(houses, shops, inns, q, ref stream, out var plan))
+                {
+                    ok = false;
+                    break;
+                }
+
+                rowPlans[q] = plan;
+            }
+
+            if (!ok)
+            {
+                continue;
+            }
+
+            var rowLengths = new int[4];
+            for (var q = 0; q < 4; q++)
+            {
+                ComputeHorizontalRowMetrics(q, rowPlans[q], out _, out rowLengths[q]);
+            }
+
+            var verticalInnA = WorldMath.FloorMod(chunkX + 2 * chunkY, 4);
+            var verticalInnB = WorldMath.FloorMod(verticalInnA + 1, 4);
+            var verticalRowPlans = new CityRowPlan[4];
+            for (var q = 0; q < 4; q++)
+            {
+                var hasInn = q == verticalInnA || q == verticalInnB;
+                if (!TryPlanVerticalRow(houses, shops, inns, rowLengths[q], hasInn, ref stream, out var plan))
+                {
+                    ok = false;
+                    break;
+                }
+
+                verticalRowPlans[q] = plan;
+            }
+
+            if (!ok)
+            {
+                continue;
+            }
+
+            for (var q = 0; q < 4; q++)
+            {
+                horizontalPlans[q] = rowPlans[q];
+                verticalPlans[q] = verticalRowPlans[q];
+                verticalLengths[q] = rowLengths[q];
+            }
+
+            planned = true;
+        }
+
+        if (!planned)
+        {
+            BuildLegacyVillageContent(
+                chunk,
+                false,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                protectedZones,
+                outdoorNpcs,
+                ref stream);
+            return;
+        }
+
+        for (var q = 0; q < 4; q++)
+        {
+            PlaceHorizontalRow(chunk, q, horizontalPlans[q], originX, originY, protectedZones, ref stream);
+        }
+
+        for (var q = 0; q < 4; q++)
+        {
+            PlaceVerticalRow(chunk, q, verticalPlans[q], verticalLengths[q], originX, originY, protectedZones, ref stream);
+        }
+
+        for (var q = 0; q < 4; q++)
+        {
+            AddQuadrantPassageProtectedZone(q, verticalLengths[q], originX, originY, protectedZones);
+        }
+
+        PlacePocketParks(
+            chunk,
+            chunkX,
+            chunkY,
+            originX,
+            originY,
+            originPxX,
+            originPxY,
+            protectedZones,
+            outdoorNpcs,
+            ref stream);
+    }
+
+    private static bool TryPlanHorizontalRow(
+        List<BuildingTemplate> houses,
+        List<BuildingTemplate> shops,
+        List<BuildingTemplate> inns,
+        int quadrant,
+        ref DeterministicStream stream,
+        out CityRowPlan plan)
+    {
+        plan = null!;
+        if (houses.Count < 2 || shops.Count < 1 || inns.Count < 1)
+        {
+            return false;
+        }
+
+        for (var tries = 0; tries < 192; tries++)
+        {
+            var h1Index = stream.Range(0, houses.Count);
+            var h2Index = stream.Range(0, houses.Count);
+            if (h1Index == h2Index)
+            {
+                continue;
+            }
+
+            var shopIndex = stream.Range(0, shops.Count);
+            var innIndex = stream.Range(0, inns.Count);
+
+            var houseA = houses[h1Index];
+            var houseB = houses[h2Index];
+            var shop = shops[shopIndex];
+            var inn = inns[innIndex];
+
+            var sumWidths = houseA.WidthTiles + houseB.WidthTiles + shop.WidthTiles + inn.WidthTiles;
+            if (sumWidths < CityHorizontalMinBuildingSum || sumWidths > CityHorizontalMaxBuildingSum)
+            {
+                continue;
+            }
+
+            var gaps = DistributeGaps(3, CityHorizontalRowLength - sumWidths, ref stream);
+            var others = new List<BuildingTemplate> { houseA, houseB, shop };
+            Shuffle(others, ref stream);
+
+            var ordered = new BuildingTemplate[4];
+            if (quadrant % 2 == 0)
+            {
+                // West quadrants: the corner building nearest the vertical road is the last one.
+                ordered[0] = others[0];
+                ordered[1] = others[1];
+                ordered[2] = others[2];
+                ordered[3] = inn;
+            }
+            else
+            {
+                // East quadrants: the corner building nearest the vertical road is the first one.
+                ordered[0] = inn;
+                ordered[1] = others[0];
+                ordered[2] = others[1];
+                ordered[3] = others[2];
+            }
+
+            RemoveAtSorted(houses, h1Index, h2Index);
+            RemoveAtSorted(shops, shopIndex);
+            RemoveAtSorted(inns, innIndex);
+
+            plan = new CityRowPlan(ordered, gaps, sumWidths, CityHorizontalRowLength);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryPlanVerticalRow(
+        List<BuildingTemplate> houses,
+        List<BuildingTemplate> shops,
+        List<BuildingTemplate> inns,
+        int rowLength,
+        bool hasInn,
+        ref DeterministicStream stream,
+        out CityRowPlan plan)
+    {
+        plan = null!;
+        var houseCount = hasInn ? 2 : 3;
+        if (houses.Count < houseCount || shops.Count < 1 || (hasInn && inns.Count < 1))
+        {
+            return false;
+        }
+
+        var minSum = rowLength - 9;
+        var maxSum = rowLength - 3;
+
+        for (var tries = 0; tries < 192; tries++)
+        {
+            var houseIndexes = PickDistinctIndexes(houses.Count, houseCount, ref stream);
+            var shopIndex = stream.Range(0, shops.Count);
+            var innIndex = hasInn ? stream.Range(0, inns.Count) : -1;
+
+            var selected = new List<BuildingTemplate>(4);
+            foreach (var index in houseIndexes)
+            {
+                selected.Add(houses[index]);
+            }
+
+            selected.Add(shops[shopIndex]);
+            if (hasInn)
+            {
+                selected.Add(inns[innIndex]);
+            }
+
+            var sumHeight = 0;
+            foreach (var template in selected)
+            {
+                sumHeight += template.HeightTiles;
+            }
+
+            if (sumHeight < minSum || sumHeight > maxSum)
+            {
+                continue;
+            }
+
+            var gaps = DistributeGaps(3, rowLength - sumHeight, ref stream);
+            Shuffle(selected, ref stream);
+
+            RemoveAtSorted(houses, houseIndexes);
+            RemoveAtSorted(shops, shopIndex);
+            if (hasInn)
+            {
+                RemoveAtSorted(inns, innIndex);
+            }
+
+            plan = new CityRowPlan(selected.ToArray(), gaps, sumHeight, rowLength);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void ComputeHorizontalRowMetrics(
+        int quadrant,
+        CityRowPlan plan,
+        out int maxOverlapHeight,
+        out int verticalLength)
+    {
+        var west = quadrant % 2 == 0;
+        var startX = west ? 4 : 67;
+        var stripStart = west ? 61 - MaxVerticalStripOverlapWidth : 67;
+        var stripEnd = west ? 60 : 67 + MaxVerticalStripOverlapWidth - 1;
+
+        var cursor = startX;
+        var maxHeight = 0;
+        for (var i = 0; i < plan.Templates.Length; i++)
+        {
+            var template = plan.Templates[i];
+            var fx = cursor;
+            if (fx <= stripEnd && fx + template.WidthTiles - 1 >= stripStart)
+            {
+                maxHeight = Math.Max(maxHeight, template.HeightTiles);
+            }
+
+            cursor += template.WidthTiles;
+            if (i < plan.Gaps.Length)
+            {
+                cursor += plan.Gaps[i];
+            }
+        }
+
+        if (maxHeight <= 0)
+        {
+            maxHeight = 7;
+        }
+
+        maxOverlapHeight = maxHeight;
+        verticalLength = 55 - maxHeight;
+    }
+
+    private static void PlaceHorizontalRow(
+        ChunkDescriptor chunk,
+        int quadrant,
+        CityRowPlan plan,
+        long originX,
+        long originY,
+        List<Aabb> protectedZones,
+        ref DeterministicStream stream)
+    {
+        var startX = quadrant % 2 == 0 ? 4 : 67;
+        var facing = quadrant < 2 ? Direction.Down : Direction.Up;
+        var counts = plan.Templates.Length;
+        var locations = new (int Fx, int Fy, int W, int H)[counts];
+
+        var cursor = startX;
+        for (var i = 0; i < counts; i++)
+        {
+            var template = plan.Templates[i];
+            var w = template.WidthTiles;
+            var h = template.HeightTiles;
+            var fx = cursor;
+            var fy = facing == Direction.Down ? 61 - h : 67;
+            locations[i] = (fx, fy, w, h);
+
+            PlaceBuildingAt(chunk, originX, originY, template, fx, fy, facing, protectedZones, ref stream);
+
+            cursor += w;
+            if (i < plan.Gaps.Length)
+            {
+                cursor += plan.Gaps[i];
+            }
+        }
+
+        if (counts < 2)
+        {
+            return;
+        }
+
+        var minY = locations.Min(l => l.Fy);
+        var maxBottom = locations.Max(l => l.Fy + l.H - 1);
+        for (var i = 0; i < plan.Gaps.Length && i < counts - 1; i++)
+        {
+            var gapStartX = locations[i].Fx + locations[i].W;
+            AddProtectedRect(protectedZones, originX, originY, gapStartX, minY, plan.Gaps[i], maxBottom - minY + 1);
+        }
+    }
+
+    private static void PlaceVerticalRow(
+        ChunkDescriptor chunk,
+        int quadrant,
+        CityRowPlan plan,
+        int rowLength,
+        long originX,
+        long originY,
+        List<Aabb> protectedZones,
+        ref DeterministicStream stream)
+    {
+        var west = quadrant % 2 == 0;
+        var facing = west ? Direction.Right : Direction.Left;
+        var yStart = quadrant < 2 ? 4 : 124 - rowLength;
+        var counts = plan.Templates.Length;
+        var locations = new (int Fx, int Fy, int W, int H)[counts];
+
+        var cursor = yStart;
+        for (var i = 0; i < counts; i++)
+        {
+            var template = plan.Templates[i];
+            var w = template.WidthTiles;
+            var h = template.HeightTiles;
+            var fx = facing == Direction.Right ? 61 - w : 67;
+            var fy = cursor;
+            locations[i] = (fx, fy, w, h);
+
+            PlaceBuildingAt(chunk, originX, originY, template, fx, fy, facing, protectedZones, ref stream);
+
+            cursor += h;
+            if (i < plan.Gaps.Length)
+            {
+                cursor += plan.Gaps[i];
+            }
+        }
+
+        if (counts < 2)
+        {
+            return;
+        }
+
+        var minFx = locations.Min(l => l.Fx);
+        var maxRight = locations.Max(l => l.Fx + l.W - 1);
+        for (var i = 0; i < plan.Gaps.Length && i < counts - 1; i++)
+        {
+            var gapStartY = locations[i].Fy + locations[i].H;
+            AddProtectedRect(protectedZones, originX, originY, minFx, gapStartY, maxRight - minFx + 1, plan.Gaps[i]);
+        }
+    }
+
+    private static void AddQuadrantPassageProtectedZone(
+        int quadrant,
+        int verticalLength,
+        long originX,
+        long originY,
+        List<Aabb> protectedZones)
+    {
+        var west = quadrant % 2 == 0;
+        var north = quadrant < 2;
+        var stripStart = west ? 61 - MaxVerticalStripOverlapWidth : 67;
+        var passageY = north ? 4 + verticalLength : 124 - verticalLength - 2;
+        AddProtectedRect(protectedZones, originX, originY, stripStart, passageY, MaxVerticalStripOverlapWidth, 2);
+    }
+
+    private static void PlacePocketParks(
+        ChunkDescriptor chunk,
+        int chunkX,
+        int chunkY,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        (int X, int Y)[] centers = [(24, 26), (103, 26), (24, 102), (103, 102)];
+        var cityIndex = (chunkY + 1) * 3 + (chunkX + 1);
+
+        for (var q = 0; q < 4; q++)
+        {
+            var centerX = centers[q].X;
+            var centerY = centers[q].Y;
+            var seed = cityIndex + q;
+
+            var firCount = 2 + seed % 3;
+            for (var i = 0; i < firCount; i++)
+            {
+                TryPlaceNear(
+                    chunk,
+                    "fir",
+                    centerX,
+                    centerY,
+                    18f,
+                    18f,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    8,
+                    14,
+                    ref stream);
+            }
+
+            TryPlaceNear(
+                chunk,
+                "bench",
+                centerX,
+                centerY,
+                28f,
+                14f,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                protectedZones,
+                outdoorNpcs,
+                8,
+                14,
+                ref stream);
+
+            var snowdriftCount = 1 + seed % 2;
+            for (var i = 0; i < snowdriftCount; i++)
+            {
+                TryPlaceNear(
+                    chunk,
+                    "snowdrift",
+                    centerX,
+                    centerY,
+                    24f,
+                    16f,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    8,
+                    12,
+                    ref stream);
+            }
+
+            var lampTemplate = seed % 2 == 0 ? "lamp" : "festive_lamp";
+            var lampSize = lampTemplate == "lamp" ? 10f : 12f;
+            TryPlaceNear(
+                chunk,
+                lampTemplate,
+                centerX,
+                centerY,
+                lampSize,
+                lampSize,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                protectedZones,
+                outdoorNpcs,
+                8,
+                12,
+                ref stream);
+
+            if (seed % 4 == 0)
+            {
+                TryPlaceNear(
+                    chunk,
+                    "cart",
+                    centerX,
+                    centerY,
+                    26f,
+                    18f,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    8,
+                    16,
+                    ref stream);
+            }
+            else if (seed % 4 == 1)
+            {
+                TryPlaceNear(
+                    chunk,
+                    "snowman",
+                    centerX,
+                    centerY,
+                    18f,
+                    16f,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs,
+                    8,
+                    16,
+                    ref stream);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Hub park chunk (0, 0)
+    // ---------------------------------------------------------------------
+
+    private static void GenerateHubCity(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        var inn = BuildingCatalog.PickInn(ref stream);
+        var shop = BuildingCatalog.PickShop(ref stream);
+        var house1Story = BuildingCatalog.GetHouseTemplate(stream.Range(0, 4));
+        var house2Story = BuildingCatalog.GetHouseTemplate(stream.Range(4, 8));
+
+        PlaceBuildingAt(chunk, originX, originY, inn, 6, 61 - inn.HeightTiles, Direction.Down, protectedZones, ref stream);
+        PlaceBuildingAt(chunk, originX, originY, shop, 123 - shop.WidthTiles + 1, 61 - shop.HeightTiles, Direction.Down, protectedZones, ref stream);
+        PlaceBuildingAt(chunk, originX, originY, house1Story, 6, 67, Direction.Up, protectedZones, ref stream);
+        PlaceBuildingAt(chunk, originX, originY, house2Story, 123 - house2Story.WidthTiles + 1, 67, Direction.Up, protectedZones, ref stream);
+
+        PlaceHubThemedParks(chunk, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, ref stream);
+        PlaceHubScatter(chunk, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, ref stream);
+        PlaceHubVillagers(chunk, originX, originY, protectedZones, outdoorNpcs, ref stream);
+    }
+
+    private static void PlaceHubThemedParks(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        // q0: Fountain Park around (25, 25).
+        TryPlaceNear(chunk, "fountain", 25, 25, 72f, 72f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        foreach (var (x, y) in new[] { (20, 25), (30, 25), (25, 20), (25, 30) })
+        {
+            TryPlaceNear(chunk, "bench", x, y, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (19, 19), (31, 19), (19, 31), (31, 31) })
+        {
+            TryPlaceNear(chunk, "festive_lamp", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (23, 22), (27, 22), (23, 28), (27, 28) })
+        {
+            TryPlaceNear(chunk, "candy_cane", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        TryPlaceNear(chunk, "snowman", 33, 25, 18f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "gift_stack", 17, 27, 30f, 22f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "snowdrift", 28, 33, 24f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 4, ref stream);
+        TryPlaceNear(chunk, "fir", 18, 17, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "fir", 34, 17, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+
+        // q1: Fairground around (104, 20) and (104, 38).
+        TryPlaceNear(chunk, "carousel", 104, 20, 84f, 84f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        TryPlaceNear(chunk, "ferris_wheel", 104, 38, 84f, 56f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        TryPlaceNear(chunk, "market_stall", 94, 30, 60f, 42f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        foreach (var (x, y) in new[] { (94, 14), (114, 14), (113, 32), (96, 42) })
+        {
+            TryPlaceNear(chunk, "festive_lamp", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (112, 18), (114, 27), (95, 36), (112, 42) })
+        {
+            TryPlaceNear(chunk, "bench", x, y, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (88, 10), (120, 10), (87, 25), (121, 34) })
+        {
+            TryPlaceNear(chunk, "fir", x, y, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+        foreach (var (x, y) in new[] { (99, 12), (110, 12), (89, 34), (112, 35) })
+        {
+            TryPlaceNear(chunk, "candy_cane", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (117, 30), (91, 20), (108, 45) })
+        {
+            TryPlaceNear(chunk, "gift_stack", x, y, 30f, 22f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+
+        // q2: Ice Rink Park around (25, 101).
+        TryPlaceNear(chunk, "ice_rink", 25, 101, 150f, 84f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        TryPlaceNear(chunk, "snow_fort", 40, 100, 60f, 40f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "sled", 25, 93, 28f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "snowman", 17, 96, 18f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        foreach (var (x, y) in new[] { (25, 88), (16, 104), (34, 104), (38, 94) })
+        {
+            TryPlaceNear(chunk, "bench", x, y, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (12, 92), (40, 92), (13, 110), (40, 110), (30, 96) })
+        {
+            TryPlaceNear(chunk, "festive_lamp", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (10, 112), (44, 112), (46, 104), (12, 90), (34, 116) })
+        {
+            TryPlaceNear(chunk, "fir", x, y, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+        foreach (var (x, y) in new[] { (32, 95), (19, 110), (44, 97) })
+        {
+            TryPlaceNear(chunk, "snowdrift", x, y, 24f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+
+        // q3: Christmas Tree Park around (104, 108) and (104, 86).
+        TryPlaceNear(chunk, "christmas_tree", 104, 108, 46f, 34f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        TryPlaceNear(chunk, "gazebo", 104, 86, 76f, 64f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 1, 0, ref stream);
+        foreach (var (x, y) in new[] { (96, 108), (112, 108), (104, 101), (90, 86), (118, 86) })
+        {
+            TryPlaceNear(chunk, "gift_stack", x, y, 30f, 22f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+        foreach (var (x, y) in new[] { (95, 104), (113, 104), (95, 112), (113, 112), (104, 115) })
+        {
+            TryPlaceNear(chunk, "candy_cane", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (90, 94), (118, 94), (88, 108), (120, 108), (92, 118), (116, 118) })
+        {
+            TryPlaceNear(chunk, "fir", x, y, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        }
+        foreach (var (x, y) in new[] { (94, 80), (114, 80), (92, 104), (116, 104) })
+        {
+            TryPlaceNear(chunk, "festive_lamp", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        foreach (var (x, y) in new[] { (98, 93), (110, 93), (96, 116), (112, 116) })
+        {
+            TryPlaceNear(chunk, "bench", x, y, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 2, ref stream);
+        }
+        TryPlaceNear(chunk, "snowman", 87, 101, 18f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+        TryPlaceNear(chunk, "sled", 104, 119, 28f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 2, 3, ref stream);
+    }
+
+    private static void PlaceHubScatter(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        (int X, int Y)[] firs =
+        [
+            (12, 12), (36, 12), (12, 40), (36, 40),
+            (88, 8), (122, 10), (88, 46), (120, 46),
+            (8, 88), (46, 88), (8, 118), (48, 118),
+            (88, 118), (122, 118), (88, 76), (96, 120), (118, 120),
+        ];
+        foreach (var (x, y) in firs)
+        {
+            TryPlaceNear(chunk, "fir", x, y, 18f, 18f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 5, ref stream);
+        }
+
+        (int X, int Y)[] benches =
+        [
+            (30, 38), (19, 38),
+            (90, 20), (116, 44),
+            (18, 118), (40, 118),
+            (100, 120), (112, 120),
+        ];
+        foreach (var (x, y) in benches)
+        {
+            TryPlaceNear(chunk, "bench", x, y, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 5, ref stream);
+        }
+
+        (int X, int Y)[] lamps =
+        [
+            (38, 28), (12, 28),
+            (86, 30), (120, 28),
+            (8, 108), (46, 116),
+            (86, 90), (122, 94),
+        ];
+        foreach (var (x, y) in lamps)
+        {
+            TryPlaceNear(chunk, "festive_lamp", x, y, 12f, 12f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 5, ref stream);
+        }
+
+        (int X, int Y)[] regularLamps = [(38, 36), (88, 36), (38, 92), (88, 92)];
+        foreach (var (x, y) in regularLamps)
+        {
+            TryPlaceNear(chunk, "lamp", x, y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 5, ref stream);
+        }
+
+        (int X, int Y)[] snowdrifts =
+        [
+            (34, 14), (14, 34),
+            (90, 32), (118, 16),
+            (36, 90), (12, 98),
+            (120, 78), (88, 88),
+        ];
+        foreach (var (x, y) in snowdrifts)
+        {
+            TryPlaceNear(chunk, "snowdrift", x, y, 24f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, 3, 5, ref stream);
+        }
+    }
+
+    private static void PlaceHubVillagers(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        (int X, int Y)[][] preferredSpots =
+        [
+            // q0 fountain park
+            [(30, 31), (21, 33), (32, 21), (18, 20), (34, 28), (17, 29), (28, 17), (20, 15)],
+            // q1 fairground
+            [(98, 17), (111, 22), (99, 33), (108, 29), (117, 20), (88, 40), (112, 35), (86, 18)],
+            // q2 ice rink park
+            [(27, 94), (19, 104), (33, 106), (17, 92), (41, 108), (29, 112), (44, 98), (12, 98)],
+            // q3 Christmas tree park
+            [(97, 100), (111, 100), (104, 116), (92, 114), (118, 112), (86, 96), (121, 100), (100, 90)],
+        ];
+
+        var target = 5;
+        var placed = 0;
+        var maxCandidates = preferredSpots.Max(list => list.Length);
+        for (var round = 0; round < maxCandidates && placed < target; round++)
+        {
+            for (var q = 0; q < preferredSpots.Length && placed < target; q++)
+            {
+                if (round >= preferredSpots[q].Length)
+                {
+                    continue;
+                }
+
+                var spot = preferredSpots[q][round];
+                TryPlaceHubVillager(
+                    chunk,
+                    originX,
+                    originY,
+                    spot.X,
+                    spot.Y,
+                    protectedZones,
+                    outdoorNpcs,
+                    ref stream,
+                    ref placed);
+            }
+        }
+
+        if (placed >= 3)
+        {
+            return;
+        }
+
+        (int MinX, int MaxX, int MinY, int MaxY)[] quadrants =
+        [
+            (4, 58, 4, 58),
+            (69, 123, 4, 58),
+            (4, 58, 69, 123),
+            (69, 123, 69, 123),
+        ];
+
+        foreach (var (minX, maxX, minY, maxY) in quadrants)
+        {
+            for (var y = minY; y <= maxY && placed < 3; y += 2)
+            {
+                for (var x = minX; x <= maxX && placed < 3; x += 2)
+                {
+                    TryPlaceHubVillager(
+                        chunk,
+                        originX,
+                        originY,
+                        x,
+                        y,
+                        protectedZones,
+                        outdoorNpcs,
+                        ref stream,
+                        ref placed);
+                }
+            }
+        }
+    }
+
+    private static void TryPlaceHubVillager(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        int tileX,
+        int tileY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream,
+        ref int placed)
+    {
+        if (!WorldMath.IsInsideChunkLocal(tileX, tileY) || WorldMath.IsRoadLocalTile(tileX, tileY))
+        {
+            return;
+        }
+
+        var (x, y) = WorldMath.TileCenterToWorld(originX + tileX, originY + tileY);
+        var position = new Vector2(x, y);
+        if (!IsParkNpcSpotFree(position, chunk, protectedZones, outdoorNpcs))
+        {
+            return;
+        }
+
+        var index = placed;
+        var facingPool = new[] { Direction.Down, Direction.Left, Direction.Right, Direction.Up };
+        var facing = facingPool[stream.Range(0, facingPool.Length)];
+        var name = BuildingCatalog.PickHouseholder(ref stream);
+        var globalX = originX + tileX;
+        var globalY = originY + tileY;
+
+        outdoorNpcs.Add(new NpcDescriptor
+        {
+            NpcId = $"npc_{globalX}_{globalY}_park_{index}",
+            DisplayName = name,
+            Role = "villager",
+            Position = new Vec2 { X = x, Y = y },
+            Facing = facing,
+            DialogueId = $"dlg_{globalX}_{globalY}_park_{index}",
+        });
+        placed++;
+    }
+
+    private static bool IsParkNpcSpotFree(
+        Vector2 position,
+        ChunkDescriptor chunk,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs)
+    {
+        const float clearance = 36f;
+        if (!WorldCollision.IsCircleFree(position, 10f, chunk.Collisions))
+        {
+            return false;
+        }
+
+        foreach (var zone in protectedZones)
+        {
+            if (WorldCollision.CircleIntersectsAabb(position, 12f, zone))
+            {
+                return false;
+            }
+        }
+
+        foreach (var npc in outdoorNpcs)
+        {
+            var dx = npc.Position.X - position.X;
+            var dy = npc.Position.Y - position.Y;
+            if (dx * dx + dy * dy < clearance * clearance)
+            {
+                return false;
+            }
+        }
+
+        foreach (var decor in chunk.Decor)
+        {
+            if (decor.Collision is null)
+            {
+                continue;
+            }
+
+            if (DistanceToAabb(position.X, position.Y, Aabb.FromRect(decor.Collision.Bounds)) < clearance)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static float DistanceToAabb(float px, float py, Aabb box)
+    {
+        var dx = px < box.Left ? box.Left - px : px > box.Right ? px - box.Right : 0f;
+        var dy = py < box.Top ? box.Top - py : py > box.Bottom ? py - box.Bottom : 0f;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    // ---------------------------------------------------------------------
+    // Shared building placement helper
+    // ---------------------------------------------------------------------
+
+    private static void PlaceBuildingAt(
+        ChunkDescriptor chunk,
+        long originX,
+        long originY,
+        BuildingTemplate template,
+        int fx,
+        int fy,
+        Direction facing,
+        List<Aabb> protectedZones,
+        ref DeterministicStream stream)
+    {
+        var originPxX = originX * WorldMath.TileSizePx;
+        var originPxY = originY * WorldMath.TileSizePx;
+        var w = template.WidthTiles;
+        var h = template.HeightTiles;
+        var anchorX = originX + fx;
+        var anchorY = originY + fy;
+        var buildingId = $"bld_{anchorX}_{anchorY}";
+        var doorId = $"door_{anchorX}_{anchorY}";
+        var interiorId = $"int_{anchorX}_{anchorY}";
+        var name = BuildingCatalog.PickName(template, ref stream);
+
+        var footprint = new Aabb(
+            (originX + fx) * 32f,
+            (originY + fy) * 32f,
+            w * 32f,
+            h * 32f);
+
+        var (doorLocalX, doorLocalY, doorPos, approachLocalX, approachLocalY) = facing switch
+        {
+            Direction.Down => (
+                fx + w / 2, fy + h - 1,
+                new Vec2 { X = (originX + fx + w / 2) * 32f + 16f, Y = (originY + fy + h) * 32f },
+                fx + w / 2, fy + h),
+            Direction.Up => (
+                fx + w / 2, fy,
+                new Vec2 { X = (originX + fx + w / 2) * 32f + 16f, Y = (originY + fy) * 32f },
+                fx + w / 2, fy - 1),
+            Direction.Right => (
+                fx + w - 1, fy + h / 2,
+                new Vec2 { X = (originX + fx + w) * 32f, Y = (originY + fy + h / 2) * 32f + 16f },
+                fx + w, fy + h / 2),
+            _ => (
+                fx, fy + h / 2,
+                new Vec2 { X = (originX + fx) * 32f, Y = (originY + fy + h / 2) * 32f + 16f },
+                fx - 1, fy + h / 2),
+        };
+
+        chunk.Buildings.Add(new BuildingDescriptor
+        {
+            BuildingId = buildingId,
+            DisplayName = name,
+            Style = template.Style,
+            Footprint = footprint.ToRect(),
+            DoorIds = { doorId },
+            TemplateVariant = template.Variant,
+        });
+
+        chunk.Doors.Add(new DoorDescriptor
+        {
+            DoorId = doorId,
+            BuildingId = buildingId,
+            Position = doorPos,
+            ApproachTile = new TileCoord { X = ToInt(originX + approachLocalX), Y = ToInt(originY + approachLocalY) },
+            TargetInteriorId = interiorId,
+            Facing = facing,
+        });
+
+        AddBuildingWalls(chunk, buildingId, footprint, doorLocalX - fx, doorLocalY - fy, facing);
+
+        var (returnX, returnY) = WorldMath.TileCenterToWorld(originX + approachLocalX, originY + approachLocalY);
+        var interior = InteriorBuilder.Build(
+            template,
+            buildingId,
+            doorId,
+            interiorId,
+            new Vector2(returnX, returnY),
+            ref stream);
+        chunk.Interiors.Add(interior);
+
+        protectedZones.Add(footprint.Inflate(4f));
+        var doorTile = Aabb.FromTile(originX + doorLocalX, originY + doorLocalY).Inflate(4f);
+        var approachTile = Aabb.FromTile(originX + approachLocalX, originY + approachLocalY).Inflate(4f);
+        protectedZones.Add(doorTile);
+        protectedZones.Add(approachTile);
+
+        var corridor = facing switch
+        {
+            Direction.Down => new Aabb((originX + approachLocalX) * 32f, (originY + approachLocalY) * 32f, 32f,
+                (WorldMath.RoadStartTile - approachLocalY) * 32f),
+            Direction.Up => new Aabb((originX + approachLocalX) * 32f, (originY + WorldMath.RoadEndTileExclusive) * 32f, 32f,
+                (approachLocalY - WorldMath.RoadEndTileExclusive) * 32f),
+            Direction.Right => new Aabb((originX + approachLocalX) * 32f, (originY + approachLocalY) * 32f,
+                (WorldMath.RoadStartTile - approachLocalX) * 32f, 32f),
+            _ => new Aabb((originX + WorldMath.RoadEndTileExclusive) * 32f, (originY + approachLocalY) * 32f,
+                (approachLocalX - WorldMath.RoadEndTileExclusive) * 32f, 32f),
+        };
+        if (corridor.Width > 0f && corridor.Height > 0f)
+        {
+            protectedZones.Add(corridor);
+        }
+
+        if (template.Style is BuildingStyle.Inn or BuildingStyle.Shop)
+        {
+            var signTile = facing is Direction.Down or Direction.Up
+                ? (X: approachLocalX + 1, Y: approachLocalY)
+                : (X: approachLocalX, Y: approachLocalY + 1);
+            if (!TryPlaceAtTile(chunk, "sign", signTile.X, signTile.Y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, new List<NpcDescriptor>()))
+            {
+                var altTile = facing is Direction.Down or Direction.Up
+                    ? (X: approachLocalX - 1, Y: approachLocalY)
+                    : (X: approachLocalX, Y: approachLocalY - 1);
+                TryPlaceAtTile(chunk, "sign", altTile.X, altTile.Y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, new List<NpcDescriptor>());
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Row-planning utilities
+    // ---------------------------------------------------------------------
+
+    private static int[] DistributeGaps(int gapCount, int gapTotal, ref DeterministicStream stream)
+    {
+        var gaps = new int[gapCount];
+        for (var i = 0; i < gapCount; i++)
+        {
+            gaps[i] = 1;
+        }
+
+        var remaining = gapTotal - gapCount;
+        while (remaining > 0)
+        {
+            var candidates = new List<int>(gapCount);
+            for (var i = 0; i < gapCount; i++)
+            {
+                if (gaps[i] < 3)
+                {
+                    candidates.Add(i);
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                break;
+            }
+
+            var chosen = candidates[stream.Range(0, candidates.Count)];
+            gaps[chosen]++;
+            remaining--;
+        }
+
+        return gaps;
+    }
+
+    private static void Shuffle<T>(List<T> items, ref DeterministicStream stream)
+    {
+        for (var i = items.Count - 1; i > 0; i--)
+        {
+            var j = stream.Range(0, i + 1);
+            (items[i], items[j]) = (items[j], items[i]);
+        }
+    }
+
+    private static int[] PickDistinctIndexes(int poolCount, int count, ref DeterministicStream stream)
+    {
+        var result = new int[count];
+        var taken = 0;
+        while (taken < count)
+        {
+            var candidate = stream.Range(0, poolCount);
+            var duplicate = false;
+            for (var i = 0; i < taken; i++)
+            {
+                if (result[i] == candidate)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (!duplicate)
+            {
+                result[taken++] = candidate;
+            }
+        }
+
+        return result;
+    }
+
+    private static void RemoveAtSorted<T>(List<T> list, params int[] indexes)
+    {
+        var distinct = indexes.Distinct().OrderByDescending(i => i).ToArray();
+        foreach (var index in distinct)
+        {
+            list.RemoveAt(index);
+        }
+    }
+
+    private static void AddProtectedRect(
+        List<Aabb> protectedZones,
+        long originX,
+        long originY,
+        int localX,
+        int localY,
+        int widthTiles,
+        int heightTiles)
+    {
+        if (widthTiles <= 0 || heightTiles <= 0)
+        {
+            return;
+        }
+
+        protectedZones.Add(new Aabb(
+            (originX + localX) * 32f,
+            (originY + localY) * 32f,
+            widthTiles * 32f,
+            heightTiles * 32f));
+    }
+
+    // ---------------------------------------------------------------------
+    // Legacy (OutOfBounds) village generation
+    // ---------------------------------------------------------------------
+
+    private static void BuildLegacyVillageContent(
+        ChunkDescriptor chunk,
+        bool isPlazaChunk,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        var occupied = PickOccupiedQuadrants(isPlazaChunk, ref stream);
+        var styles = PickBuildingStyles(isPlazaChunk, occupied, ref stream);
+        var plots = new List<PlotInfo>();
+
+        for (var i = 0; i < occupied.Count; i++)
+        {
+            var plot = BuildPlot(chunk, originX, originY, occupied[i], styles[i], isPlazaChunk, protectedZones, ref stream);
+            plots.Add(plot);
+        }
+
+        if (isPlazaChunk)
+        {
+            BuildCentralPlaza(chunk, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs, ref stream);
+        }
+
+        PlaceStreetFurniture(chunk, originX, originY, originPxX, originPxY, plots, protectedZones, outdoorNpcs, ref stream);
+        PlaceYardDecor(chunk, originX, originY, originPxX, originPxY, occupied, plots, isPlazaChunk, protectedZones, outdoorNpcs, ref stream);
     }
 
     private static List<int> PickOccupiedQuadrants(bool isPlazaChunk, ref DeterministicStream stream)
@@ -437,7 +1695,7 @@ public sealed class ChunkGenerator : IChunkGenerator
             buildingId,
             doorId,
             interiorId,
-            new System.Numerics.Vector2(returnX, returnY),
+            new Vector2(returnX, returnY),
             ref stream);
         chunk.Interiors.Add(interior);
 
@@ -655,7 +1913,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                     "fir" => (18f, 18f),
                     "cart" => (26f, 18f),
                     "snowman" => (18f, 16f),
-                    "bench" => (26f, 14f),
+                    "bench" => (28f, 14f),
                     _ => (24f, 16f),
                 };
 
@@ -663,6 +1921,10 @@ public sealed class ChunkGenerator : IChunkGenerator
             }
         }
     }
+
+    // ---------------------------------------------------------------------
+    // Border decor
+    // ---------------------------------------------------------------------
 
     private static void PlaceVillageBorderDecor(
         ChunkDescriptor chunk,
@@ -838,7 +2100,14 @@ public sealed class ChunkGenerator : IChunkGenerator
         TeacherDefinition teacher,
         List<NpcDescriptor> outdoorNpcs)
     {
-        (int X, int Y)[] preferred = [(S(28), S(28)), (S(35), S(28)), (S(28), S(35)), (S(35), S(35)), (S(24), S(28)), (S(39), S(35))];
+        (int X, int Y)[] preferred =
+        [
+            (58, 58), (69, 58), (58, 69), (69, 69),
+            (32, 25), (25, 33), (18, 26), (25, 18),
+            (92, 20), (116, 20), (92, 38), (116, 38), (96, 30), (112, 30),
+            (25, 92), (34, 101), (25, 110), (15, 101),
+            (88, 96), (120, 96), (88, 108), (120, 108), (104, 100), (104, 116),
+        ];
         var fallbackStart = S(4);
         var fallbackCount = S(56);
         var fallback = Enumerable.Range(fallbackStart, fallbackCount)
@@ -865,6 +2134,77 @@ public sealed class ChunkGenerator : IChunkGenerator
             });
             return;
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Decor helpers
+    // ---------------------------------------------------------------------
+
+    private static bool TryPlaceNear(
+        ChunkDescriptor chunk,
+        string templateId,
+        int tileX,
+        int tileY,
+        float colliderWidth,
+        float colliderHeight,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        int maxOffset,
+        int randomAttempts,
+        ref DeterministicStream stream)
+    {
+        foreach (var (dx, dy) in DecorOffsets)
+        {
+            if (Math.Abs(dx) > maxOffset || Math.Abs(dy) > maxOffset)
+            {
+                continue;
+            }
+
+            if (TryPlaceAtTile(
+                    chunk,
+                    templateId,
+                    tileX + dx,
+                    tileY + dy,
+                    colliderWidth,
+                    colliderHeight,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs))
+            {
+                return true;
+            }
+        }
+
+        for (var i = 0; i < randomAttempts; i++)
+        {
+            var dx = stream.Range(-maxOffset, maxOffset + 1);
+            var dy = stream.Range(-maxOffset, maxOffset + 1);
+            if (TryPlaceAtTile(
+                    chunk,
+                    templateId,
+                    tileX + dx,
+                    tileY + dy,
+                    colliderWidth,
+                    colliderHeight,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryPlaceAtTile(
@@ -984,6 +2324,8 @@ public sealed class ChunkGenerator : IChunkGenerator
     }
 
     private static int ToInt(long value) => unchecked((int)value);
+
+    private sealed record CityRowPlan(BuildingTemplate[] Templates, int[] Gaps, int SumAlong, int Length);
 
     private sealed record PlotInfo(
         int Quadrant,

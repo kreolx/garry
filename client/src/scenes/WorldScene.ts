@@ -32,7 +32,7 @@ import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
-import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer } from './chunkRenderer';
+import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 
 export interface InteractionTarget {
@@ -109,7 +109,9 @@ interface Flake {
   active: boolean;
   speed: number;
   sway: number;
+  swayFreq: number;
   phase: number;
+  baseAlpha: number;
 }
 
 const INTERACTION_RADIUS = 50;
@@ -155,6 +157,8 @@ export class WorldScene extends Phaser.Scene {
   private lastChunkSyncY = Number.NaN;
   private lastInteriorChunkRequestAt = Number.NEGATIVE_INFINITY;
   private smokeAccumulator = 0;
+  private smokeTick = 0;
+  private festiveAccumulator = 0;
   private currentTarget: InteractionTarget | null = null;
   private foamUntil = 0;
   private cosmeticEffectKey = '';
@@ -204,7 +208,7 @@ export class WorldScene extends Phaser.Scene {
     this.flakes = new ObjectPool<Flake>(
       () => {
         const image = this.add.image(0, 0, ATLAS_KEY, 'fx_flake_1').setScrollFactor(0).setVisible(false);
-        return { image, active: false, speed: 30, sway: 10, phase: 0 };
+        return { image, active: false, speed: 30, sway: 10, swayFreq: 0.001, phase: 0, baseAlpha: 0.7 };
       },
       0,
       (f) => { f.image.setVisible(true); },
@@ -346,6 +350,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateCosmeticEffects(dt, now);
     this.updateCameraAndTarget(now);
     this.updateAmbientSmoke(dt);
+    this.updateAmbientFestive(dt, time);
 
     const predictor = realtimeClient.predictor;
     const cam = this.cameras.main;
@@ -1346,18 +1351,20 @@ export class WorldScene extends Phaser.Scene {
   private configureSnowfall(): void {
     this.flakes?.releaseAll();
     if (this.settings.reducedMotion) return;
-    const count = this.settings.quality === 'low' ? 28 : 85;
+    const count = this.settings.quality === 'low' ? 34 : 110;
     const { width, height } = this.scale;
     for (let i = 0; i < count; i += 1) {
       const flake = this.flakes.acquire();
       const sizeRoll = Math.random();
-      const frame = sizeRoll > 0.85 ? 'fx_flake_2' : sizeRoll > 0.45 ? 'fx_flake_1' : 'fx_flake_0';
+      const frame = sizeRoll > 0.82 ? 'fx_flake_2' : sizeRoll > 0.5 ? 'fx_flake_1' : 'fx_flake_0';
       flake.image.setFrame(frame);
       flake.image.setPosition(Math.random() * width, Math.random() * height);
-      flake.image.setAlpha(0.35 + Math.random() * 0.55);
+      flake.baseAlpha = 0.35 + Math.random() * 0.55;
+      flake.image.setAlpha(flake.baseAlpha);
       flake.image.setDepth(WORLD_FLAKE_DEPTH);
-      flake.speed = 24 + Math.random() * 46;
-      flake.sway = 8 + Math.random() * 18;
+      flake.speed = 20 + Math.random() * 40;
+      flake.sway = 8 + Math.random() * 20;
+      flake.swayFreq = 0.0007 + Math.random() * 0.0008;
       flake.phase = Math.random() * Math.PI * 2;
     }
   }
@@ -1366,13 +1373,16 @@ export class WorldScene extends Phaser.Scene {
     if (this.settings.reducedMotion) return;
     const indoors = Boolean(worldStore.interiorId);
     const { width, height } = this.scale;
+    const wind = Math.sin(time / 1700) * 14 + Math.sin(time / 5300) * 9;
     this.flakes.forEachActive((flake) => {
       if (flake.image.visible === indoors) {
         flake.image.setVisible(!indoors);
       }
       if (indoors) return;
       flake.image.y += flake.speed * dt;
-      flake.image.x += Math.sin(time / 900 + flake.phase) * flake.sway * dt;
+      flake.image.x += (Math.sin(time * flake.swayFreq + flake.phase) * flake.sway + wind) * dt;
+      const twinkle = 0.82 + 0.18 * Math.sin(time / 650 + flake.phase * 1.3);
+      flake.image.setAlpha(flake.baseAlpha * twinkle);
       if (flake.image.y > height + 8) {
         flake.image.y = -8;
         flake.image.x = Math.random() * width;
@@ -1405,24 +1415,165 @@ export class WorldScene extends Phaser.Scene {
     this.smokeAccumulator += dt;
     if (this.smokeAccumulator < 0.55) return;
     this.smokeAccumulator = 0;
+    if (this.particles.activeCount >= 72) return;
+
     const cam = this.cameras.main;
     const viewLeft = cam.worldView.left;
     const viewRight = cam.worldView.right;
+    const viewTop = cam.worldView.top;
+    const viewBottom = cam.worldView.bottom;
+    const predictorPos = realtimeClient.predictor.renderPosition;
+    const focusX = Number.isFinite(predictorPos.x) ? predictorPos.x : cam.worldView.centerX;
+    const focusY = Number.isFinite(predictorPos.y) ? predictorPos.y : cam.worldView.centerY;
+
+    const candidates: Array<{ x: number; y: number; distSq: number }> = [];
     for (const view of this.outdoor.activeViews.values()) {
       if (!view.active) continue;
       for (const chimney of view.chimneys) {
         if (chimney.x < viewLeft - 40 || chimney.x > viewRight + 40) continue;
-        const p = this.particles.acquire();
-        p.sprite.setTexture(ATLAS_KEY, Math.random() > 0.5 ? 'fx_smoke_0' : 'fx_smoke_1');
-        p.sprite.clearTint();
-        p.sprite.setPosition(chimney.x + (Math.random() - 0.5) * 4, chimney.y - 12);
-        p.sprite.setDepth(worldDepth(chimney.y, 300)).setAlpha(0.55).setScale(0.8);
-        p.vx = 8 + Math.random() * 8;
-        p.vy = -18 - Math.random() * 10;
-        p.life = 2.2;
-        p.maxLife = 2.2;
+        if (chimney.y < viewTop - 80 || chimney.y > viewBottom + 80) continue;
+        const dx = chimney.x - focusX;
+        const dy = chimney.y - focusY;
+        candidates.push({ x: chimney.x, y: chimney.y, distSq: dx * dx + dy * dy });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    this.smokeTick += 1;
+    let emitted = 0;
+    for (let i = 0; i < candidates.length && emitted < 6; i += 1) {
+      // Deterministic thinning keeps dense city skylines readable without particle bursts.
+      if ((this.smokeTick + i) % 3 === 0) continue;
+      if (this.particles.activeCount >= 72) break;
+      const chimney = candidates[i];
+      const p = this.particles.acquire();
+      p.sprite.setTexture(ATLAS_KEY, Math.random() > 0.5 ? 'fx_smoke_0' : 'fx_smoke_1');
+      p.sprite.clearTint();
+      p.sprite.setPosition(chimney.x + (Math.random() - 0.5) * 4, chimney.y - 12);
+      p.sprite.setDepth(worldDepth(chimney.y, 300)).setAlpha(0.55).setScale(0.8);
+      p.vx = 8 + Math.random() * 8;
+      p.vy = -18 - Math.random() * 10;
+      p.life = 2.2;
+      p.maxLife = 2.2;
+      p.gravity = -2;
+      p.spin = 0.4;
+      emitted += 1;
+    }
+  }
+
+  private updateAmbientFestive(dt: number, nowMs: number): void {
+    if (this.settings.quality === 'low' || this.settings.reducedMotion || worldStore.interiorId) return;
+    this.festiveAccumulator += dt;
+    if (this.festiveAccumulator < 0.2) return;
+    this.festiveAccumulator = 0;
+    const activeLimit = 60;
+    if (this.particles.activeCount >= activeLimit) return;
+
+    const cam = this.cameras.main;
+    const viewLeft = cam.worldView.left - 100;
+    const viewRight = cam.worldView.right + 100;
+    const viewTop = cam.worldView.top - 100;
+    const viewBottom = cam.worldView.bottom + 100;
+    const predictorPos = realtimeClient.predictor.renderPosition;
+    const focusX = Number.isFinite(predictorPos.x) ? predictorPos.x : cam.worldView.centerX;
+    const focusY = Number.isFinite(predictorPos.y) ? predictorPos.y : cam.worldView.centerY;
+
+    const candidates: Array<{ emitter: FestiveEmitter; distSq: number }> = [];
+    for (const view of this.outdoor.activeViews.values()) {
+      if (!view.active) continue;
+      for (const emitter of view.festiveEmitters) {
+        if (emitter.x < viewLeft || emitter.x > viewRight || emitter.y < viewTop || emitter.y > viewBottom) continue;
+        const dx = emitter.x - focusX;
+        const dy = emitter.y - focusY;
+        candidates.push({ emitter, distSq: dx * dx + dy * dy });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    const budget = Math.min(3, candidates.length);
+    for (let i = 0; i < budget; i += 1) {
+      if (this.particles.activeCount >= activeLimit) break;
+      this.spawnFestiveParticle(candidates[i].emitter, nowMs);
+    }
+  }
+
+  private spawnFestiveParticle(emitter: FestiveEmitter, nowMs: number): void {
+    const kind = emitter.kind;
+    if (kind === 'ride' || kind === 'stall' || kind === 'lamp') {
+      // Keep light-attached sparkles occasional rather than a continuous stream.
+      if ((Math.floor(nowMs / 200) + Math.floor(emitter.phase * 10)) % 3 === 0) return;
+    }
+    const p = this.particles.acquire();
+    const sprite = p.sprite;
+    sprite.clearTint();
+
+    switch (kind) {
+      case 'tree': {
+        const colors = [0xfde68a, 0xfca5a5, 0x86efac, 0xfbbf24];
+        const x = emitter.x + (Math.random() - 0.5) * 48;
+        const y = emitter.y + (Math.random() - 0.5) * 60;
+        sprite.setTexture(ATLAS_KEY, Math.random() < 0.25 ? 'fx_star' : 'fx_sparkle');
+        sprite.setPosition(x, y).setDepth(worldDepth(y, 400)).setAlpha(0.9)
+          .setScale(0.32 + Math.random() * 0.32).setRotation(Math.random() * 3);
+        sprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
+        p.vx = (Math.random() - 0.5) * 12;
+        p.vy = 8 + Math.random() * 14;
+        p.gravity = 4;
+        p.spin = (Math.random() - 0.5) * 2;
+        p.life = 1.2 + Math.random() * 0.6;
+        p.maxLife = p.life;
+        return;
+      }
+      case 'fountain': {
+        const colors = [0xbfdbfe, 0xe0f2fe, 0xffffff];
+        const x = emitter.x + (Math.random() - 0.5) * 54;
+        const y = emitter.y + (Math.random() - 0.5) * 16;
+        sprite.setTexture(ATLAS_KEY, 'fx_sparkle');
+        sprite.setPosition(x, y).setDepth(worldDepth(y, 400)).setAlpha(0.6)
+          .setScale(0.32 + Math.random() * 0.28).setRotation(Math.random() * 3);
+        sprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
+        p.vx = (Math.random() - 0.5) * 14;
+        p.vy = -25;
+        p.gravity = 60;
+        p.spin = (Math.random() - 0.5) * 2;
+        p.life = 0.9 + Math.random() * 0.5;
+        p.maxLife = p.life;
+        return;
+      }
+      case 'rink': {
+        const colors = [0xdbeafe, 0xe0f2fe, 0xbfdbfe];
+        const x = emitter.x + (Math.random() - 0.5) * 140;
+        const y = emitter.y + (Math.random() - 0.5) * 70;
+        sprite.setTexture(ATLAS_KEY, Math.random() < 0.3 ? 'fx_sparkle' : 'fx_flake_1');
+        sprite.setPosition(x, y).setDepth(worldDepth(y, 400)).setAlpha(0.55)
+          .setScale(0.38 + Math.random() * 0.28).setRotation(Math.random() * 3);
+        sprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
+        p.vx = (Math.random() - 0.5) * 8;
+        p.vy = (Math.random() - 0.5) * 6;
+        p.gravity = 0;
+        p.spin = (Math.random() - 0.5) * 1.4;
+        p.life = 1.2 + Math.random() * 0.6;
+        p.maxLife = p.life;
+        return;
+      }
+      default: {
+        const colors = [0xfde68a, 0xfbbf24, 0xfef3c7];
+        const spread = kind === 'lamp' ? 6 : kind === 'stall' ? 24 : 30;
+        const x = emitter.x + (Math.random() - 0.5) * spread;
+        const y = emitter.y + (Math.random() - 0.5) * spread;
+        sprite.setTexture(ATLAS_KEY, 'fx_sparkle');
+        sprite.setPosition(x, y).setDepth(worldDepth(y, 400)).setAlpha(0.82)
+          .setScale(0.28 + Math.random() * 0.24).setRotation(Math.random() * 3);
+        sprite.setTint(colors[Math.floor(Math.random() * colors.length)]);
+        p.vx = (Math.random() - 0.5) * 8;
+        p.vy = -(8 + Math.random() * 10);
         p.gravity = -2;
-        p.spin = 0.4;
+        p.spin = (Math.random() - 0.5) * 1.5;
+        p.life = 1.0 + Math.random() * 0.6;
+        p.maxLife = p.life;
+        return;
       }
     }
   }

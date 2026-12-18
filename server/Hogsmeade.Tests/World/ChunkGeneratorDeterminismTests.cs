@@ -46,7 +46,22 @@ public sealed class ChunkGeneratorDeterminismTests
         }
         else
         {
-            Assert.InRange(first.Buildings.Count, 3, 4);
+            if (kind == WorldChunkKind.Village)
+            {
+                if (WorldTopology.IsVillageOriginChunk(chunkX, chunkY))
+                {
+                    Assert.Equal(4, first.Buildings.Count);
+                }
+                else
+                {
+                    Assert.InRange(first.Buildings.Count, 16, 40);
+                }
+            }
+            else
+            {
+                Assert.InRange(first.Buildings.Count, 3, 4);
+            }
+
             Assert.Equal(first.Buildings.Count, first.Interiors.Count);
             Assert.Equal(first.Buildings.Count, first.Doors.Count);
         }
