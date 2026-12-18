@@ -298,21 +298,135 @@ public sealed class MiniGameManagerTests
         var join = h.JoinSnapSolo(seed: 12);
         var matchId = join.State!.MatchId;
 
+        using var startGate = new ManualResetEventSlim(initialState: false);
+        var tasks = Enumerable.Range(0, 20).Select(i => Task.Run(() =>
+        {
+            startGate.Wait();
+            var index = i % 12;
+            var result = h.Manager.Command("alice", matchId, 1, $"{{\"type\":\"flip\",\"index\":{index}}}");
+            return (Index: index, Result: result);
+        })).ToArray();
+
+        startGate.Set();
+        var attempts = await Task.WhenAll(tasks);
+        var results = attempts.Select(a => a.Result).ToArray();
+
+        var accepted = Assert.Single(results, r => r.Accepted);
+        Assert.Equal(MiniGameErrorCode.None, accepted.ErrorCode);
+        Assert.Equal(matchId, accepted.MatchId);
+        Assert.Equal(1UL, accepted.CommandSeq);
+        Assert.NotNull(accepted.State);
+        Assert.Null(accepted.Completion);
+        var acceptedIndex = attempts.Single(a => a.Result.Accepted).Index;
+
+        var rejected = results.Where(r => !r.Accepted).ToArray();
+        Assert.Equal(19, rejected.Length);
+        Assert.All(rejected, r =>
+        {
+            Assert.Equal(MiniGameErrorCode.DuplicateOrOutOfOrderSeq, r.ErrorCode);
+            Assert.Equal(matchId, r.MatchId);
+            Assert.Equal(1UL, r.CommandSeq);
+            Assert.Null(r.State);
+            Assert.Null(r.Completion);
+        });
+
+        var state = h.Manager.GetPersonalizedState("alice", matchId);
+        Assert.NotNull(state);
+        using var doc = MiniGameTestHarness.ParseState(state);
+        Assert.Equal("active", doc.RootElement.GetProperty("phase").GetString());
+        Assert.Equal(1UL, doc.RootElement.GetProperty("lastSeq").GetUInt64());
+
+        var board = doc.RootElement.GetProperty("board");
+        var cards = board.GetProperty("cards").EnumerateArray().ToArray();
+        Assert.Equal(12, cards.Length);
+        Assert.Equal(11, cards.Count(c => c.GetProperty("state").GetString() == "hidden"));
+        var nonHidden = Assert.Single(cards, c => c.GetProperty("state").GetString() != "hidden");
+        Assert.Equal("revealed", nonHidden.GetProperty("state").GetString());
+        Assert.Equal(acceptedIndex, nonHidden.GetProperty("index").GetInt32());
+        Assert.Single(board.GetProperty("flippedIds").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ConcurrentAscendingCommands_KeepBoardStateConsistent()
+    {
+        var h = new MiniGameTestHarness();
+        var join = h.JoinSnapSolo(seed: 12);
+        var matchId = join.State!.MatchId;
+
+        using var startGate = new ManualResetEventSlim(initialState: false);
         var tasks = Enumerable.Range(1, 20).Select(i => Task.Run(() =>
         {
+            startGate.Wait();
             var index = i % 12;
-            return h.Manager.Command("alice", matchId, (ulong)i, $"{{\"type\":\"flip\",\"index\":{index}}}");
-        }));
+            var result = h.Manager.Command("alice", matchId, (ulong)i, $"{{\"type\":\"flip\",\"index\":{index}}}");
+            return (Seq: (ulong)i, Result: result);
+        })).ToArray();
 
-        var results = await Task.WhenAll(tasks);
-        Assert.Contains(results, r => r.Accepted);
-        Assert.Contains(results, r => !r.Accepted);
+        startGate.Set();
+        var attempts = await Task.WhenAll(tasks);
 
-        var state = h.Manager.GetPersonalizedState("alice", matchId)!;
+        Assert.All(attempts, a =>
+        {
+            var r = a.Result;
+            Assert.Equal(matchId, r.MatchId);
+            Assert.Equal(a.Seq, r.CommandSeq);
+            if (r.Accepted)
+            {
+                Assert.Equal(MiniGameErrorCode.None, r.ErrorCode);
+                Assert.NotNull(r.State);
+            }
+            else
+            {
+                Assert.Contains(r.ErrorCode, new[]
+                {
+                    MiniGameErrorCode.DuplicateOrOutOfOrderSeq,
+                    MiniGameErrorCode.InvalidAction,
+                    MiniGameErrorCode.OutOfTurn,
+                    MiniGameErrorCode.MatchAlreadyFinished,
+                });
+                if (r.ErrorCode == MiniGameErrorCode.DuplicateOrOutOfOrderSeq)
+                {
+                    Assert.Null(r.State);
+                }
+
+                if (r.State is not null)
+                {
+                    using var resultDoc = MiniGameTestHarness.ParseState(r.State);
+                    Assert.Equal(matchId, resultDoc.RootElement.GetProperty("matchId").GetString());
+                }
+            }
+        });
+
+        var acceptedSeqs = attempts.Where(a => a.Result.Accepted).Select(a => a.Seq).ToArray();
+        Assert.NotEmpty(acceptedSeqs);
+        Assert.Equal(acceptedSeqs.Length, acceptedSeqs.Distinct().Count());
+
+        var state = h.Manager.GetPersonalizedState("alice", matchId);
+        Assert.NotNull(state);
         using var doc = MiniGameTestHarness.ParseState(state);
-        var revealedOrMatched = doc.RootElement.GetProperty("board").GetProperty("cards").EnumerateArray()
-            .Count(c => c.GetProperty("state").GetString() != "hidden");
-        Assert.InRange(revealedOrMatched, 1, 2);
+        Assert.Contains(doc.RootElement.GetProperty("phase").GetString(), new[] { "active", "finished" });
+        Assert.Equal(20UL, doc.RootElement.GetProperty("lastSeq").GetUInt64());
+
+        var board = doc.RootElement.GetProperty("board");
+        var cards = board.GetProperty("cards").EnumerateArray().ToArray();
+        Assert.Equal(12, cards.Length);
+        Assert.All(cards, c =>
+        {
+            var cardState = c.GetProperty("state").GetString();
+            Assert.Contains(cardState, new[] { "hidden", "revealed", "matched" });
+            if (cardState == "hidden")
+            {
+                Assert.False(c.TryGetProperty("face", out _));
+            }
+        });
+
+        var matchedCount = cards.Count(c => c.GetProperty("state").GetString() == "matched");
+        var revealedCount = cards.Count(c => c.GetProperty("state").GetString() == "revealed");
+        Assert.Equal(0, matchedCount % 2);
+        Assert.Equal(matchedCount / 2, board.GetProperty("pairsMatched").GetInt32());
+        Assert.InRange(revealedCount, 0, 2);
+        Assert.Equal(revealedCount, board.GetProperty("flippedIds").GetArrayLength());
+        Assert.InRange(matchedCount + revealedCount, 0, cards.Length);
     }
 
     [Fact]
