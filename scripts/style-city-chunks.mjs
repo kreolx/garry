@@ -74,7 +74,7 @@ const MAJOR_FEATURE_TYPES = [
   'christmas_tree',
   'gazebo',
   'fountain',
-  'carousel',
+  'christmas_tree',
   'ferris_wheel',
   'ice_rink',
   'market_stall',

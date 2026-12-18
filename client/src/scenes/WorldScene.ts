@@ -34,6 +34,7 @@ import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
 import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
 import { InteriorRenderer } from './interiorRenderer';
+import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
 export interface InteractionTarget {
   type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player';
@@ -130,6 +131,7 @@ export class WorldScene extends Phaser.Scene {
 
   private outdoor!: OutdoorRenderer;
   private interiorRenderer!: InteriorRenderer;
+  private atmosphere!: TwilightAtmosphere;
   private inputController!: GameInputController;
   private readonly footsteps = new FootstepController();
 
@@ -176,11 +178,12 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.atlas = this.registry.get('winterAtlas') as WinterAtlas;
-    this.cameras.main.setBackgroundColor('#d9e6f4');
+    this.cameras.main.setBackgroundColor(TWILIGHT_BACKGROUND_COLOR);
     this.cameras.main.setRoundPixels(true);
 
     this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
     this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings);
+    this.atmosphere = new TwilightAtmosphere(this, () => this.settings);
 
     this.snowballPool = new ObjectPool<Phaser.GameObjects.Sprite>(
       () => {
@@ -311,6 +314,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.onResize(this.scale.gameSize);
     this.syncInterior(performance.now());
+    this.atmosphere.update(performance.now(), 0, Boolean(worldStore.interiorId));
     this.hooks.onReady?.(this);
   }
 
@@ -351,6 +355,7 @@ export class WorldScene extends Phaser.Scene {
     this.updateCameraAndTarget(now);
     this.updateAmbientSmoke(dt);
     this.updateAmbientFestive(dt, time);
+    this.atmosphere.update(time, dt, Boolean(worldStore.interiorId));
 
     const predictor = realtimeClient.predictor;
     const cam = this.cameras.main;
@@ -424,6 +429,7 @@ export class WorldScene extends Phaser.Scene {
     this.settings = settings;
     this.outdoor.setSettings(settings);
     this.configureSnowfall();
+    this.atmosphere?.update(performance.now(), 0, Boolean(worldStore.interiorId));
     const dpr = getEffectiveDpr(settings.quality);
     for (const view of this.playerViews.values()) {
       view.nameText.setResolution(Math.min(MAX_DPR, dpr));
@@ -1584,6 +1590,7 @@ export class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setViewport(0, 0, width, height);
     cam.setZoom(computeZoom(width, height, Boolean(worldStore.interiorId), this.currentInteriorSize));
+    this.atmosphere?.resize(width, height);
     this.flakes?.forEachActive((flake) => {
       if (flake.image.x > width) flake.image.x = Math.random() * width;
       if (flake.image.y > height) flake.image.y = Math.random() * height;
@@ -1597,6 +1604,7 @@ export class WorldScene extends Phaser.Scene {
     this.inputController?.destroy();
     this.outdoor?.destroy();
     this.interiorRenderer?.destroy();
+    this.atmosphere?.destroy();
     for (const view of this.playerViews.values()) view.container.destroy();
     this.playerViews.clear();
     for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
@@ -1670,7 +1678,7 @@ export function createPhaserGameConfig(
     parent,
     width: parent.clientWidth || window.innerWidth,
     height: parent.clientHeight || window.innerHeight,
-    backgroundColor: '#d9e6f4',
+    backgroundColor: TWILIGHT_BACKGROUND_COLOR,
     pixelArt: true,
     roundPixels: true,
     antialias: false,
