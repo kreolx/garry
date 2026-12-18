@@ -36,6 +36,78 @@ public sealed class CustomWorldMap
         return true;
     }
 
+    public bool IsTeacherExplicitlyPlaced(string teacherId)
+    {
+        if (!Enabled || string.IsNullOrWhiteSpace(teacherId) || Chunks is null)
+        {
+            return false;
+        }
+
+        var target = teacherId.Trim();
+        foreach (var chunk in Chunks.Values)
+        {
+            if (chunk is null)
+            {
+                continue;
+            }
+
+            if (chunk.Npcs is not null)
+            {
+                foreach (var npc in chunk.Npcs)
+                {
+                    if (npc is null)
+                    {
+                        continue;
+                    }
+
+                    if (MatchesExplicitTeacher(npc.Role, npc.DialogueId, target))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if (chunk.Buildings is null)
+            {
+                continue;
+            }
+
+            foreach (var building in chunk.Buildings)
+            {
+                if (building?.Npcs is null)
+                {
+                    continue;
+                }
+
+                foreach (var npc in building.Npcs)
+                {
+                    if (npc is null)
+                    {
+                        continue;
+                    }
+
+                    if (MatchesExplicitTeacher(npc.Role, npc.DialogueId, target))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesExplicitTeacher(string? role, string? dialogueId, string targetTeacherId)
+    {
+        if (!string.Equals(role?.Trim(), "spell_teacher", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var id = dialogueId?.Trim();
+        return !string.IsNullOrEmpty(id) && string.Equals(id, targetTeacherId, StringComparison.Ordinal);
+    }
+
     internal static CustomWorldMap Empty() => new()
     {
         Version = 1,
@@ -60,6 +132,14 @@ public sealed class CustomBuilding
     public int Y { get; set; }
     public string Facing { get; set; } = string.Empty;
     public string? Name { get; set; }
+    public List<CustomInteriorNpc> Npcs { get; set; } = new();
+}
+
+public sealed class CustomInteriorNpc
+{
+    public string Role { get; set; } = "spell_teacher";
+    public string? Name { get; set; }
+    public string? DialogueId { get; set; }
 }
 
 public sealed class CustomDecor
@@ -82,6 +162,7 @@ public sealed class CustomNpc
     public int X { get; set; }
     public int Y { get; set; }
     public string? Facing { get; set; }
+    public string? DialogueId { get; set; }
 }
 
 public static class CustomWorldMapLoader
@@ -213,6 +294,22 @@ public static class CustomWorldMapLoader
         else
         {
             chunk.Buildings.RemoveAll(building => building is null);
+            foreach (var building in chunk.Buildings)
+            {
+                if (building is null)
+                {
+                    continue;
+                }
+
+                if (building.Npcs is null)
+                {
+                    building.Npcs = new List<CustomInteriorNpc>();
+                }
+                else
+                {
+                    building.Npcs.RemoveAll(npc => npc is null);
+                }
+            }
         }
 
         if (chunk.Decor is null)

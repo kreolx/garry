@@ -82,6 +82,8 @@ const selTemplateEl = document.getElementById('sel-template');
 const selVariantEl = document.getElementById('sel-variant');
 const selNameRowEl = document.getElementById('sel-name-row');
 const selNameEl = document.getElementById('sel-name');
+const selNpcsRowEl = document.getElementById('sel-npcs-row');
+const selNpcsEl = document.getElementById('sel-npcs');
 const selSizeEl = document.getElementById('sel-size');
 const selCoordsEl = document.getElementById('sel-coords');
 const selChunkEl = document.getElementById('sel-chunk');
@@ -217,7 +219,80 @@ function describeNpc(npc) {
   const role = hasNonEmptyString(npc.role) ? npc.role : DEFAULT_NPC_ROLE;
   const roleLabel = getNpcRoleLabel(role);
   const rolePart = roleLabel === role ? role : `${roleLabel} (${role})`;
-  return hasNonEmptyString(npc.name) ? `NPC «${npc.name}» · ${rolePart}` : `NPC · ${rolePart}`;
+  const base = hasNonEmptyString(npc.name) ? `NPC «${npc.name}» · ${rolePart}` : `NPC · ${rolePart}`;
+  return hasNonEmptyString(npc.dialogueId) ? `${base} · диалог: ${npc.dialogueId}` : base;
+}
+
+function normalizeInteriorNpcForSave(npc) {
+  if (!isPlainObject(npc)) {
+    return null;
+  }
+  if (npc.role !== undefined && npc.role !== null && typeof npc.role !== 'string') {
+    return null;
+  }
+  const entry = {
+    role: hasNonEmptyString(npc.role) ? npc.role : DEFAULT_NPC_ROLE,
+  };
+  if (hasNonEmptyString(npc.name)) {
+    entry.name = npc.name;
+  }
+  if (hasNonEmptyString(npc.dialogueId)) {
+    entry.dialogueId = npc.dialogueId;
+  }
+  return entry;
+}
+
+function normalizeInteriorNpcsForSave(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const npcs = [];
+  for (const item of value) {
+    const entry = normalizeInteriorNpcForSave(item);
+    if (entry) {
+      npcs.push(entry);
+    }
+  }
+  return npcs;
+}
+
+function normalizeInteriorNpcInput(npc, warnings, buildingLabel) {
+  if (!isPlainObject(npc)) {
+    warnings.push(`Пропущена некорректная запись NPC внутри здания ${buildingLabel}`);
+    return null;
+  }
+  if (npc.role !== undefined && npc.role !== null && typeof npc.role !== 'string') {
+    warnings.push(`Пропущен NPC с некорректной ролью внутри здания ${buildingLabel}`);
+    return null;
+  }
+  const entry = {
+    role: hasNonEmptyString(npc.role) ? npc.role : DEFAULT_NPC_ROLE,
+  };
+  if (npc.name !== undefined && npc.name !== null) {
+    if (typeof npc.name === 'string') {
+      if (hasNonEmptyString(npc.name)) {
+        entry.name = npc.name;
+      }
+    } else {
+      warnings.push(`Некорректное имя NPC внутри здания ${buildingLabel} — имя пропущено`);
+    }
+  }
+  if (npc.dialogueId !== undefined && npc.dialogueId !== null) {
+    if (typeof npc.dialogueId === 'string') {
+      if (hasNonEmptyString(npc.dialogueId)) {
+        entry.dialogueId = npc.dialogueId;
+      }
+    } else {
+      warnings.push(`Некорректный dialogueId NPC внутри здания ${buildingLabel} — dialogueId пропущен`);
+    }
+  }
+  return entry;
+}
+
+function getBuildingInteriorNpcs(building) {
+  return isPlainObject(building) && Array.isArray(building.npcs)
+    ? building.npcs.filter((npc) => isPlainObject(npc))
+    : [];
 }
 
 function rectsOverlap(a, b) {
@@ -321,6 +396,10 @@ function normalizeForSave(doc) {
         if (hasNonEmptyString(b.name)) {
           entry.name = b.name;
         }
+        const interiorNpcs = normalizeInteriorNpcsForSave(b.npcs);
+        if (interiorNpcs.length > 0) {
+          entry.npcs = interiorNpcs;
+        }
         return entry;
       })
       .sort((a, b) => a.y - b.y || a.x - b.x);
@@ -350,6 +429,9 @@ function normalizeForSave(doc) {
         };
         if (hasNonEmptyString(n.name)) {
           entry.name = n.name;
+        }
+        if (hasNonEmptyString(n.dialogueId)) {
+          entry.dialogueId = n.dialogueId;
         }
         entry.x = n.x;
         entry.y = n.y;
@@ -446,13 +528,30 @@ function normalizeDocInput(raw) {
         continue;
       }
       const entry = { template: b.template, variant, x: b.x, y: b.y, facing };
+      const buildingLabel = `в (${b.x}, ${b.y}) чанка ${key}`;
       if (b.name !== undefined && b.name !== null) {
         if (typeof b.name === 'string') {
           if (hasNonEmptyString(b.name)) {
             entry.name = b.name;
           }
         } else {
-          warnings.push(`Некорректное название здания в (${b.x}, ${b.y}) чанка ${key} — название пропущено`);
+          warnings.push(`Некорректное название здания ${buildingLabel} — название пропущено`);
+        }
+      }
+      if (b.npcs !== undefined && b.npcs !== null) {
+        if (!Array.isArray(b.npcs)) {
+          warnings.push(`Поле npcs здания ${buildingLabel} должно быть массивом — NPC внутри пропущены`);
+        } else {
+          const interiorNpcs = [];
+          for (const n of b.npcs) {
+            const npcEntry = normalizeInteriorNpcInput(n, warnings, buildingLabel);
+            if (npcEntry) {
+              interiorNpcs.push(npcEntry);
+            }
+          }
+          if (interiorNpcs.length > 0) {
+            entry.npcs = interiorNpcs;
+          }
         }
       }
       chunk.buildings.push(entry);
@@ -502,6 +601,15 @@ function normalizeDocInput(raw) {
           }
         } else {
           warnings.push(`Некорректное имя NPC в (${n.x}, ${n.y}) чанка ${key} — имя пропущено`);
+        }
+      }
+      if (n.dialogueId !== undefined && n.dialogueId !== null) {
+        if (typeof n.dialogueId === 'string') {
+          if (hasNonEmptyString(n.dialogueId)) {
+            entry.dialogueId = n.dialogueId;
+          }
+        } else {
+          warnings.push(`Некорректный dialogueId NPC в (${n.x}, ${n.y}) чанка ${key} — dialogueId пропущен`);
         }
       }
       entry.x = n.x;
@@ -1322,6 +1430,7 @@ function renderPalette() {
         <li>Клавиша <kbd>R</kbd> переключает фасад по кругу: вниз → вправо → вверх → влево.</li>
         <li>Фундамент не поворачивается — меняется только сторона фасада и подхода к двери.</li>
         <li>Если в JSON задано название здания, оно показывается в инспекторе и сохраняется при смене фасада.</li>
+        <li>NPC внутри здания и dialogueId из JSON показываются в инспекторе и сохраняются, но правятся в JSON-файле.</li>
         <li>Клик по пустому месту снимает выбор.</li>
       </ul>
       <button type="button" class="palette-item tool-choice" data-select-tool="select">
@@ -1612,8 +1721,10 @@ function renderPreviewInfo() {
         const { building, tpl } = preview.target;
         const facing = BUILDING_FACINGS.includes(building.facing) ? building.facing : 'down';
         const customName = hasNonEmptyString(building.name) ? `, название: «${building.name}»` : '';
+        const interiorCount = getBuildingInteriorNpcs(building).length;
+        const interiorPart = interiorCount > 0 ? `, NPC внутри: ${interiorCount}` : '';
         tone = 'ok';
-        text = `Здание «${tpl.name}»${customName} (${tpl.width}×${tpl.height}), фасад: ${FACING_LABELS[facing]} — ЛКМ выбрать.`;
+        text = `Здание «${tpl.name}»${customName} (${tpl.width}×${tpl.height}), фасад: ${FACING_LABELS[facing]}${interiorPart} — ЛКМ выбрать.`;
       } else {
         text = 'Кликните по зданию, чтобы выбрать его и изменить фасад.';
       }
@@ -1643,6 +1754,8 @@ function renderSelectionInfo() {
   const facing = BUILDING_FACINGS.includes(building.facing) ? building.facing : 'down';
   const approach = doorApproachForBuilding(building, getBuildingFootprint(building));
   const hasName = hasNonEmptyString(building.name);
+  const interiorNpcs = getBuildingInteriorNpcs(building);
+  const hasInteriorNpcs = interiorNpcs.length > 0;
   selectionEmptyEl.classList.add('hidden');
   selectionDetailsEl.classList.remove('hidden');
   selDeleteBtn.disabled = false;
@@ -1650,6 +1763,10 @@ function renderSelectionInfo() {
   selVariantEl.textContent = String(building.variant);
   selNameRowEl.classList.toggle('hidden', !hasName);
   selNameEl.textContent = hasName ? building.name : '—';
+  selNpcsRowEl.classList.toggle('hidden', !hasInteriorNpcs);
+  selNpcsEl.textContent = hasInteriorNpcs
+    ? `${interiorNpcs.length}: ${interiorNpcs.map(describeNpc).join('; ')}`
+    : '—';
   selSizeEl.textContent = tpl ? `${tpl.width}×${tpl.height} тайлов` : '—';
   selCoordsEl.textContent = `x: ${building.x}, y: ${building.y}`;
   selChunkEl.textContent = key;

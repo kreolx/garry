@@ -257,6 +257,237 @@ public sealed class CustomWorldMapTests
     }
 
     [Fact]
+    public void Generator_CustomBuildingInteriorSpellTeacher_PlacesReachableCollisionFreeTeacherWithExactDialogueId()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(-1, -1);
+        var houseX = checked((int)originX + 10);
+        var houseY = checked((int)originY + 20);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "-1,-1": {
+                  "buildings": [
+                    {
+                      "template": "house",
+                      "variant": 4,
+                      "x": {{houseX}},
+                      "y": {{houseY}},
+                      "facing": "down",
+                      "npcs": [
+                        { "role": "spell_teacher", "name": "Test Teacher", "dialogueId": "village_charms" }
+                      ]
+                    }
+                  ],
+                  "decor": [],
+                  "paths": []
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+        Assert.True(map.TryGetChunk(-1, -1, out var customChunk));
+        var customBuilding = Assert.Single(customChunk.Buildings);
+        var customNpc = Assert.Single(customBuilding.Npcs);
+        Assert.Equal("spell_teacher", customNpc.Role);
+        Assert.Equal("Test Teacher", customNpc.Name);
+        Assert.Equal("village_charms", customNpc.DialogueId);
+
+        var chunk = new ChunkGenerator(map).Generate(Seed, Version, -1, -1);
+
+        var interior = Assert.Single(chunk.Interiors);
+        var teacher = Assert.Single(interior.Npcs, n => n.Role == "spell_teacher");
+        Assert.Equal("Test Teacher", teacher.DisplayName);
+        Assert.Equal("village_charms", teacher.DialogueId);
+        Assert.Equal(Direction.Down, teacher.Facing);
+        Assert.False(string.IsNullOrWhiteSpace(teacher.NpcId));
+        Assert.StartsWith($"{interior.InteriorId}_custom_", teacher.NpcId, StringComparison.Ordinal);
+
+        var interiorNpcs = chunk.Interiors.SelectMany(i => i.Npcs).ToArray();
+        Assert.Equal(interiorNpcs.Length, interiorNpcs.Select(n => n.NpcId).Distinct(StringComparer.Ordinal).Count());
+
+        AssertInteriorTeacherCollisionFreeAndReachable(interior, teacher);
+    }
+
+    [Fact]
+    public void Generator_CustomOutdoorSpellTeacher_PlacesTeacherWithExactDialogueId()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(1, 0);
+        var npcX = checked((int)originX + 40);
+        var npcY = checked((int)originY + 40);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "1,0": {
+                  "buildings": [],
+                  "decor": [],
+                  "paths": [],
+                  "npcs": [
+                    { "role": "spell_teacher", "name": "Outdoor Teacher", "dialogueId": "village_dueling", "x": {{npcX}}, "y": {{npcY}}, "facing": "down" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+
+        var chunk = new ChunkGenerator(map).Generate(Seed, Version, 1, 0);
+        var teacher = Assert.Single(chunk.Npcs, n => n.Role == "spell_teacher");
+        Assert.Equal("Outdoor Teacher", teacher.DisplayName);
+        Assert.Equal("village_dueling", teacher.DialogueId);
+        Assert.Equal(Direction.Down, teacher.Facing);
+        Assert.False(string.IsNullOrWhiteSpace(teacher.NpcId));
+
+        var (expectedX, expectedY) = WorldMath.TileCenterToWorld(npcX, npcY);
+        Assert.Equal(expectedX, teacher.Position.X);
+        Assert.Equal(expectedY, teacher.Position.Y);
+        Assert.True(WorldCollision.IsCircleFree(
+            teacher.Position.X,
+            teacher.Position.Y,
+            WorldCollision.DefaultPlayerRadiusPx,
+            chunk.Collisions));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Generator_ExplicitTeacherOutsideHub_SkipsAutoHubTeacherAndKeepsFifteenAcrossMap(bool interiorTeacher)
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(-1, -1);
+        var teacherPlacement = interiorTeacher
+            ? $$"""
+                "buildings": [
+                  {
+                    "template": "house",
+                    "variant": 4,
+                    "x": {{checked((int)originX + 10)}},
+                    "y": {{checked((int)originY + 20)}},
+                    "facing": "down",
+                    "npcs": [
+                      { "role": "spell_teacher", "name": "Explicit Interior Teacher", "dialogueId": "village_charms" }
+                    ]
+                  }
+                ],
+                "decor": [],
+                "paths": []
+                """
+            : $$"""
+                "buildings": [],
+                "decor": [],
+                "paths": [],
+                "npcs": [
+                  { "role": "spell_teacher", "name": "Explicit Outdoor Teacher", "dialogueId": "village_charms", "x": {{checked((int)originX + 40)}}, "y": {{checked((int)originY + 40)}}, "facing": "down" }
+                ]
+                """;
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "0,0": { "buildings": [], "decor": [], "paths": [] },
+                "-1,-1": { {{teacherPlacement}} }
+              }
+            }
+            """;
+
+        var generator = new ChunkGenerator(CustomWorldMapLoader.Parse(json));
+        var hub = generator.Generate(Seed, Version, 0, 0);
+        var other = generator.Generate(Seed, Version, -1, -1);
+
+        var hubTeachers = hub.Npcs.Where(n => n.Role == "spell_teacher").ToArray();
+        Assert.Equal(14, hubTeachers.Length);
+        Assert.Equal(14, hubTeachers.Select(t => t.NpcId).Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(hubTeachers, t => t.DialogueId == "village_charms");
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).Where(id => id != "village_charms").OrderBy(id => id, StringComparer.Ordinal),
+            hubTeachers.Select(t => t.DialogueId).OrderBy(id => id, StringComparer.Ordinal));
+
+        var explicitTeachers = (interiorTeacher
+                ? other.Interiors.SelectMany(i => i.Npcs)
+                : other.Npcs)
+            .Where(n => n.Role == "spell_teacher")
+            .ToArray();
+        var explicitTeacher = Assert.Single(explicitTeachers);
+        Assert.Equal("village_charms", explicitTeacher.DialogueId);
+
+        var allTeachers = hubTeachers.Concat(explicitTeachers).ToArray();
+        Assert.Equal(15, allTeachers.Length);
+        Assert.Equal(15, allTeachers.Select(t => t.DialogueId).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal),
+            allTeachers.Select(t => t.DialogueId).OrderBy(id => id, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Map_IsTeacherExplicitlyPlaced_DetectsInteriorAndOutdoorTeachersAndRespectsEnabledFlag()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(-1, -1);
+        var (outdoorOriginX, outdoorOriginY) = WorldMath.ChunkOriginTile(1, 0);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "-1,-1": {
+                  "buildings": [
+                    {
+                      "template": "house",
+                      "variant": 4,
+                      "x": {{checked((int)originX + 10)}},
+                      "y": {{checked((int)originY + 20)}},
+                      "facing": "down",
+                      "npcs": [
+                        { "role": "spell_teacher", "name": "Interior Teacher", "dialogueId": "village_charms" },
+                        { "role": "villager", "name": "Interior Villager", "dialogueId": "village_tricks" }
+                      ]
+                    }
+                  ],
+                  "decor": [],
+                  "paths": []
+                },
+                "1,0": {
+                  "buildings": [],
+                  "decor": [],
+                  "paths": [],
+                  "npcs": [
+                    { "role": "spell_teacher", "name": "Outdoor Teacher", "dialogueId": "village_dueling", "x": {{checked((int)outdoorOriginX + 40)}}, "y": {{checked((int)outdoorOriginY + 40)}}, "facing": "down" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+        Assert.True(map.IsTeacherExplicitlyPlaced("village_charms"));
+        Assert.True(map.IsTeacherExplicitlyPlaced("village_dueling"));
+        Assert.True(map.IsTeacherExplicitlyPlaced("  village_charms  "));
+
+        // A non-teacher sharing a teacher dialogueId must not count as an explicit teacher.
+        Assert.False(map.IsTeacherExplicitlyPlaced("village_tricks"));
+        Assert.False(map.IsTeacherExplicitlyPlaced("lake_ice"));
+        Assert.False(map.IsTeacherExplicitlyPlaced("VILLAGE_CHARMS"));
+        Assert.False(map.IsTeacherExplicitlyPlaced(string.Empty));
+        Assert.False(map.IsTeacherExplicitlyPlaced("   "));
+        Assert.False(map.IsTeacherExplicitlyPlaced(null!));
+
+        var disabledMap = CustomWorldMapLoader.Parse(json.Replace("\"enabled\": true", "\"enabled\": false", StringComparison.Ordinal));
+        Assert.False(disabledMap.Enabled);
+        Assert.False(disabledMap.IsTeacherExplicitlyPlaced("village_charms"));
+        Assert.False(disabledMap.IsTeacherExplicitlyPlaced("village_dueling"));
+
+        var defaultMap = CustomWorldMapLoader.Parse("{}");
+        Assert.False(defaultMap.IsTeacherExplicitlyPlaced("village_charms"));
+    }
+
+    [Fact]
     public void Generator_UnlistedChunk_KeepsProceduralCityGeneration()
     {
         var map = CustomWorldMapLoader.Parse(BuildCityChunkMapJson(-1, -1));
@@ -336,6 +567,46 @@ public sealed class CustomWorldMapTests
         Assert.Equal(expected.Doors.Select(d => d.DoorId), actual.Doors.Select(d => d.DoorId));
         Assert.Equal(expected.Decor.Select(d => d.DecorId), actual.Decor.Select(d => d.DecorId));
         Assert.Equal(expected.Collisions.Select(c => c.ColliderId), actual.Collisions.Select(c => c.ColliderId));
+    }
+
+    private static void AssertInteriorTeacherCollisionFreeAndReachable(InteriorDescriptor interior, NpcDescriptor teacher)
+    {
+        Assert.True(WorldCollision.IsCircleFree(
+            teacher.Position.X,
+            teacher.Position.Y,
+            WorldCollision.DefaultPlayerRadiusPx,
+            interior.Collisions));
+
+        var width = checked((int)interior.WidthTiles);
+        var height = checked((int)interior.HeightTiles);
+        var walkable = new bool[width, height];
+        for (var x = 0; x < width; x++)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                walkable[x, y] = WorldCollision.IsCircleFree(
+                    x * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                    y * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                    WorldCollision.DefaultPlayerRadiusPx,
+                    interior.Collisions);
+            }
+        }
+
+        var spawnTile = (
+            X: WorldMath.FloorToInt(interior.SpawnPoint.X / WorldMath.TileSizePx),
+            Y: WorldMath.FloorToInt(interior.SpawnPoint.Y / WorldMath.TileSizePx));
+        var teacherTile = (
+            X: WorldMath.FloorToInt(teacher.Position.X / WorldMath.TileSizePx),
+            Y: WorldMath.FloorToInt(teacher.Position.Y / WorldMath.TileSizePx));
+
+        Assert.InRange(spawnTile.X, 0, width - 1);
+        Assert.InRange(spawnTile.Y, 0, height - 1);
+        Assert.InRange(teacherTile.X, 0, width - 1);
+        Assert.InRange(teacherTile.Y, 0, height - 1);
+        Assert.True(walkable[spawnTile.X, spawnTile.Y], "Interior spawn tile is blocked.");
+
+        var reachable = ChunkInvariantValidator.Bfs(walkable, spawnTile);
+        Assert.True(reachable[teacherTile.X, teacherTile.Y], $"Interior teacher {teacher.NpcId} is unreachable from spawn.");
     }
 
     private static string BuildCityChunkMapJson(int chunkX, int chunkY)

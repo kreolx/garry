@@ -337,7 +337,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                 continue;
             }
 
-            PlaceBuildingAt(
+            var interior = PlaceBuildingAt(
                 chunk,
                 originX,
                 originY,
@@ -349,6 +349,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                 ref stream,
                 includeRoadCorridor: false,
                 forcedName: building.Name);
+            PlaceCustomInteriorNpcs(interior, building.Npcs, chunk, _logger);
         }
 
         var pathTiles = new HashSet<(int X, int Y)>();
@@ -487,7 +488,22 @@ public sealed class ChunkGenerator : IChunkGenerator
                 continue;
             }
 
+            if (role == "spell_teacher" && string.IsNullOrWhiteSpace(customNpc.DialogueId))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom NPC '{Name}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): spell_teacher requires a dialogueId.",
+                    displayName,
+                    customNpc.X,
+                    customNpc.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
             var npcIndex = outdoorNpcs.Count;
+            var dialogueId = string.IsNullOrWhiteSpace(customNpc.DialogueId)
+                ? $"dlg_{customNpc.X}_{customNpc.Y}_{npcIndex}"
+                : customNpc.DialogueId.Trim();
             outdoorNpcs.Add(new NpcDescriptor
             {
                 NpcId = $"npc_{customNpc.X}_{customNpc.Y}_{npcIndex}",
@@ -495,30 +511,341 @@ public sealed class ChunkGenerator : IChunkGenerator
                 Role = role,
                 Position = new Vec2 { X = npcX, Y = npcY },
                 Facing = facing,
-                DialogueId = $"dlg_{customNpc.X}_{customNpc.Y}_{npcIndex}",
+                DialogueId = dialogueId,
             });
         }
 
+        var expectedAutoTeachers = 0;
         foreach (var teacher in teachers)
         {
+            if (_customWorldMap?.IsTeacherExplicitlyPlaced(teacher.TeacherId) == true)
+            {
+                continue;
+            }
+
+            expectedAutoTeachers++;
             PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
         }
 
         var placedTeachers = outdoorNpcs.Count(npc => npc.Role == "spell_teacher");
-        if (placedTeachers < teachers.Count)
+        if (placedTeachers < expectedAutoTeachers)
         {
             _logger?.LogWarning(
                 "Custom map chunk ({ChunkX},{ChunkY}) placed {PlacedTeachers} of {ExpectedTeachers} spell teachers.",
                 chunkX,
                 chunkY,
                 placedTeachers,
-                teachers.Count);
+                expectedAutoTeachers);
         }
 
         foreach (var npc in outdoorNpcs)
         {
             chunk.Npcs.Add(npc);
         }
+    }
+
+    private const float CustomInteriorNpcSpacingPx = 36f;
+
+    private static void PlaceCustomInteriorNpcs(
+        InteriorDescriptor interior,
+        IReadOnlyList<CustomInteriorNpc>? customNpcs,
+        ChunkDescriptor chunk,
+        ILogger? logger)
+    {
+        if (customNpcs is null || customNpcs.Count == 0)
+        {
+            return;
+        }
+
+        var width = checked((int)interior.WidthTiles);
+        var height = checked((int)interior.HeightTiles);
+        if (width <= 0 || height <= 0)
+        {
+            logger?.LogWarning(
+                "Skipping custom interior NPCs for '{InteriorId}' in chunk ({ChunkX},{ChunkY}): interior has invalid dimensions.",
+                interior.InteriorId,
+                chunk.ChunkX,
+                chunk.ChunkY);
+            return;
+        }
+
+        var spawnPoint = interior.SpawnPoint;
+        var spawnPxX = spawnPoint?.X ?? 0f;
+        var spawnPxY = spawnPoint?.Y ?? 0f;
+        var spawnCenter = new Vector2(spawnPxX, spawnPxY);
+        var spawnTileX = Math.Clamp(WorldMath.FloorToInt(spawnPxX / WorldMath.TileSizePx), 0, width - 1);
+        var spawnTileY = Math.Clamp(WorldMath.FloorToInt(spawnPxY / WorldMath.TileSizePx), 0, height - 1);
+
+        var walkable = new bool[width, height];
+        for (var x = 0; x < width; x++)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var center = new Vector2(x * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                    y * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f);
+                walkable[x, y] = WorldCollision.IsCircleFree(center, WorldCollision.DefaultPlayerRadiusPx, interior.Collisions);
+            }
+        }
+
+        var seedX = spawnTileX;
+        var seedY = spawnTileY;
+        if (!walkable[seedX, seedY])
+        {
+            var bestSeedDistance = float.MaxValue;
+            var foundSeed = false;
+            for (var x = 0; x < width; x++)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    if (!walkable[x, y])
+                    {
+                        continue;
+                    }
+
+                    var dx = x - spawnTileX;
+                    var dy = y - spawnTileY;
+                    var distance = dx * dx + dy * dy;
+                    if (distance < bestSeedDistance)
+                    {
+                        bestSeedDistance = distance;
+                        seedX = x;
+                        seedY = y;
+                        foundSeed = true;
+                    }
+                }
+            }
+
+            if (!foundSeed)
+            {
+                logger?.LogWarning(
+                    "Skipping custom interior NPCs for '{InteriorId}' in chunk ({ChunkX},{ChunkY}): no walkable interior tile exists.",
+                    interior.InteriorId,
+                    chunk.ChunkX,
+                    chunk.ChunkY);
+                return;
+            }
+        }
+
+        var reachable = new bool[width, height];
+        var queue = new Queue<(int X, int Y)>();
+        reachable[seedX, seedY] = true;
+        queue.Enqueue((seedX, seedY));
+        while (queue.Count > 0)
+        {
+            var (cx, cy) = queue.Dequeue();
+            TryEnqueue(cx + 1, cy);
+            TryEnqueue(cx - 1, cy);
+            TryEnqueue(cx, cy + 1);
+            TryEnqueue(cx, cy - 1);
+        }
+
+        void TryEnqueue(int nx, int ny)
+        {
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height || reachable[nx, ny] || !walkable[nx, ny])
+            {
+                return;
+            }
+
+            reachable[nx, ny] = true;
+            queue.Enqueue((nx, ny));
+        }
+
+        for (var i = 0; i < customNpcs.Count; i++)
+        {
+            var entry = customNpcs[i];
+            if (entry is null)
+            {
+                continue;
+            }
+
+            var role = string.IsNullOrWhiteSpace(entry.Role)
+                ? "villager"
+                : entry.Role.Trim().ToLowerInvariant();
+            var dialogueId = entry.DialogueId?.Trim() ?? string.Empty;
+            if (role == "spell_teacher" && string.IsNullOrEmpty(dialogueId))
+            {
+                logger?.LogWarning(
+                    "Skipping custom interior NPC {Index} in '{InteriorId}' ({ChunkX},{ChunkY}): spell_teacher requires a dialogueId.",
+                    i,
+                    interior.InteriorId,
+                    chunk.ChunkX,
+                    chunk.ChunkY);
+                continue;
+            }
+
+            var displayName = !string.IsNullOrWhiteSpace(entry.Name)
+                ? entry.Name.Trim()
+                : role == "spell_teacher" ? "Учитель" : "Житель";
+
+            if (!TrySelectCustomInteriorNpcTile(
+                    interior,
+                    reachable,
+                    width,
+                    height,
+                    spawnCenter,
+                    CustomInteriorNpcSpacingPx,
+                    CustomInteriorNpcSpacingPx,
+                    out var tileX,
+                    out var tileY)
+                && !TrySelectCustomInteriorNpcTile(
+                    interior,
+                    reachable,
+                    width,
+                    height,
+                    spawnCenter,
+                    CustomInteriorNpcSpacingPx,
+                    0f,
+                    out tileX,
+                    out tileY)
+                && !TrySelectCustomInteriorNpcTile(
+                    interior,
+                    reachable,
+                    width,
+                    height,
+                    spawnCenter,
+                    16f,
+                    0f,
+                    out tileX,
+                    out tileY)
+                && !TrySelectCustomInteriorNpcTile(
+                    interior,
+                    reachable,
+                    width,
+                    height,
+                    spawnCenter,
+                    1f,
+                    0f,
+                    out tileX,
+                    out tileY))
+            {
+                logger?.LogWarning(
+                    "Skipping custom interior NPC '{Name}' ({Role}) in '{InteriorId}' ({ChunkX},{ChunkY}): no free reachable tile.",
+                    displayName,
+                    role,
+                    interior.InteriorId,
+                    chunk.ChunkX,
+                    chunk.ChunkY);
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(dialogueId))
+            {
+                dialogueId = $"dlg_{interior.InteriorId}_custom_{i}";
+            }
+
+            var npcId = $"{interior.InteriorId}_custom_{i}";
+            var suffix = 1;
+            while (interior.Npcs.Any(existing => string.Equals(existing?.NpcId, npcId, StringComparison.Ordinal)))
+            {
+                npcId = $"{interior.InteriorId}_custom_{i}_{suffix++}";
+            }
+
+            interior.Npcs.Add(new NpcDescriptor
+            {
+                NpcId = npcId,
+                DisplayName = displayName,
+                Role = role,
+                Position = new Vec2
+                {
+                    X = tileX * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                    Y = tileY * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f,
+                },
+                Facing = Direction.Down,
+                DialogueId = dialogueId,
+            });
+        }
+    }
+
+    private static bool TrySelectCustomInteriorNpcTile(
+        InteriorDescriptor interior,
+        bool[,] reachable,
+        int width,
+        int height,
+        Vector2 spawnCenter,
+        float minNpcDistance,
+        float minSpawnDistance,
+        out int bestX,
+        out int bestY)
+    {
+        bestX = -1;
+        bestY = -1;
+        var bestScore = float.NegativeInfinity;
+        var minNpcDistanceSq = minNpcDistance * minNpcDistance;
+        var minSpawnDistanceSq = minSpawnDistance * minSpawnDistance;
+
+        for (var x = 0; x < width; x++)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                if (!reachable[x, y])
+                {
+                    continue;
+                }
+
+                var cx = x * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f;
+                var cy = y * WorldMath.TileSizePx + WorldMath.TileSizePx / 2f;
+                var spawnDx = cx - spawnCenter.X;
+                var spawnDy = cy - spawnCenter.Y;
+                var spawnDistanceSq = spawnDx * spawnDx + spawnDy * spawnDy;
+                if (minSpawnDistance > 0f && spawnDistanceSq < minSpawnDistanceSq)
+                {
+                    continue;
+                }
+
+                var tooClose = false;
+                if (minNpcDistance > 0f)
+                {
+                    foreach (var npc in interior.Npcs)
+                    {
+                        if (npc?.Position is null)
+                        {
+                            continue;
+                        }
+
+                        var dx = npc.Position.X - cx;
+                        var dy = npc.Position.Y - cy;
+                        if (dx * dx + dy * dy < minNpcDistanceSq)
+                        {
+                            tooClose = true;
+                            break;
+                        }
+                    }
+
+                    if (!tooClose)
+                    {
+                        foreach (var seat in interior.Seats)
+                        {
+                            if (seat?.Position is null)
+                            {
+                                continue;
+                            }
+
+                            var dx = seat.Position.X - cx;
+                            var dy = seat.Position.Y - cy;
+                            if (dx * dx + dy * dy < minNpcDistanceSq)
+                            {
+                                tooClose = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (tooClose)
+                {
+                    continue;
+                }
+
+                if (spawnDistanceSq > bestScore)
+                {
+                    bestScore = spawnDistanceSq;
+                    bestX = x;
+                    bestY = y;
+                }
+            }
+        }
+
+        return bestX >= 0;
     }
 
     private bool TryResolveCustomBuilding(
@@ -1680,7 +2007,7 @@ public sealed class ChunkGenerator : IChunkGenerator
     // Shared building placement helper
     // ---------------------------------------------------------------------
 
-    private static void PlaceBuildingAt(
+    private static InteriorDescriptor PlaceBuildingAt(
         ChunkDescriptor chunk,
         long originX,
         long originY,
@@ -1799,6 +2126,8 @@ public sealed class ChunkGenerator : IChunkGenerator
                 TryPlaceAtTile(chunk, "sign", altTile.X, altTile.Y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, new List<NpcDescriptor>());
             }
         }
+
+        return interior;
     }
 
     // ---------------------------------------------------------------------
