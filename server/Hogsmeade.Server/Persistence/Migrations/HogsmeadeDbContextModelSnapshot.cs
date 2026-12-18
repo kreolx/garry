@@ -522,9 +522,9 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_snow_deltas_cleared_permyriad_range", "cleared_permyriad BETWEEN 0 AND 10000");
 
-                            t.HasCheckConstraint("ck_snow_deltas_tile_x_range", "tile_x >= 0 AND tile_x < 64");
+                            t.HasCheckConstraint("ck_snow_deltas_tile_x_range", "tile_x >= 0 AND tile_x < 128");
 
-                            t.HasCheckConstraint("ck_snow_deltas_tile_y_range", "tile_y >= 0 AND tile_y < 64");
+                            t.HasCheckConstraint("ck_snow_deltas_tile_y_range", "tile_y >= 0 AND tile_y < 128");
                         });
                 });
 

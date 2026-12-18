@@ -268,7 +268,7 @@ public sealed class WorldHandoffTests
     {
         var (director, _, _) = CreateDirector();
         await director.JoinWorldAsync("p1");
-        var transition = new Vector2(-2f, -8190f);
+        var transition = new Vector2(-2f, -16382f);
         var ticket = (await director.BeginHandoffAsync("p1", "d_-1_-2", 1UL, transition)).Value!;
 
         Assert.Equal(-4, ticket.DistrictOriginChunkX);
@@ -280,8 +280,8 @@ public sealed class WorldHandoffTests
 
         var spawn = complete.Value!.SpawnPoint;
         Assert.Equal(ticket.SpawnPoint, spawn);
-        Assert.InRange(spawn.X, -8192f, -0.001f);
-        Assert.InRange(spawn.Y, -16384f, -8192.001f);
+        Assert.InRange(spawn.X, -16384f, -0.001f);
+        Assert.InRange(spawn.Y, -32768f, -16384.001f);
         Assert.True(Vector2.Distance(spawn, transition) < 256f);
         Assert.NotEqual(ChunkGenerator.GetDistrictSpawnPoint(new DistrictKey(-1, -2)), spawn);
 

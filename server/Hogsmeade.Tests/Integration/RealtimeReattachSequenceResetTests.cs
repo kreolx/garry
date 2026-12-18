@@ -92,7 +92,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await client.HelloAsync();
         var assigned = await client.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 1040f));
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 2048f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -107,11 +107,15 @@ public sealed class RealtimeReattachSequenceResetTests
         }
 
         var wrapped = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 2100f),
+            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 0f),
             TimeSpan.FromSeconds(5));
         Assert.DoesNotContain(client.Skipped, e => e.Type == MessageType.TransferBegin);
         var pos = wrapped.Players.Single(p => p.PlayerId == client.PlayerId).Position;
-        Assert.True(pos.X > 0f && pos.X < 3000f, $"Expected teleport near hub east edge, got {pos}.");
+        Assert.True(
+            pos.X < 0f && pos.X > WorldTopology.WorldMinX,
+            $"Expected wrapped teleport near west edge, got {pos}.");
+        Assert.Equal((-4, 0), WorldMath.ChunkFromWorld(pos.X, pos.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, 0));
 
         var director = server.Factory.Services.GetRequiredService<IWorldDirector>();
         var state = director.GetPlayer(client.PlayerId)!;
@@ -142,7 +146,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await firstSocket.HelloAsync();
         await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 1040f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 2048f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -156,7 +160,7 @@ public sealed class RealtimeReattachSequenceResetTests
             await Task.Delay(60);
         }
         await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X < 2100f),
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X < 0f),
             TimeSpan.FromSeconds(5));
 
         await using var client = await server.ConnectAsync(cookie);
@@ -205,7 +209,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await firstSocket.HelloAsync();
         await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMinX + 20f, 1040f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMinX + 20f, 2048f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -219,7 +223,7 @@ public sealed class RealtimeReattachSequenceResetTests
             await Task.Delay(60);
         }
         await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X > -1000f),
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X > 20000f),
             TimeSpan.FromSeconds(5));
 
         await using var client = await server.ConnectAsync(cookie);

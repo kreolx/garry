@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 1;
 export const CLIENT_BUILD = 'winter-hogsmeade-client-1.0.0';
 
 export const TILE_SIZE_PX = 32;
-export const CHUNK_SIZE_TILES = 64;
+export const CHUNK_SIZE_TILES = 128;
 export const CHUNK_SIZE_PX = TILE_SIZE_PX * CHUNK_SIZE_TILES;
 export const ROAD_WIDTH_TILES = 4;
 export const ROAD_START_TILE = (CHUNK_SIZE_TILES - ROAD_WIDTH_TILES) / 2;

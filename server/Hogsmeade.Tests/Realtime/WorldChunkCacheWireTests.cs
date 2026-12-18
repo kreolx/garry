@@ -9,9 +9,10 @@ namespace Hogsmeade.Tests.Realtime;
 public sealed class WorldChunkCacheWireTests
 {
     [Fact]
-    public void CreateWireChunk_Fits16KiBEnvelope_AcrossDistrictGrid_AndPreservesCollisionsAndInteriors()
+    public void CreateWireChunk_FitsChunkEnvelopeLimit_AcrossDistrictGrid_AndPreservesCollisionsAndInteriors()
     {
         var generator = new ChunkGenerator();
+        var maxChunkEnvelopeBytes = new RealtimeOptions().ChunkMaxEnvelopeBytes;
         var maxSize = 0;
 
         for (var dx = -1; dx < 5; dx++)
@@ -37,7 +38,7 @@ public sealed class WorldChunkCacheWireTests
 
                         var size = envelope.CalculateSize();
                         maxSize = Math.Max(maxSize, size);
-                        Assert.True(size <= 16 * 1024, $"Chunk ({cx},{cy}) envelope is {size} bytes (> 16384).");
+                        Assert.True(size <= maxChunkEnvelopeBytes, $"Chunk ({cx},{cy}) envelope is {size} bytes (> {maxChunkEnvelopeBytes}).");
                         Assert.Equal(baseChunk.Collisions.Count, wire.Collisions.Count);
                         Assert.Equal(baseChunk.Interiors.Count, wire.Interiors.Count);
                         Assert.All(wire.Decor, d => Assert.Null(d.Collision));
@@ -47,6 +48,6 @@ public sealed class WorldChunkCacheWireTests
             }
         }
 
-        Assert.True(maxSize > 8 * 1024);
+        Assert.True(maxSize > 16 * 1024);
     }
 }

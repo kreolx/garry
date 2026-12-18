@@ -30,14 +30,14 @@ export const WORLD_CHUNK_MIN_Y = -4;
 export const WORLD_CHUNK_MAX_Y = 4;
 export const WORLD_CHUNK_COLUMNS = 9;
 export const WORLD_CHUNK_ROWS = 9;
-export const WORLD_CHUNK_COUNT = 45;
+export const WORLD_CHUNK_COUNT = 81;
 export const WORLD_WIDTH_PX = WORLD_CHUNK_COLUMNS * CHUNK_SIZE_PX;
 export const WORLD_HEIGHT_PX = WORLD_CHUNK_ROWS * CHUNK_SIZE_PX;
 export const WORLD_MIN_X_PX = WORLD_CHUNK_MIN_X * CHUNK_SIZE_PX;
 export const WORLD_MIN_Y_PX = WORLD_MIN_X_PX;
 export const WORLD_MAX_X_PX = (WORLD_CHUNK_MAX_X + 1) * CHUNK_SIZE_PX;
 export const WORLD_MAX_Y_PX = WORLD_MAX_X_PX;
-export const VILLAGE_SPAWN = { x: 26 * TILE_SIZE_PX + TILE_SIZE_PX / 2, y: 32 * TILE_SIZE_PX + TILE_SIZE_PX / 2 };
+export const VILLAGE_SPAWN = { x: 52 * TILE_SIZE_PX + TILE_SIZE_PX / 2, y: 64 * TILE_SIZE_PX + TILE_SIZE_PX / 2 };
 export const HUB_CHUNK_X = 0;
 export const HUB_CHUNK_Y = 0;
 
@@ -69,15 +69,15 @@ export const WORLD_REGIONS: readonly WorldMapRegion[] = [
 // columns correspond to chunkX from WORLD_CHUNK_MIN_X (-4) to WORLD_CHUNK_MAX_X (4).
 // '.' — void, 'V' — village, 'F' — forest, 'C' — castle.
 const WORLD_LAYOUT: readonly string[] = [
-  '...CCC...',
-  '...FCF...',
-  '...CCF...',
+  'FFFCCCFFF',
+  'FFFFCFFFF',
+  'FFFCCFFFF',
   'FCFVVVFCF',
   'FCFVVVCFF',
   'FFCVVVFCC',
-  '...FFF...',
-  '...CCC...',
-  '...CCC...',
+  'FFFFFFFFF',
+  'FFFCCCFFF',
+  'FFFCCCFFF',
 ];
 
 function regionForLayoutChar(char: string): WorldMapRegion | undefined {
@@ -105,12 +105,6 @@ export const WORLD_CHUNKS: readonly WorldMapChunk[] = (() => {
       const region = regionForLayoutChar(char);
       if (!region) continue;
       const isHub = isHubChunk(chunkX, chunkY);
-      const outer = (chunkY === WORLD_CHUNK_MIN_Y || chunkY === WORLD_CHUNK_MAX_Y)
-          && chunkX >= -1
-          && chunkX <= 1;
-      const side = (chunkX === WORLD_CHUNK_MIN_X || chunkX === WORLD_CHUNK_MAX_X)
-          && chunkY >= -1
-          && chunkY <= 1;
       chunks.push({
         chunkX,
         chunkY,
@@ -119,7 +113,7 @@ export const WORLD_CHUNKS: readonly WorldMapChunk[] = (() => {
         shortName: region.shortName,
         color: region.color,
         regionId: region.id,
-        isTeleportChunk: region.id !== 'village' && (outer || side),
+        isTeleportChunk: isTeleportChunk(chunkX, chunkY),
         isHubChunk: isHub,
       });
     }
@@ -137,15 +131,10 @@ export function isPlayableChunk(chunkX: number, chunkY: number): boolean {
 
 export function isTeleportChunk(chunkX: number, chunkY: number): boolean {
   if (!isPlayableChunk(chunkX, chunkY)) return false;
-  const chunk = worldChunkDefinition(chunkX, chunkY);
-  if (!chunk || chunk.biome === 'village') return false;
-  const outerRow = (chunkY === WORLD_CHUNK_MIN_Y || chunkY === WORLD_CHUNK_MAX_Y)
-    && chunkX >= -1
-    && chunkX <= 1;
-  const outerColumn = (chunkX === WORLD_CHUNK_MIN_X || chunkX === WORLD_CHUNK_MAX_X)
-    && chunkY >= -1
-    && chunkY <= 1;
-  return outerRow || outerColumn;
+  return chunkX === WORLD_CHUNK_MIN_X
+    || chunkX === WORLD_CHUNK_MAX_X
+    || chunkY === WORLD_CHUNK_MIN_Y
+    || chunkY === WORLD_CHUNK_MAX_Y;
 }
 
 export function isHubChunk(chunkX: number, chunkY: number): boolean {
@@ -180,20 +169,15 @@ export function resolveOutdoorPosition(previous: Vec2Like, candidate: Vec2Like, 
   const sourceBottom = sourceTop + CHUNK_SIZE_PX;
 
   if (isTeleportChunk(source.chunkX, source.chunkY)) {
-    if (candidate.x < sourceLeft) {
-      const t = clamp((candidate.y - sourceTop) / CHUNK_SIZE_PX, 0, 1);
-      return { x: inset, y: inset + t * (CHUNK_SIZE_PX - 2 * inset) };
-    }
-    if (candidate.x >= sourceRight) {
-      const t = clamp((candidate.y - sourceTop) / CHUNK_SIZE_PX, 0, 1);
-      return { x: CHUNK_SIZE_PX - inset, y: inset + t * (CHUNK_SIZE_PX - 2 * inset) };
-    }
-    if (candidate.y < sourceTop) {
-      const t = clamp((candidate.x - sourceLeft) / CHUNK_SIZE_PX, 0, 1);
-      return { x: inset + t * (CHUNK_SIZE_PX - 2 * inset), y: inset };
-    }
-    const t = clamp((candidate.x - sourceLeft) / CHUNK_SIZE_PX, 0, 1);
-    return { x: inset + t * (CHUNK_SIZE_PX - 2 * inset), y: CHUNK_SIZE_PX - inset };
+    let wrappedX = candidate.x;
+    let wrappedY = candidate.y;
+    while (wrappedX < WORLD_MIN_X_PX) wrappedX += WORLD_WIDTH_PX;
+    while (wrappedX >= WORLD_MAX_X_PX) wrappedX -= WORLD_WIDTH_PX;
+    while (wrappedY < WORLD_MIN_Y_PX) wrappedY += WORLD_HEIGHT_PX;
+    while (wrappedY >= WORLD_MAX_Y_PX) wrappedY -= WORLD_HEIGHT_PX;
+    wrappedX = clamp(wrappedX, WORLD_MIN_X_PX + inset, WORLD_MAX_X_PX - inset);
+    wrappedY = clamp(wrappedY, WORLD_MIN_Y_PX + inset, WORLD_MAX_Y_PX - inset);
+    return { x: wrappedX, y: wrappedY };
   }
 
   const x = clamp(candidate.x, sourceLeft + inset, sourceRight - inset);

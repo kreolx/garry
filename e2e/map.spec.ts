@@ -5,13 +5,13 @@ test('карта открывается отдельной иконкой, по�
   try {
     const initial = await getDiag(player.page);
     expect(initial.instance?.districtId).toBe('d_0_0');
-    expect(Math.floor(initial.self.serverPosition.x / 2048)).toBe(0);
-    expect(Math.floor(initial.self.serverPosition.y / 2048)).toBe(0);
+    expect(Math.floor(initial.self.serverPosition.x / 4096)).toBe(0);
+    expect(Math.floor(initial.self.serverPosition.y / 4096)).toBe(0);
 
     await player.page.getByTestId('hud-map').click();
     await expect(player.page.getByTestId('world-map')).toBeVisible();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 1 из 45');
-    await expect(player.page.getByTestId('world-map')).toHaveAttribute('aria-label', 'Карта мира. Исследовано 1 из 45 областей.');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 1 из 81');
+    await expect(player.page.getByTestId('world-map')).toHaveAttribute('aria-label', 'Карта мира. Исследовано 1 из 81 областей.');
 
     const village = player.page.getByTestId('map-region-village');
     await expect(village).toHaveAttribute('data-explored-count', '1');
@@ -20,7 +20,7 @@ test('карта открывается отдельной иконкой, по�
     await expect(village).toHaveClass(/is-partial/);
 
     const unexploredRegions = [
-      { id: 'forest', name: 'Чарованный лес', total: 17 },
+      { id: 'forest', name: 'Чарованный лес', total: 53 },
       { id: 'castle', name: 'Развалины замка', total: 19 },
     ] as const;
     for (const region of unexploredRegions) {
@@ -35,24 +35,25 @@ test('карта открывается отдельной иконкой, по�
     await player.page.keyboard.press('Escape');
     await expect(player.page.getByTestId('world-map')).toBeHidden();
 
-    await walkTo(player.page, { x: 848, y: 1000 }, 'yx');
-    await walkTo(player.page, { x: 2100, y: 1000 }, 'xy');
+    // Walk onto the horizontal road lane north of the plaza tree, then east into village chunk (1,0).
+    await walkTo(player.page, { x: 4500, y: 2032 }, 'yx');
     await expect.poll(async () => {
       const { x, y } = (await getDiag(player.page)).self.serverPosition;
-      return { chunkX: Math.floor(x / 2048), chunkY: Math.floor(y / 2048) };
+      return { chunkX: Math.floor(x / 4096), chunkY: Math.floor(y / 4096) };
     }).toEqual({ chunkX: 1, chunkY: 0 });
 
     await player.page.getByTestId('hud-map').click();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 45');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 81');
+    await expect(player.page.getByTestId('world-map')).toHaveAttribute('aria-label', 'Карта мира. Исследовано 2 из 81 областей.');
     await expect(village).toHaveAttribute('data-explored-count', '2');
     await expect(village).toHaveAttribute('data-total', '9');
     await expect(village).toHaveText('Зимний Хогсмид: 2/9');
     await expect(village).toHaveClass(/is-partial/);
     await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-explored-count', '0');
-    await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-total', '17');
-    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/17');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-total', '53');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/53');
     await expect(player.page.getByTestId('map-region-forest')).toHaveClass(/is-fog/);
-    await saveScreenshot(player.page, 'map-forest-explored');
+    await saveScreenshot(player.page, 'map-second-village-explored');
 
     await expect.poll(async () => player.page.evaluate(() => {
       const cache = window.__hogsmeade!.realtimeClient.chunkCache as unknown as {
@@ -79,12 +80,13 @@ test('карта открывается отдельной иконкой, по�
       return diag.status === 'connected' && diag.self.pendingInputs >= 0 && diag.chunks.cached > 0;
     }).toBe(true);
     await player.page.getByTestId('hud-map').click();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 45');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 81');
     await expect(player.page.getByTestId('map-region-village')).toHaveAttribute('data-explored-count', '2');
     await expect(player.page.getByTestId('map-region-village')).toHaveAttribute('data-total', '9');
     await expect(player.page.getByTestId('map-region-village')).toHaveText('Зимний Хогсмид: 2/9');
     await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-explored-count', '0');
-    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/17');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-total', '53');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/53');
     await expect(player.page.getByTestId('map-region-forest')).toHaveClass(/is-fog/);
   } finally {
     await player.context.close();

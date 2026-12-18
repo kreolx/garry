@@ -84,12 +84,12 @@ public sealed class HandoffSpawnResolverTests
     public void Resolve_EastBoundaryCrossing_PlacesPlayerJustInsideTargetDistrictNearTransition()
     {
         var target = new DistrictKey(1, 0);
-        var transition = new Vector2(8190f, 1040f);
+        var transition = new Vector2(16382f, 1040f);
 
         var spawn = WorldSpawnResolver.ResolveHandoffSpawnPoint(Seed, Version, target, transition);
 
         AssertInsideDistrict(spawn, target);
-        Assert.InRange(spawn.X, 8192f, 8192f + 32f);
+        Assert.InRange(spawn.X, 16384f, 16384f + 32f);
         Assert.True(Vector2.Distance(spawn, transition) < 64f);
 
         var plazaSpawn = ChunkGenerator.GetDistrictSpawnPoint(target);
@@ -102,14 +102,14 @@ public sealed class HandoffSpawnResolverTests
     }
 
     [Theory]
-    [InlineData("d_1_0", 8190f, 1040f)]
+    [InlineData("d_1_0", 16382f, 1040f)]
     [InlineData("d_-1_0", 2f, 1040f)]
-    [InlineData("d_0_1", 1040f, 8190f)]
+    [InlineData("d_0_1", 1040f, 16382f)]
     [InlineData("d_0_-1", 1040f, 2f)]
-    [InlineData("d_1_1", 8190f, 8190f)]
+    [InlineData("d_1_1", 16382f, 16382f)]
     [InlineData("d_-1_-1", 2f, 2f)]
-    [InlineData("d_1_-1", 8190f, -2f)]
-    [InlineData("d_-1_1", -2f, 8190f)]
+    [InlineData("d_1_-1", 16382f, -2f)]
+    [InlineData("d_-1_1", -2f, 16382f)]
     public void Resolve_AllCardinalAndCornerCrossings_StayCloseToTransitionAndWalkable(
         string targetDistrictId,
         float transitionX,
@@ -134,10 +134,10 @@ public sealed class HandoffSpawnResolverTests
     }
 
     [Theory]
-    [InlineData(-1, 0, -8180f, 3000f)]
-    [InlineData(-2, -3, -16380f, -20000f)]
-    [InlineData(-3, -2, -20000f, -16380f)]
-    [InlineData(-5, -7, -33000f, -57340f)]
+    [InlineData(-1, 0, -16360f, 6000f)]
+    [InlineData(-2, -3, -32760f, -40000f)]
+    [InlineData(-3, -2, -40000f, -32760f)]
+    [InlineData(-5, -7, -66000f, -114680f)]
     public void Resolve_NegativeDistricts_HandleNegativeWorldCoordinates(
         int districtX,
         int districtY,
@@ -163,7 +163,7 @@ public sealed class HandoffSpawnResolverTests
         var solid = plazaChunk.Collisions.First(c =>
             c.Bounds.Width >= 10f &&
             c.Bounds.Height >= 10f &&
-            c.Bounds.X > 8192f + 128f &&
+            c.Bounds.X > 16384f + 128f &&
             c.Bounds.Y > 128f);
         var blocked = new Vector2(
             solid.Bounds.X + solid.Bounds.Width * 0.5f,
@@ -185,9 +185,9 @@ public sealed class HandoffSpawnResolverTests
     public void Resolve_BlockedClampedBoundaryCandidate_SearchesOutwardToWalkableTileInsideDistrict()
     {
         var target = new DistrictKey(1, 0);
-        var transition = new Vector2(8190f, 400f);
+        var transition = new Vector2(16382f, 400f);
         const float radius = 80f;
-        var clampedCandidate = new Vector2(8192f + radius + 1f, transition.Y);
+        var clampedCandidate = new Vector2(16384f + radius + 1f, transition.Y);
         var generator = new ChunkGenerator();
 
         // Generated colliders stay at least 32px inside every chunk rim, so the default player
@@ -243,7 +243,7 @@ public sealed class HandoffSpawnResolverTests
     {
         const float radius = 28f;
         var target = new DistrictKey(2, -1);
-        var transition = new Vector2(16384f - 2f, -2f);
+        var transition = new Vector2(32768f - 2f, -2f);
 
         var spawn = WorldSpawnResolver.ResolveHandoffSpawnPoint(Seed, Version, target, transition, radius);
 
@@ -271,7 +271,7 @@ public sealed class HandoffSpawnResolverTests
     public async Task Handoff_EastBoundaryCrossing_CompletesAtResolvedSpawnNearBoundary_NotCenter()
     {
         var director = CreateDirector();
-        var transition = new Vector2(8190f, 1040f);
+        var transition = new Vector2(16382f, 1040f);
 
         var (ticket, assignment) = await CrossDistrictAsync(director, "p1", "d_1_0", transition);
 
@@ -282,7 +282,7 @@ public sealed class HandoffSpawnResolverTests
         var center = ChunkGenerator.GetDistrictSpawnPoint(new DistrictKey(1, 0));
         Assert.NotEqual(center, assignment.SpawnPoint);
         Assert.True(Vector2.Distance(assignment.SpawnPoint, transition) < Vector2.Distance(center, transition));
-        Assert.True(Vector2.Distance(assignment.SpawnPoint, new Vector2(12288f, 4096f)) > 4000f);
+        Assert.True(Vector2.Distance(assignment.SpawnPoint, new Vector2(24576f, 8192f)) > 4000f);
         AssertCircleFreeInGeneratedWorld(assignment.SpawnPoint);
 
         var player = director.GetPlayer("p1")!;
@@ -293,9 +293,9 @@ public sealed class HandoffSpawnResolverTests
 
     [Theory]
     [InlineData("d_-1_0", 4f, 1040f)]
-    [InlineData("d_0_1", 1040f, 8188f)]
+    [InlineData("d_0_1", 1040f, 16380f)]
     [InlineData("d_0_-1", 1040f, 4f)]
-    [InlineData("d_1_1", 8188f, 8188f)]
+    [InlineData("d_1_1", 16380f, 16380f)]
     [InlineData("d_-1_-1", -2f, -2f)]
     public async Task Handoff_WestSouthNorthAndCornerCrossings_CompleteNearTransition(
         string targetDistrictId,
@@ -325,8 +325,8 @@ public sealed class HandoffSpawnResolverTests
         {
             ("d_-1_0", new Vector2(2f, 1040f)),
             ("d_-1_-1", new Vector2(-3000f, 2f)),
-            ("d_-2_-1", new Vector2(-8190f, -3000f)),
-            ("d_-2_-2", new Vector2(-10000f, -8188f)),
+            ("d_-2_-1", new Vector2(-16382f, -3000f)),
+            ("d_-2_-2", new Vector2(-20000f, -16382f)),
         };
 
         foreach (var (targetId, transition) in crossings)

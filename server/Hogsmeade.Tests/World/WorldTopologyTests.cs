@@ -10,19 +10,19 @@ public sealed class WorldTopologyTests
 {
     private static readonly string[] ExpectedLayoutRows =
     [
-        "...CCC...", // y = -4
-        "...FCF...", // y = -3
-        "...CCF...", // y = -2
+        "FFFCCCFFF", // y = -4
+        "FFFFCFFFF", // y = -3
+        "FFFCCFFFF", // y = -2
         "FCFVVVFCF", // y = -1
         "FCFVVVCFF", // y = 0
         "FFCVVVFCC", // y = 1
-        "...FFF...", // y = 2
-        "...CCC...", // y = 3
-        "...CCC...", // y = 4
+        "FFFFFFFFF", // y = 2
+        "FFFCCCFFF", // y = 3
+        "FFFCCCFFF", // y = 4
     ];
 
     [Fact]
-    public void PlayableWorld_HasPlusShapedLayoutWithExpectedCountsAndBounds()
+    public void PlayableWorld_HasSquareLayoutWithExpectedCountsAndBounds()
     {
         Assert.Equal(-4, WorldTopology.ChunkMinX);
         Assert.Equal(4, WorldTopology.ChunkMaxX);
@@ -30,15 +30,15 @@ public sealed class WorldTopologyTests
         Assert.Equal(4, WorldTopology.ChunkMaxY);
         Assert.Equal(9, WorldTopology.ChunkColumns);
         Assert.Equal(9, WorldTopology.ChunkRows);
-        Assert.Equal(45, WorldTopology.ChunkCount);
+        Assert.Equal(81, WorldTopology.ChunkCount);
         Assert.Equal(9 * WorldMath.ChunkSizePx, WorldTopology.WidthPx);
         Assert.Equal(9 * WorldMath.ChunkSizePx, WorldTopology.HeightPx);
-        Assert.Equal(18432f, WorldTopology.WidthPx);
-        Assert.Equal(18432f, WorldTopology.HeightPx);
-        Assert.Equal(-8192f, WorldTopology.WorldMinX);
-        Assert.Equal(-8192f, WorldTopology.WorldMinY);
-        Assert.Equal(10240f, WorldTopology.WorldMaxX);
-        Assert.Equal(10240f, WorldTopology.WorldMaxY);
+        Assert.Equal(36864f, WorldTopology.WidthPx);
+        Assert.Equal(36864f, WorldTopology.HeightPx);
+        Assert.Equal(-16384f, WorldTopology.WorldMinX);
+        Assert.Equal(-16384f, WorldTopology.WorldMinY);
+        Assert.Equal(20480f, WorldTopology.WorldMaxX);
+        Assert.Equal(20480f, WorldTopology.WorldMaxY);
 
         var playable = 0;
         var village = 0;
@@ -61,6 +61,10 @@ public sealed class WorldTopologyTests
                 Assert.Equal(expectedKind == WorldChunkKind.OutOfBounds, !WorldTopology.IsPlayableChunk(x, y));
                 Assert.Equal(expectedKind, WorldTopology.GetChunkKind(x, y));
                 Assert.Equal(expectedKind == WorldChunkKind.Village, WorldTopology.IsVillageChunk(x, y));
+
+                var onBorder = x is WorldTopology.ChunkMinX or WorldTopology.ChunkMaxX
+                    || y is WorldTopology.ChunkMinY or WorldTopology.ChunkMaxY;
+                Assert.Equal(onBorder, WorldTopology.IsTeleportChunk(x, y));
 
                 if (expectedKind == WorldChunkKind.OutOfBounds)
                 {
@@ -88,11 +92,11 @@ public sealed class WorldTopologyTests
             }
         }
 
-        Assert.Equal(45, playable);
+        Assert.Equal(81, playable);
         Assert.Equal(9, village);
-        Assert.Equal(17, forest);
+        Assert.Equal(53, forest);
         Assert.Equal(19, castle);
-        Assert.Equal(12, teleport);
+        Assert.Equal(32, teleport);
 
         // Hub chunk and 3x3 village block.
         Assert.True(WorldTopology.IsHubChunk(0, 0));
@@ -124,44 +128,50 @@ public sealed class WorldTopologyTests
         Assert.Equal(WorldChunkKind.CastleRuins, WorldTopology.GetChunkKind(3, -1));
         Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-2, 0));
 
-        // Void corners and out-of-bounds neighbours.
+        // Filled corners are forest; out-of-bounds neighbours are still void.
         foreach (var (x, y) in new[] { (-4, -4), (4, -4), (-4, 4), (4, 4), (-2, -2), (2, 2), (-2, 2), (2, -2) })
         {
-            Assert.False(WorldTopology.IsPlayableChunk(x, y), $"Expected chunk ({x},{y}) to be void.");
-            Assert.Equal(WorldChunkKind.OutOfBounds, WorldTopology.GetChunkKind(x, y));
+            Assert.True(WorldTopology.IsPlayableChunk(x, y), $"Expected chunk ({x},{y}) to be playable.");
         }
+
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, -4));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(4, -4));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, 4));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(4, 4));
 
         Assert.False(WorldTopology.IsPlayableChunk(-5, 0));
         Assert.False(WorldTopology.IsPlayableChunk(5, 0));
         Assert.False(WorldTopology.IsPlayableChunk(0, -5));
         Assert.False(WorldTopology.IsPlayableChunk(0, 5));
+        Assert.False(WorldTopology.IsPlayableChunk(5, 5));
         Assert.Equal(WorldChunkKind.OutOfBounds, WorldTopology.GetChunkKind(-5, 0));
 
-        // Teleport chunks: 12 arm tips (including corner-side exits).
-        Assert.True(WorldTopology.IsTeleportChunk(-1, -4));
-        Assert.True(WorldTopology.IsTeleportChunk(0, -4));
-        Assert.True(WorldTopology.IsTeleportChunk(1, -4));
-        Assert.True(WorldTopology.IsTeleportChunk(-1, 4));
-        Assert.True(WorldTopology.IsTeleportChunk(0, 4));
-        Assert.True(WorldTopology.IsTeleportChunk(1, 4));
-        Assert.True(WorldTopology.IsTeleportChunk(-4, -1));
-        Assert.True(WorldTopology.IsTeleportChunk(-4, 0));
-        Assert.True(WorldTopology.IsTeleportChunk(-4, 1));
-        Assert.True(WorldTopology.IsTeleportChunk(4, -1));
-        Assert.True(WorldTopology.IsTeleportChunk(4, 0));
-        Assert.True(WorldTopology.IsTeleportChunk(4, 1));
+        // Teleport chunks: all 32 border chunks (including corners).
+        foreach (var (x, y) in new[]
+        {
+            (-1, -4), (0, -4), (1, -4),
+            (-1, 4), (0, 4), (1, 4),
+            (-4, -1), (-4, 0), (-4, 1),
+            (4, -1), (4, 0), (4, 1),
+            (-4, -4), (4, -4), (-4, 4), (4, 4),
+        })
+        {
+            Assert.True(WorldTopology.IsTeleportChunk(x, y), $"Expected border chunk ({x},{y}) to be a teleport chunk.");
+        }
+
         Assert.False(WorldTopology.IsTeleportChunk(0, 0));
         Assert.False(WorldTopology.IsTeleportChunk(-1, -2));
         Assert.False(WorldTopology.IsTeleportChunk(2, -1));
         Assert.False(WorldTopology.IsTeleportChunk(-3, 0));
+        Assert.False(WorldTopology.IsTeleportChunk(5, 0));
     }
 
     [Fact]
     public void VillageSpawnPoint_MatchesDefaultDistrictSpawn()
     {
         var spawn = WorldTopology.GetVillageSpawnPoint();
-        Assert.Equal(848f, spawn.X, 2);
-        Assert.Equal(1040f, spawn.Y, 2);
+        Assert.Equal(1680f, spawn.X, 2);
+        Assert.Equal(2064f, spawn.Y, 2);
         Assert.Equal(ChunkGenerator.GetDistrictSpawnPoint(DistrictKey.Default), spawn);
     }
 
@@ -174,21 +184,27 @@ public sealed class WorldTopologyTests
         Assert.Equal(1500f, west.Y, 2);
         Assert.True(WorldTopology.IsPlayableChunk(WorldMath.ChunkFromWorld(west.X, west.Y).ChunkX, WorldMath.ChunkFromWorld(west.X, west.Y).ChunkY));
 
-        // Village (0,0) -> village (1,0) across east boundary.
-        var east = WorldTopology.ResolveOutdoorPosition(new Vector2(2040f, 1500f), new Vector2(2060f, 1500f));
-        Assert.Equal(2060f, east.X, 2);
+        // Village (0,0) -> village (1,0) across east boundary (chunk seam at 4096px).
+        var east = WorldTopology.ResolveOutdoorPosition(new Vector2(4086f, 1500f), new Vector2(4106f, 1500f));
+        Assert.Equal(4106f, east.X, 2);
         Assert.Equal(1500f, east.Y, 2);
 
         // Village (-1,-1) -> forest (-2,-1) across west boundary.
-        var toForest = WorldTopology.ResolveOutdoorPosition(new Vector2(-2040f, -1500f), new Vector2(-2060f, -1500f));
-        Assert.Equal(-2060f, toForest.X, 2);
+        var toForest = WorldTopology.ResolveOutdoorPosition(new Vector2(-4086f, -1500f), new Vector2(-4106f, -1500f));
+        Assert.Equal(-4106f, toForest.X, 2);
         Assert.Equal(-1500f, toForest.Y, 2);
         Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-2, -1));
 
         // North/south crossing between village (0,0) and village (0,1) off-road.
-        var south = WorldTopology.ResolveOutdoorPosition(new Vector2(1500f, 2040f), new Vector2(1500f, 2060f));
-        Assert.Equal(2060f, south.Y, 2);
+        var south = WorldTopology.ResolveOutdoorPosition(new Vector2(1500f, 4086f), new Vector2(1500f, 4106f));
+        Assert.Equal(4106f, south.Y, 2);
         Assert.Equal(1500f, south.X, 2);
+
+        // Teleport border chunk crossing into its playable interior neighbour stays open.
+        var fromBorder = WorldTopology.ResolveOutdoorPosition(new Vector2(-12296f, 2048f), new Vector2(-12280f, 2048f));
+        Assert.Equal(-12280f, fromBorder.X, 2);
+        Assert.Equal(2048f, fromBorder.Y, 2);
+        Assert.Equal((-3, 0), WorldMath.ChunkFromWorld(fromBorder.X, fromBorder.Y));
 
         // DeltaBetween is plain end - start with no wrapping.
         var delta = WorldTopology.DeltaBetween(new Vector2(100f, 200f), new Vector2(150f, 260f));
@@ -198,80 +214,116 @@ public sealed class WorldTopologyTests
     }
 
     [Fact]
-    public void VoidExit_FromNonTeleportWhiteChunk_ClampsToSourceBoundaryInset()
+    public void OutOfMapJump_FromNonTeleportChunk_ClampsToSourceBoundaryInset()
     {
         const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
-        // Source chunk (-1,-2) is a non-teleport castle chunk; (-2,-2) is void.
-        var previous = new Vector2(-2048f + 8f, -3000f);
-        var candidate = new Vector2(-2048f - 12f, -3000f);
+        // Source chunk (-1,-2) is a non-teleport chunk; the candidate jumped far outside the world.
+        var previous = new Vector2(-WorldMath.ChunkSizePx + 8f, -6000f);
+        var candidate = new Vector2(-50000f, -6000f);
         Assert.True(WorldTopology.IsPlayableChunk(-1, -2));
-        Assert.False(WorldTopology.IsPlayableChunk(-2, -2));
+        Assert.False(WorldTopology.IsPlayableChunk(WorldMath.ChunkFromWorld(candidate.X, candidate.Y).ChunkX,
+            WorldMath.ChunkFromWorld(candidate.X, candidate.Y).ChunkY));
         Assert.False(WorldTopology.IsTeleportChunk(-1, -2));
 
         var resolved = WorldTopology.ResolveOutdoorPosition(previous, candidate);
-        Assert.Equal(-2048f + inset, resolved.X, 2);
-        Assert.Equal(-3000f, resolved.Y, 2);
+        Assert.Equal(-WorldMath.ChunkSizePx + inset, resolved.X, 2);
+        Assert.Equal(-6000f, resolved.Y, 2);
     }
 
     [Fact]
-    public void TeleportChunks_FromAllFourArmTips_LandInsideHubMatchingSide()
+    public void ResolveOutdoorPosition_WrapsToOppositeEdgeAcrossAllFourBorders()
     {
         const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
-        const float chunkSize = WorldMath.ChunkSizePx;
-        var localY = 1040f;
-        var expectedMappedY = inset + (localY / chunkSize) * (chunkSize - 2f * inset);
-        var localX = 1040f;
-        var expectedMappedX = inset + (localX / chunkSize) * (chunkSize - 2f * inset);
-        var hub = new ChunkGenerator().Generate(77L, 1, 0, 0);
 
-        // East tip (4,0) east exit -> hub east boundary.
-        var eastPrevious = new Vector2(WorldTopology.WorldMaxX - 8f, localY);
-        var east = WorldTopology.ResolveOutdoorPosition(eastPrevious, new Vector2(WorldTopology.WorldMaxX + 8f, localY));
-        Assert.Equal(chunkSize - inset, east.X, 2);
-        Assert.Equal(expectedMappedY, east.Y, 2);
+        // East exit from right border chunk (4,0) lands just inside the left edge of chunk (-4,0).
+        var east = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(WorldTopology.WorldMaxX - 8f, 2048f),
+            new Vector2(WorldTopology.WorldMaxX + 8f, 2048f));
+        Assert.Equal(WorldTopology.WorldMinX + inset, east.X, 2);
+        Assert.Equal(2048f, east.Y, 2);
+        Assert.Equal((-4, 0), WorldMath.ChunkFromWorld(east.X, east.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, 0));
 
-        // West tip (-4,0) west exit -> hub west boundary.
-        var westPrevious = new Vector2(WorldTopology.WorldMinX + 8f, localY);
-        var west = WorldTopology.ResolveOutdoorPosition(westPrevious, new Vector2(WorldTopology.WorldMinX - 8f, localY));
-        Assert.Equal(inset, west.X, 2);
-        Assert.Equal(expectedMappedY, west.Y, 2);
+        // West exit from left border chunk (-4,0) lands just inside the right edge of chunk (4,0).
+        var west = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(WorldTopology.WorldMinX + 8f, 2048f),
+            new Vector2(WorldTopology.WorldMinX - 8f, 2048f));
+        Assert.Equal(WorldTopology.WorldMaxX - inset, west.X, 2);
+        Assert.Equal(2048f, west.Y, 2);
+        Assert.Equal((4, 0), WorldMath.ChunkFromWorld(west.X, west.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(4, 0));
 
-        // North tip (0,-4) north exit -> hub north boundary.
-        var northPrevious = new Vector2(localX, WorldTopology.WorldMinY + 8f);
-        var north = WorldTopology.ResolveOutdoorPosition(northPrevious, new Vector2(localX, WorldTopology.WorldMinY - 8f));
-        Assert.Equal(expectedMappedX, north.X, 2);
-        Assert.Equal(inset, north.Y, 2);
+        // North exit from top border chunk (0,-4) lands just inside the bottom edge of chunk (0,4).
+        var north = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(1680f, WorldTopology.WorldMinY + 8f),
+            new Vector2(1680f, WorldTopology.WorldMinY - 8f));
+        Assert.Equal(1680f, north.X, 2);
+        Assert.Equal(WorldTopology.WorldMaxY - inset, north.Y, 2);
+        Assert.Equal((0, 4), WorldMath.ChunkFromWorld(north.X, north.Y));
+        Assert.Equal(WorldChunkKind.CastleRuins, WorldTopology.GetChunkKind(0, 4));
 
-        // South tip (0,4) south exit -> hub south boundary.
-        var southPrevious = new Vector2(localX, WorldTopology.WorldMaxY - 8f);
-        var south = WorldTopology.ResolveOutdoorPosition(southPrevious, new Vector2(localX, WorldTopology.WorldMaxY + 8f));
-        Assert.Equal(expectedMappedX, south.X, 2);
-        Assert.Equal(chunkSize - inset, south.Y, 2);
+        // South exit from bottom border chunk (0,4) lands just inside the top edge of chunk (0,-4).
+        var south = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(1680f, WorldTopology.WorldMaxY - 8f),
+            new Vector2(1680f, WorldTopology.WorldMaxY + 8f));
+        Assert.Equal(1680f, south.X, 2);
+        Assert.Equal(WorldTopology.WorldMinY + inset, south.Y, 2);
+        Assert.Equal((0, -4), WorldMath.ChunkFromWorld(south.X, south.Y));
+        Assert.Equal(WorldChunkKind.CastleRuins, WorldTopology.GetChunkKind(0, -4));
 
         Assert.True(WorldTopology.IsTeleportChunk(4, 0));
         Assert.True(WorldTopology.IsTeleportChunk(-4, 0));
         Assert.True(WorldTopology.IsTeleportChunk(0, -4));
         Assert.True(WorldTopology.IsTeleportChunk(0, 4));
+    }
 
-        foreach (var landing in new[] { east, west, north, south })
-        {
-            var chunk = WorldMath.ChunkFromWorld(landing.X, landing.Y);
-            Assert.Equal((0, 0), chunk);
-            Assert.True(WorldTopology.IsHubChunk(chunk.ChunkX, chunk.ChunkY));
-            Assert.Equal(WorldChunkKind.Village, WorldTopology.GetChunkKind(chunk.ChunkX, chunk.ChunkY));
-            Assert.True(WorldCollision.IsCircleFree(landing, WorldCollision.DefaultPlayerRadiusPx, hub.Collisions));
-        }
+    [Fact]
+    public void ResolveOutdoorPosition_CornerDiagonalWrapsBothAxes()
+    {
+        const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
 
-        // Corner-side void exit from teleport chunk (4,-1) north into void chunk (4,-2).
-        var cornerPrevious = new Vector2(9000f, -2048f + 8f);
-        var cornerCandidate = new Vector2(9000f, -2048f - 12f);
-        Assert.True(WorldTopology.IsTeleportChunk(4, -1));
-        Assert.False(WorldTopology.IsPlayableChunk(4, -2));
-        var corner = WorldTopology.ResolveOutdoorPosition(cornerPrevious, cornerCandidate);
-        var expectedCornerX = inset + ((9000f - 4f * chunkSize) / chunkSize) * (chunkSize - 2f * inset);
-        Assert.Equal(inset, corner.Y, 2);
-        Assert.Equal(expectedCornerX, corner.X, 2);
-        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(corner.X, corner.Y));
+        // South-east exit from corner chunk (4,4) wraps to the north-west corner chunk (-4,-4).
+        var southEast = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(WorldTopology.WorldMaxX - 8f, WorldTopology.WorldMaxY - 8f),
+            new Vector2(WorldTopology.WorldMaxX + 8f, WorldTopology.WorldMaxY + 8f));
+        Assert.Equal(WorldTopology.WorldMinX + inset, southEast.X, 2);
+        Assert.Equal(WorldTopology.WorldMinY + inset, southEast.Y, 2);
+        Assert.Equal((-4, -4), WorldMath.ChunkFromWorld(southEast.X, southEast.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, -4));
+
+        // North-west exit from corner chunk (-4,-4) wraps to the south-east corner chunk (4,4).
+        var northWest = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(WorldTopology.WorldMinX + 8f, WorldTopology.WorldMinY + 8f),
+            new Vector2(WorldTopology.WorldMinX - 8f, WorldTopology.WorldMinY - 8f));
+        Assert.Equal(WorldTopology.WorldMaxX - inset, northWest.X, 2);
+        Assert.Equal(WorldTopology.WorldMaxY - inset, northWest.Y, 2);
+        Assert.Equal((4, 4), WorldMath.ChunkFromWorld(northWest.X, northWest.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(4, 4));
+
+        Assert.True(WorldTopology.IsTeleportChunk(4, 4));
+        Assert.True(WorldTopology.IsTeleportChunk(-4, -4));
+    }
+
+    [Fact]
+    public void ResolveOutdoorPosition_NonFiniteOrOutsideSource_FallsBackToSpawn()
+    {
+        var spawn = WorldTopology.GetVillageSpawnPoint();
+        Assert.Equal(new Vector2(1680f, 2064f), spawn);
+
+        var bothNonFinite = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(float.NaN, float.NaN),
+            new Vector2(float.PositiveInfinity, float.NaN));
+        Assert.Equal(spawn, bothNonFinite);
+
+        var candidateNonFinite = WorldTopology.ResolveOutdoorPosition(
+            spawn,
+            new Vector2(float.NaN, float.PositiveInfinity));
+        Assert.Equal(spawn, candidateNonFinite);
+
+        var sourceOutside = WorldTopology.ResolveOutdoorPosition(
+            new Vector2(50000f, 50000f),
+            new Vector2(50010f, 50010f));
+        Assert.Equal(spawn, sourceOutside);
     }
 
     [Fact]
@@ -346,32 +398,34 @@ public sealed class WorldTopologyTests
                 Assert.Empty(teachers);
             }
 
-            // Roads exist in every chunk: main road at local Y = 32, cross road at local X = 32.
-            // Only the hub (0,0) has a central fir at the exact crossroads (32,32),
-            // so lane 31 provides the walkable bypass around the tree.
+            // Roads exist in every chunk: main road at local Y = RoadStartTile+2, cross road at local X = RoadStartTile+2.
+            // Only the hub (0,0) has a central fir at the exact crossroads, so the adjacent tile
+            // provides the walkable bypass around the tree.
             var (originX, originY) = WorldMath.ChunkOriginTile(chunk.ChunkX, chunk.ChunkY);
             var isPlazaChunk = WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY);
+            var centerLane = WorldMath.RoadStartTile + 2;
+            var bypassLane = WorldMath.RoadStartTile + 1;
             for (var x = 0; x < WorldMath.ChunkSizeTiles; x += 4)
             {
-                if (!isPlazaChunk || x != 32)
+                if (!isPlazaChunk || x != centerLane)
                 {
-                    var (px, py) = WorldMath.TileCenterToWorld(originX + x, originY + 32);
+                    var (px, py) = WorldMath.TileCenterToWorld(originX + x, originY + centerLane);
                     Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
                 }
 
-                var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + x, originY + 31);
+                var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + x, originY + bypassLane);
                 Assert.True(WorldCollision.IsCircleFree(new Vector2(bypassX, bypassY), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
             }
 
             for (var y = 0; y < WorldMath.ChunkSizeTiles; y += 8)
             {
-                if (!isPlazaChunk || y != 32)
+                if (!isPlazaChunk || y != centerLane)
                 {
-                    var (px, py) = WorldMath.TileCenterToWorld(originX + 32, originY + y);
+                    var (px, py) = WorldMath.TileCenterToWorld(originX + centerLane, originY + y);
                     Assert.True(WorldCollision.IsCircleFree(new Vector2(px, py), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
                 }
 
-                var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + 31, originY + y);
+                var (bypassX, bypassY) = WorldMath.TileCenterToWorld(originX + bypassLane, originY + y);
                 Assert.True(WorldCollision.IsCircleFree(new Vector2(bypassX, bypassY), WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions));
             }
         }

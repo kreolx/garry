@@ -18,7 +18,7 @@ public static class WorldTopology
     public const int ChunkMaxY = 4;
     public const int ChunkColumns = ChunkMaxX - ChunkMinX + 1;
     public const int ChunkRows = ChunkMaxY - ChunkMinY + 1;
-    public const int ChunkCount = 45;
+    public const int ChunkCount = 81;
     public const int VillageChunkX = 0;
     public const int ChunkY = 0;
     public const float WidthPx = ChunkColumns * WorldMath.ChunkSizePx;
@@ -38,15 +38,15 @@ public static class WorldTopology
     // each string covers x = ChunkMinX (left) .. ChunkMaxX (right).
     private static readonly string[] LayoutRows =
     [
-        "...CCC...", // y = -4
-        "...FCF...", // y = -3
-        "...CCF...", // y = -2
+        "FFFCCCFFF", // y = -4
+        "FFFFCFFFF", // y = -3
+        "FFFCCFFFF", // y = -2
         "FCFVVVFCF", // y = -1
         "FCFVVVCFF", // y = 0
         "FFCVVVFCC", // y = 1
-        "...FFF...", // y = 2
-        "...CCC...", // y = 3
-        "...CCC...", // y = 4
+        "FFFFFFFFF", // y = 2
+        "FFFCCCFFF", // y = 3
+        "FFFCCCFFF", // y = 4
     ];
 
     public static bool IsPlayableChunk(int chunkX, int chunkY)
@@ -71,14 +71,12 @@ public static class WorldTopology
 
     public static bool IsTeleportChunk(int chunkX, int chunkY)
     {
-        if (!IsPlayableChunk(chunkX, chunkY) || IsVillageChunk(chunkX, chunkY))
+        if (!IsPlayableChunk(chunkX, chunkY))
         {
             return false;
         }
 
-        var verticalEdge = (chunkY == ChunkMinY || chunkY == ChunkMaxY) && chunkX >= -1 && chunkX <= 1;
-        var horizontalEdge = (chunkX == ChunkMinX || chunkX == ChunkMaxX) && chunkY >= -1 && chunkY <= 1;
-        return verticalEdge || horizontalEdge;
+        return chunkX == ChunkMinX || chunkX == ChunkMaxX || chunkY == ChunkMinY || chunkY == ChunkMaxY;
     }
 
     public static bool IsHubChunk(int chunkX, int chunkY) =>
@@ -87,7 +85,7 @@ public static class WorldTopology
     public static Vector2 GetVillageSpawnPoint()
     {
         var (originX, originY) = WorldMath.ChunkOriginTile(VillageChunkX, ChunkY);
-        var (x, y) = WorldMath.TileCenterToWorld(originX + 26, originY + 32);
+        var (x, y) = WorldMath.TileCenterToWorld(originX + 52, originY + 64);
         return new Vector2(x, y);
     }
 
@@ -122,38 +120,24 @@ public static class WorldTopology
         }
 
         var inset = ComputeInset(radius);
+
+        if (IsTeleportChunk(sourceX, sourceY))
+        {
+            var wrappedX = WrapCoordinate(candidate.X, WorldMinX, WidthPx);
+            var wrappedY = WrapCoordinate(candidate.Y, WorldMinY, HeightPx);
+            var clampedX = Math.Clamp(wrappedX, WorldMinX + inset, WorldMaxX - inset);
+            var clampedY = Math.Clamp(wrappedY, WorldMinY + inset, WorldMaxY - inset);
+            return new Vector2(clampedX, clampedY);
+        }
+
         var chunkSize = WorldMath.ChunkSizePx;
         var sourceLeft = sourceX * chunkSize;
         var sourceTop = sourceY * chunkSize;
         var sourceRight = sourceLeft + chunkSize;
         var sourceBottom = sourceTop + chunkSize;
-
-        if (IsTeleportChunk(sourceX, sourceY))
-        {
-            if (candidate.X < sourceLeft)
-            {
-                var t = Math.Clamp((candidate.Y - sourceTop) / chunkSize, 0f, 1f);
-                var mappedY = inset + t * (chunkSize - 2f * inset);
-                return new Vector2(inset, mappedY);
-            }
-
-            if (candidate.X >= sourceRight)
-            {
-                var t = Math.Clamp((candidate.Y - sourceTop) / chunkSize, 0f, 1f);
-                var mappedY = inset + t * (chunkSize - 2f * inset);
-                return new Vector2(chunkSize - inset, mappedY);
-            }
-
-            var tSouth = Math.Clamp((candidate.X - sourceLeft) / chunkSize, 0f, 1f);
-            var mappedX = inset + tSouth * (chunkSize - 2f * inset);
-            return candidate.Y < sourceTop
-                ? new Vector2(mappedX, inset)
-                : new Vector2(mappedX, chunkSize - inset);
-        }
-
-        var clampedX = Math.Clamp(candidate.X, sourceLeft + inset, sourceRight - inset);
-        var clampedY = Math.Clamp(candidate.Y, sourceTop + inset, sourceBottom - inset);
-        return new Vector2(clampedX, clampedY);
+        var boundedX = Math.Clamp(candidate.X, sourceLeft + inset, sourceRight - inset);
+        var boundedY = Math.Clamp(candidate.Y, sourceTop + inset, sourceBottom - inset);
+        return new Vector2(boundedX, boundedY);
     }
 
     public static Vector2 NormalizeOutdoorPosition(
@@ -232,4 +216,15 @@ public static class WorldTopology
             float.IsFinite(radius) ? Math.Max(1f, radius) + 1f : 11f,
             1f,
             WorldMath.ChunkSizePx * 0.25f);
+
+    private static float WrapCoordinate(float value, float min, float span)
+    {
+        var offset = ((double)value - min) % span;
+        if (offset < 0d)
+        {
+            offset += span;
+        }
+
+        return (float)(min + offset);
+    }
 }

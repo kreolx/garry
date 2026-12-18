@@ -34,12 +34,23 @@ public sealed class ChunkGeneratorDeterminismTests
         Assert.Equal(first.ToByteArray(), second.ToByteArray());
         Assert.Equal(chunkX, first.ChunkX);
         Assert.Equal(chunkY, first.ChunkY);
-        Assert.Equal(64, (int)first.SizeTiles);
+        Assert.Equal(WorldMath.ChunkSizeTiles, (int)first.SizeTiles);
         Assert.Equal(32, (int)first.TileSizePx);
         Assert.Equal(2, first.Roads.Count);
-        Assert.InRange(first.Buildings.Count, 3, 4);
-        Assert.Equal(first.Buildings.Count, first.Interiors.Count);
-        Assert.Equal(first.Buildings.Count, first.Doors.Count);
+        var kind = WorldTopology.GetChunkKind(chunkX, chunkY);
+        if (kind is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
+        {
+            Assert.Empty(first.Buildings);
+            Assert.Empty(first.Interiors);
+            Assert.Empty(first.Doors);
+        }
+        else
+        {
+            Assert.InRange(first.Buildings.Count, 3, 4);
+            Assert.Equal(first.Buildings.Count, first.Interiors.Count);
+            Assert.Equal(first.Buildings.Count, first.Doors.Count);
+        }
+
         Assert.NotEmpty(first.Collisions);
     }
 

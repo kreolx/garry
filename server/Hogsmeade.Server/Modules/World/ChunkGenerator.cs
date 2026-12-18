@@ -11,6 +11,11 @@ public interface IChunkGenerator
 public sealed class ChunkGenerator : IChunkGenerator
 {
     private const float WallThickness = 8f;
+    private const int BaseChunkSizeTiles = 64;
+
+    private static int Scale => WorldMath.ChunkSizeTiles / BaseChunkSizeTiles;
+
+    private static int S(int baseTile) => baseTile * Scale;
 
     public ChunkDescriptor Generate(long worldSeed, uint generatorVersion, int chunkX, int chunkY)
     {
@@ -140,15 +145,16 @@ public sealed class ChunkGenerator : IChunkGenerator
         List<NpcDescriptor> outdoorNpcs,
         ref DeterministicStream stream)
     {
-        for (var i = 0; i < 128; i++)
+        var attempts = 128 * Scale * Scale;
+        for (var i = 0; i < attempts; i++)
         {
             var template = i % 11 == 0 ? "snowdrift" : "fir";
             var (width, height) = template == "fir" ? (18f, 18f) : (24f, 16f);
             TryPlaceAtTile(
                 chunk,
                 template,
-                stream.Range(2, 62),
-                stream.Range(2, 62),
+                stream.Range(S(2), S(62)),
+                stream.Range(S(2), S(62)),
                 width,
                 height,
                 originX,
@@ -172,18 +178,26 @@ public sealed class ChunkGenerator : IChunkGenerator
     {
         (int X, int Y, string Template, float Width, float Height)[] ruins =
         [
-            (14, 14, "castle_tower", 42f, 42f),
-            (49, 14, "castle_tower", 42f, 42f),
-            (14, 49, "castle_tower", 42f, 42f),
-            (49, 49, "castle_tower", 42f, 42f),
-            (25, 15, "castle_wall", 64f, 20f),
-            (38, 15, "castle_wall", 64f, 20f),
-            (25, 48, "castle_wall", 64f, 20f),
-            (38, 48, "castle_wall", 64f, 20f),
-            (15, 25, "castle_wall", 20f, 64f),
-            (48, 25, "castle_wall", 20f, 64f),
-            (15, 38, "castle_wall", 20f, 64f),
-            (48, 38, "castle_wall", 20f, 64f),
+            (S(14), S(14), "castle_tower", 42f, 42f),
+            (S(49), S(14), "castle_tower", 42f, 42f),
+            (S(14), S(49), "castle_tower", 42f, 42f),
+            (S(49), S(49), "castle_tower", 42f, 42f),
+            (S(25), S(15), "castle_wall", 64f, 20f),
+            (S(38), S(15), "castle_wall", 64f, 20f),
+            (S(25), S(48), "castle_wall", 64f, 20f),
+            (S(38), S(48), "castle_wall", 64f, 20f),
+            (S(15), S(25), "castle_wall", 20f, 64f),
+            (S(48), S(25), "castle_wall", 20f, 64f),
+            (S(15), S(38), "castle_wall", 20f, 64f),
+            (S(48), S(38), "castle_wall", 20f, 64f),
+            (S(10), S(15), "castle_wall", 64f, 20f),
+            (S(53), S(15), "castle_wall", 64f, 20f),
+            (S(10), S(48), "castle_wall", 64f, 20f),
+            (S(53), S(48), "castle_wall", 64f, 20f),
+            (S(15), S(10), "castle_wall", 20f, 64f),
+            (S(48), S(10), "castle_wall", 20f, 64f),
+            (S(15), S(53), "castle_wall", 20f, 64f),
+            (S(48), S(53), "castle_wall", 20f, 64f),
         ];
         foreach (var ruin in ruins)
         {
@@ -191,11 +205,12 @@ public sealed class ChunkGenerator : IChunkGenerator
                 originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
 
-        for (var i = 0; i < 48; i++)
+        var rubbleAttempts = 48 * Scale * Scale;
+        for (var i = 0; i < rubbleAttempts; i++)
         {
             var template = i % 6 == 0 ? "fir" : "rubble";
             var (width, height) = template == "fir" ? (18f, 18f) : (20f, 14f);
-            TryPlaceAtTile(chunk, template, stream.Range(2, 62), stream.Range(2, 62), width, height,
+            TryPlaceAtTile(chunk, template, stream.Range(S(2), S(62)), stream.Range(S(2), S(62)), width, height,
                 originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
     }
@@ -204,7 +219,7 @@ public sealed class ChunkGenerator : IChunkGenerator
     {
         var (originChunkX, originChunkY) = WorldMath.DistrictOriginChunk(district);
         var (originX, originY) = WorldMath.ChunkOriginTile(originChunkX, originChunkY);
-        var (x, y) = WorldMath.TileCenterToWorld(originX + 26, originY + 32);
+        var (x, y) = WorldMath.TileCenterToWorld(originX + 52, originY + 64);
         return new System.Numerics.Vector2(x, y);
     }
 
@@ -309,10 +324,10 @@ public sealed class ChunkGenerator : IChunkGenerator
         List<Aabb> protectedZones,
         ref DeterministicStream stream)
     {
-        var near = isPlazaChunk ? 24 : 27;
-        var far = isPlazaChunk ? 39 : 36;
-        const int low = 3;
-        const int high = 60;
+        var near = S(isPlazaChunk ? 24 : 27);
+        var far = S(isPlazaChunk ? 39 : 36);
+        var low = S(3);
+        var high = S(60);
 
         int minX, maxX, minY, maxY;
         Direction facingA, facingB;
@@ -511,46 +526,49 @@ public sealed class ChunkGenerator : IChunkGenerator
         List<NpcDescriptor> outdoorNpcs,
         ref DeterministicStream stream)
     {
-        var treeCenterX = originPxX + 32 * 32f + 16f;
-        var treeCenterY = originPxY + 32 * 32f + 16f;
+        var treeTile = S(32);
+        var treeCenterX = originPxX + treeTile * 32f + 16f;
+        var treeCenterY = originPxY + treeTile * 32f + 16f;
         var treeBox = new Aabb(treeCenterX - 11f, treeCenterY - 11f, 22f, 22f);
         if (!protectedZones.Any(z => z.Intersects(treeBox)))
         {
-            AddDecor(chunk, "fir", treeCenterX, treeCenterY, treeBox, originX, originY, 32, 32, "plaza");
+            AddDecor(chunk, "fir", treeCenterX, treeCenterY, treeBox, originX, originY, treeTile, treeTile, "plaza");
             protectedZones.Add(treeBox.Inflate(4f));
         }
 
         (int X, int Y, Direction Facing)[] benches =
         [
-            (28, 27, Direction.Down),
-            (35, 27, Direction.Down),
-            (28, 36, Direction.Up),
-            (35, 36, Direction.Up),
+            (S(28), S(27), Direction.Down),
+            (S(35), S(27), Direction.Down),
+            (S(28), S(36), Direction.Up),
+            (S(35), S(36), Direction.Up),
         ];
         foreach (var (bx, by, _) in benches)
         {
             TryPlaceAtTile(chunk, "bench", bx, by, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
 
-        (int X, int Y)[] lamps = [(26, 26), (37, 26), (26, 37), (37, 37)];
+        (int X, int Y)[] lamps = [(S(26), S(26)), (S(37), S(26)), (S(26), S(37)), (S(37), S(37))];
         foreach (var (lx, ly) in lamps)
         {
             TryPlaceAtTile(chunk, "lamp", lx, ly, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
 
-        TryPlaceAtTile(chunk, "snowman", 26, 33, 18f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
-        TryPlaceAtTile(chunk, "snowdrift", 37, 30, 24f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+        TryPlaceAtTile(chunk, "snowman", S(26), S(33), 18f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+        TryPlaceAtTile(chunk, "snowdrift", S(37), S(30), 24f, 16f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
 
         var villagerName = BuildingCatalog.PickHouseholder(ref stream);
-        var (vx, vy) = WorldMath.TileCenterToWorld(originX + 26, originY + 29);
+        var villagerLocalX = S(26);
+        var villagerLocalY = S(29);
+        var (vx, vy) = WorldMath.TileCenterToWorld(originX + villagerLocalX, originY + villagerLocalY);
         outdoorNpcs.Add(new NpcDescriptor
         {
-            NpcId = $"npc_{originX + 26}_{originY + 29}_plaza",
+            NpcId = $"npc_{originX + villagerLocalX}_{originY + villagerLocalY}_plaza",
             DisplayName = villagerName,
             Role = "villager",
             Position = new Vec2 { X = vx, Y = vy },
             Facing = Direction.Right,
-            DialogueId = $"dlg_{originX + 26}_{originY + 29}_plaza",
+            DialogueId = $"dlg_{originX + villagerLocalX}_{originY + villagerLocalY}_plaza",
         });
     }
 
@@ -578,19 +596,19 @@ public sealed class ChunkGenerator : IChunkGenerator
             }
         }
 
-        (int X, int Y)[] lampSpots = [(28, 14), (35, 50), (14, 35), (50, 28)];
+        (int X, int Y)[] lampSpots = [(56, 28), (70, 100), (28, 70), (100, 56)];
         foreach (var (lx, ly) in lampSpots)
         {
-            var jitter = stream.Range(-3, 4);
-            var x = lx == 28 || lx == 35 ? lx : Math.Clamp(lx + jitter, 2, 61);
-            var y = ly == 28 || ly == 35 ? ly : Math.Clamp(ly + jitter, 2, 61);
+            var jitter = stream.Range(-S(3), S(4));
+            var x = lx == 56 || lx == 70 ? lx : Math.Clamp(lx + jitter, 2, WorldMath.ChunkSizeTiles - 3);
+            var y = ly == 56 || ly == 70 ? ly : Math.Clamp(ly + jitter, 2, WorldMath.ChunkSizeTiles - 3);
             TryPlaceAtTile(chunk, "lamp", x, y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
 
         if (!WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY))
         {
-            TryPlaceAtTile(chunk, "bench", 28, 22, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
-            TryPlaceAtTile(chunk, "bench", 41, 28, 14f, 28f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+            TryPlaceAtTile(chunk, "bench", S(28), S(22), 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+            TryPlaceAtTile(chunk, "bench", S(41), S(28), 14f, 28f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
     }
 
@@ -612,17 +630,18 @@ public sealed class ChunkGenerator : IChunkGenerator
         for (var q = 0; q < 4; q++)
         {
             var isPark = !occupied.Contains(q);
-            var near = isPlazaChunk ? 24 : 27;
-            var far = isPlazaChunk ? 39 : 36;
+            var near = S(isPlazaChunk ? 24 : 27);
+            var far = S(isPlazaChunk ? 39 : 36);
+            var outer = S(61);
             var (minX, maxX, minY, maxY) = q switch
             {
                 0 => (2, near, 2, near),
-                1 => (far, 61, 2, near),
-                2 => (2, near, far, 61),
-                _ => (far, 61, far, 61),
+                1 => (far, outer, 2, near),
+                2 => (2, near, far, outer),
+                _ => (far, outer, far, outer),
             };
 
-            var attempts = isPark ? 16 : 8;
+            var attempts = (isPark ? 16 : 8) * Scale * Scale;
             for (var i = 0; i < attempts; i++)
             {
                 var tx = stream.Range(minX, maxX + 1);
@@ -666,11 +685,11 @@ public sealed class ChunkGenerator : IChunkGenerator
                 continue;
             }
 
-            const int attempts = 30;
+            var attempts = 30 * Scale;
             for (var i = 0; i < attempts; i++)
             {
                 var along = StratifiedAlong(i, attempts, ref stream);
-                var depth = stream.Range(2, 8);
+                var depth = stream.Range(S(2), S(8));
                 var roll = stream.Range(0, 100);
                 string template;
                 if (neighborKind == WorldChunkKind.Forest)
@@ -716,11 +735,11 @@ public sealed class ChunkGenerator : IChunkGenerator
                 continue;
             }
 
-            const int attempts = 80;
+            var attempts = 80 * Scale;
             for (var i = 0; i < attempts; i++)
             {
                 var along = StratifiedAlong(i, attempts, ref stream);
-                var depth = stream.Range(2, 11);
+                var depth = stream.Range(S(2), S(11));
                 var roll = stream.Range(0, 100);
                 string template;
                 float width;
@@ -819,10 +838,12 @@ public sealed class ChunkGenerator : IChunkGenerator
         TeacherDefinition teacher,
         List<NpcDescriptor> outdoorNpcs)
     {
-        (int X, int Y)[] preferred = [(28, 28), (35, 28), (28, 35), (35, 35), (24, 28), (39, 35)];
-        var fallback = Enumerable.Range(4, 56)
+        (int X, int Y)[] preferred = [(S(28), S(28)), (S(35), S(28)), (S(28), S(35)), (S(35), S(35)), (S(24), S(28)), (S(39), S(35))];
+        var fallbackStart = S(4);
+        var fallbackCount = S(56);
+        var fallback = Enumerable.Range(fallbackStart, fallbackCount)
             .Where(value => value % 2 == 0)
-            .SelectMany(x => Enumerable.Range(4, 56).Where(value => value % 2 == 0).Select(y => (X: x, Y: y)));
+            .SelectMany(x => Enumerable.Range(fallbackStart, fallbackCount).Where(value => value % 2 == 0).Select(y => (X: x, Y: y)));
         foreach (var candidate in preferred.Concat(fallback))
         {
             var (x, y) = WorldMath.TileCenterToWorld(originX + candidate.X, originY + candidate.Y);
@@ -940,7 +961,7 @@ public sealed class ChunkGenerator : IChunkGenerator
             TemplateId = templateId,
             Position = new Vec2 { X = cx, Y = cy },
             FlipX = WorldHash.Chance(
-                WorldHash.Hash(chunk.WorldSeed, chunk.GeneratorVersion, chunk.ChunkX * 64 + localX, chunk.ChunkY * 64 + localY, (ulong)chunk.Decor.Count),
+                WorldHash.Hash(chunk.WorldSeed, chunk.GeneratorVersion, chunk.ChunkX * WorldMath.ChunkSizeTiles + localX, chunk.ChunkY * WorldMath.ChunkSizeTiles + localY, (ulong)chunk.Decor.Count),
                 1,
                 2),
             Collision = collision.Clone(),

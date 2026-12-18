@@ -7,7 +7,7 @@ public static class ProtocolConstants
     public const int SimulationTickRateHz = 20;
     public const int SnapshotRateHz = 10;
     public const int ClientInputRateHz = 30;
-    public const int ChunkSizeTiles = 64;
+    public const int ChunkSizeTiles = 128;
     public const int TileSizePixels = 32;
     public const int DistrictSizeChunks = 4;
     public const int DefaultInstancePlayerLimit = 50;

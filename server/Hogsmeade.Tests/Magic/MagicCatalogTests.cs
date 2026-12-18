@@ -79,7 +79,7 @@ public sealed class MagicCatalogTests
             .ToArray();
         var teacherIds = new List<string>();
 
-        Assert.Equal(45, chunks.Length);
+        Assert.Equal(81, chunks.Length);
         Assert.Equal(WorldTopology.ChunkCount, chunks.Length);
         Assert.All(chunks, chunk =>
         {
@@ -111,8 +111,8 @@ public sealed class MagicCatalogTests
         var generator = new ChunkGenerator();
         // Non-playable chunks inside and outside the 9x9 grid still generate legacy village-style content
         // with one catalog teacher per chunk; scan a wide grid and ensure all 15 catalog teachers appear.
-        var chunks = Enumerable.Range(-8, 17)
-            .SelectMany(x => Enumerable.Range(-8, 17).Select(y => (X: x, Y: y)))
+        var chunks = Enumerable.Range(-12, 25)
+            .SelectMany(x => Enumerable.Range(-12, 25).Select(y => (X: x, Y: y)))
             .Where(c => !WorldTopology.IsPlayableChunk(c.X, c.Y))
             .Select(c => generator.Generate(42, 1, c.X, c.Y))
             .ToArray();

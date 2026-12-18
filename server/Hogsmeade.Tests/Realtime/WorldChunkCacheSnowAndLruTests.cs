@@ -64,9 +64,9 @@ public sealed class WorldChunkCacheSnowAndLruTests
 
     private static (int X, int Y) FindEligibleTile(ChunkDescriptor chunk)
     {
-        for (var x = 2; x < 62; x++)
+        for (var x = 2; x < WorldMath.ChunkSizeTiles - 2; x++)
         {
-            for (var y = 2; y < 62; y++)
+            for (var y = 2; y < WorldMath.ChunkSizeTiles - 2; y++)
             {
                 if (SnowRules.IsSnowEligibleTile(chunk, x, y))
                 {
@@ -105,7 +105,7 @@ public sealed class WorldChunkCacheSnowAndLruTests
         cache.ApplySnowDelta(1, 0, MakeClearedDelta(tile1.X, tile1.Y));
 
         var center0 = new Vector2(1024f, 1024f);
-        var center1 = new Vector2(2048f + 1024f, 1024f);
+        var center1 = new Vector2(WorldMath.ChunkSizePx + 1024f, 1024f);
 
         var clientA = new SnowVersionTracker(4);
         var results = new List<SnowDelta>();
@@ -141,7 +141,7 @@ public sealed class WorldChunkCacheSnowAndLruTests
             var c = cache.GetBaseChunk(cx, 0);
             var t = FindEligibleTile(c);
             cache.ApplySnowDelta(cx, 0, MakeClearedDelta(t.X, t.Y));
-            cache.GetSnowDeltasInRadius(new Vector2(cx * 2048f + 1024f, 1024f), 300f, clientA, results);
+            cache.GetSnowDeltasInRadius(new Vector2(cx * WorldMath.ChunkSizePx + 1024f, 1024f), 300f, clientA, results);
         }
 
         Assert.True(clientA.Count <= 4, $"Tracker must stay bounded, got {clientA.Count}.");
@@ -235,65 +235,75 @@ public sealed class WorldChunkCacheSnowAndLruTests
     }
 
     [Fact]
-    public void MoveCircleOutdoor_FromRightTeleportChunk_TeleportsToHubEastBoundary()
-    {
-        var cache = CreateCache();
-        var scratch = new List<CollisionRect>();
-        var start = new Vector2(WorldTopology.WorldMaxX - 4f, 1040f);
-
-        var landing = cache.MoveCircleOutdoor(start, new Vector2(8f, 0f), 10f, scratch);
-
-        Assert.Equal(2037f, landing.X, 1f);
-        Assert.Equal(1040f, landing.Y, 2f);
-        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
-        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
-    }
-
-    [Fact]
-    public void MoveCircleOutdoor_FromLeftTeleportChunk_TeleportsToHubWestBoundary()
-    {
-        var cache = CreateCache();
-        var scratch = new List<CollisionRect>();
-        var start = new Vector2(WorldTopology.WorldMinX + 4f, 1040f);
-
-        var landing = cache.MoveCircleOutdoor(start, new Vector2(-8f, 0f), 10f, scratch);
-
-        Assert.Equal(11f, landing.X, 1f);
-        Assert.Equal(1040f, landing.Y, 2f);
-        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
-        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
-    }
-
-    [Fact]
-    public void MoveCircleOutdoor_FromNonTeleportChunkIntoVoid_ClampsToSourceBoundaryInset()
+    public void MoveCircleOutdoor_FromRightBorderChunk_WrapsToLeftWorldEdge()
     {
         var cache = CreateCache();
         var scratch = new List<CollisionRect>();
         const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
-        // Chunk (-1,-2) is non-teleport castle ruins; its west neighbour (-2,-2) is void.
-        var start = new Vector2(-2048f + 4f, -3000f);
+        var start = new Vector2(WorldTopology.WorldMaxX - 4f, 2048f);
 
-        var landing = cache.MoveCircleOutdoor(start, new Vector2(-8f, 0f), 10f, scratch);
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(8f, 0f), 10f, scratch);
 
-        Assert.Equal(-2048f + inset, landing.X, 1f);
-        Assert.Equal(-3000f, landing.Y, 2f);
+        Assert.Equal(WorldTopology.WorldMinX + inset, landing.X, 1f);
+        Assert.Equal(2048f, landing.Y, 2f);
+        Assert.Equal((-4, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(-4, 0));
+        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
     }
 
     [Fact]
-    public void MoveCircleOutdoor_CrossesBetweenAdjacentPlayableChunksOffRoad()
+    public void MoveCircleOutdoor_FromLeftBorderChunk_WrapsToRightWorldEdge()
     {
         var cache = CreateCache();
         var scratch = new List<CollisionRect>();
-        const float offRoadY = 1500f;
-        // Cross from village chunk (0,0) into village chunk (1,0) at an off-road coordinate.
-        var start = new Vector2(2040f, offRoadY);
+        const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
+        var start = new Vector2(WorldTopology.WorldMinX + 4f, 2048f);
+
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(-8f, 0f), 10f, scratch);
+
+        Assert.Equal(WorldTopology.WorldMaxX - inset, landing.X, 1f);
+        Assert.Equal(2048f, landing.Y, 2f);
+        Assert.Equal((4, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(4, 0));
+        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
+    }
+
+    [Fact]
+    public void MoveCircleOutdoor_FromTopAndBottomBorderChunks_WrapsVertically()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+        const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
+
+        var fromTop = cache.MoveCircleOutdoor(new Vector2(1680f, WorldTopology.WorldMinY + 4f), new Vector2(0f, -8f), 10f, scratch);
+        Assert.Equal(1680f, fromTop.X, 2f);
+        Assert.Equal(WorldTopology.WorldMaxY - inset, fromTop.Y, 1f);
+        Assert.Equal((0, 4), WorldMath.ChunkFromWorld(fromTop.X, fromTop.Y));
+        Assert.True(cache.IsCircleFreeOutdoor(fromTop, 10f));
+
+        var fromBottom = cache.MoveCircleOutdoor(new Vector2(1680f, WorldTopology.WorldMaxY - 4f), new Vector2(0f, 8f), 10f, scratch);
+        Assert.Equal(1680f, fromBottom.X, 2f);
+        Assert.Equal(WorldTopology.WorldMinY + inset, fromBottom.Y, 1f);
+        Assert.Equal((0, -4), WorldMath.ChunkFromWorld(fromBottom.X, fromBottom.Y));
+        Assert.True(cache.IsCircleFreeOutdoor(fromBottom, 10f));
+    }
+
+    [Fact]
+    public void MoveCircleOutdoor_CrossesBetweenAdjacentPlayableChunksAtInteriorBoundary()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+        const float roadLaneY = 2032f;
+        // Cross from village chunk (0,0) into village chunk (1,0) across the 4096px seam on the road lane.
+        var start = new Vector2(WorldMath.ChunkSizePx - 14f, roadLaneY);
 
         var landing = cache.MoveCircleOutdoor(start, new Vector2(16f, 0f), 10f, scratch);
 
-        Assert.True(landing.X > 2048f, $"Expected open crossing into chunk (1,0), got {landing}.");
-        Assert.Equal(2056f, landing.X, 1f);
-        Assert.Equal(offRoadY, landing.Y, 2f);
+        Assert.True(landing.X > WorldMath.ChunkSizePx, $"Expected open crossing into chunk (1,0), got {landing}.");
+        Assert.Equal(WorldMath.ChunkSizePx + 2f, landing.X, 1f);
+        Assert.Equal(roadLaneY, landing.Y, 2f);
         Assert.Equal((1, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
     }
 
     [Fact]

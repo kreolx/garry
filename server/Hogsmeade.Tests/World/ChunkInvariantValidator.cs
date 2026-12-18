@@ -8,13 +8,13 @@ internal static class ChunkInvariantValidator
 {
     public static void Validate(ChunkDescriptor chunk, bool checkFineFloatGeometry = true)
     {
-        Assert.Equal(64, (int)chunk.SizeTiles);
+        Assert.Equal(WorldMath.ChunkSizeTiles, (int)chunk.SizeTiles);
         Assert.Equal(32, (int)chunk.TileSizePx);
 
         var (originX, originY) = WorldMath.ChunkOriginTile(chunk.ChunkX, chunk.ChunkY);
         var originPxX = originX * 32f;
         var originPxY = originY * 32f;
-        var chunkBounds = new Aabb(originPxX, originPxY, 2048f, 2048f);
+        var chunkBounds = new Aabb(originPxX, originPxY, WorldMath.ChunkSizePx, WorldMath.ChunkSizePx);
 
         ValidateRoads(chunk, originX, originY);
         ValidateBuildings(chunk, chunkBounds);
@@ -40,25 +40,31 @@ internal static class ChunkInvariantValidator
         Assert.Equal(WorldMath.RoadWidthTiles, (int)horizontal.WidthTiles);
         Assert.Equal(WorldMath.RoadWidthTiles, (int)vertical.WidthTiles);
         Assert.Equal(unchecked((int)originX), horizontal.StartTile.X);
-        Assert.Equal(unchecked((int)(originX + 63)), horizontal.EndTile.X);
+        Assert.Equal(unchecked((int)(originX + WorldMath.ChunkSizeTiles - 1)), horizontal.EndTile.X);
         Assert.Equal(horizontal.StartTile.Y, horizontal.EndTile.Y);
         Assert.Equal(WorldMath.RoadStartTile, WorldMath.LocalTileFromGlobal(0, horizontal.StartTile.Y).LocalY);
 
         Assert.Equal(unchecked((int)originY), vertical.StartTile.Y);
-        Assert.Equal(unchecked((int)(originY + 63)), vertical.EndTile.Y);
+        Assert.Equal(unchecked((int)(originY + WorldMath.ChunkSizeTiles - 1)), vertical.EndTile.Y);
         Assert.Equal(vertical.StartTile.X, vertical.EndTile.X);
         Assert.Equal(WorldMath.RoadStartTile, WorldMath.LocalTileFromGlobal(vertical.StartTile.X, 0).LocalX);
 
-        for (var i = 0; i < 64; i++)
+        var roadLaneA = WorldMath.RoadStartTile;
+        var roadLaneB = WorldMath.RoadStartTile + 2;
+        for (var i = 0; i < WorldMath.ChunkSizeTiles; i++)
         {
-            Assert.True(WorldMath.IsRoadLocalTile(30, i));
-            Assert.True(WorldMath.IsRoadLocalTile(i, 32));
-            Assert.True(WorldMath.IsRoadGlobalTile(chunk.ChunkX, chunk.ChunkY, originX + 30, originY + i));
-            Assert.True(WorldMath.IsRoadGlobalTile(chunk.ChunkX, chunk.ChunkY, originX + i, originY + 33));
+            Assert.True(WorldMath.IsRoadLocalTile(roadLaneA, i));
+            Assert.True(WorldMath.IsRoadLocalTile(roadLaneB, i));
+            Assert.True(WorldMath.IsRoadLocalTile(i, roadLaneA));
+            Assert.True(WorldMath.IsRoadLocalTile(i, roadLaneB));
+            Assert.True(WorldMath.IsRoadGlobalTile(chunk.ChunkX, chunk.ChunkY, originX + roadLaneA, originY + i));
+            Assert.True(WorldMath.IsRoadGlobalTile(chunk.ChunkX, chunk.ChunkY, originX + i, originY + roadLaneB));
         }
 
-        Assert.False(WorldMath.IsRoadLocalTile(29, 29));
-        Assert.False(WorldMath.IsRoadLocalTile(34, 34));
+        Assert.False(WorldMath.IsRoadLocalTile(WorldMath.RoadStartTile - 1, WorldMath.RoadStartTile - 1));
+        Assert.False(WorldMath.IsRoadLocalTile(WorldMath.RoadEndTileExclusive, WorldMath.RoadEndTileExclusive));
+        Assert.False(WorldMath.IsRoadLocalTile(WorldMath.RoadStartTile - 1, 10));
+        Assert.False(WorldMath.IsRoadLocalTile(WorldMath.RoadEndTileExclusive, 10));
     }
 
     private static void ValidateBuildings(ChunkDescriptor chunk, Aabb chunkBounds)
@@ -104,8 +110,16 @@ internal static class ChunkInvariantValidator
         Assert.Equal(chunk.Collisions.Count, chunk.Collisions.Select(c => c.ColliderId).Distinct(StringComparer.Ordinal).Count());
 
         var boxes = chunk.Collisions.Select(c => Aabb.FromRect(c.Bounds)).ToArray();
-        var roadH = new Aabb(originX * 32f, (originY + 30) * 32f, 2048f, 128f);
-        var roadV = new Aabb((originX + 30) * 32f, originY * 32f, 128f, 2048f);
+        var roadH = new Aabb(
+            originX * 32f,
+            (originY + WorldMath.RoadStartTile) * 32f,
+            WorldMath.ChunkSizePx,
+            WorldMath.RoadWidthTiles * 32f);
+        var roadV = new Aabb(
+            (originX + WorldMath.RoadStartTile) * 32f,
+            originY * 32f,
+            WorldMath.RoadWidthTiles * 32f,
+            WorldMath.ChunkSizePx);
         var plazaTreeCollider = chunk.Decor
             .Where(d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir")
             .Select(d => d.Collision?.ColliderId)
@@ -130,7 +144,7 @@ internal static class ChunkInvariantValidator
             }
             else
             {
-                var (ox, oy) = (originX + 30, originY + 30);
+                var (ox, oy) = (originX + WorldMath.RoadStartTile, originY + WorldMath.RoadStartTile);
                 var (px1, py1) = WorldMath.TileCenterToWorld(ox, oy);
                 var (px2, py2) = WorldMath.TileCenterToWorld(ox + 3, oy);
                 Assert.True(WorldCollision.IsCircleFree(new Vector2(px1, py1), 10f, chunk.Collisions));
@@ -168,7 +182,7 @@ internal static class ChunkInvariantValidator
         }
 
         var walkable = BuildOutdoorWalkableGrid(chunk, originX, originY);
-        var start = (X: 26, Y: 32);
+        var start = (X: 52, Y: 64);
         Assert.True(walkable[start.X, start.Y], "District spawn tile must be walkable.");
         var reachable = Bfs(walkable, start);
 
@@ -290,10 +304,11 @@ internal static class ChunkInvariantValidator
 
     private static bool[,] BuildOutdoorWalkableGrid(ChunkDescriptor chunk, long originX, long originY)
     {
-        var grid = new bool[64, 64];
-        for (var x = 0; x < 64; x++)
+        var size = WorldMath.ChunkSizeTiles;
+        var grid = new bool[size, size];
+        for (var x = 0; x < size; x++)
         {
-            for (var y = 0; y < 64; y++)
+            for (var y = 0; y < size; y++)
             {
                 var (cx, cy) = WorldMath.TileCenterToWorld(originX + x, originY + y);
                 grid[x, y] = WorldCollision.IsCircleFree(cx, cy, 10f, chunk.Collisions);

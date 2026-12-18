@@ -25,13 +25,13 @@ public sealed class WorldGeometryTests
 
     [Theory]
     [InlineData(0, 0, 0, 0, 0, 0)]
-    [InlineData(63, 63, 0, 0, 0, 0)]
-    [InlineData(64, 64, 1, 1, 0, 0)]
+    [InlineData(127, 127, 0, 0, 0, 0)]
+    [InlineData(128, 128, 1, 1, 0, 0)]
     [InlineData(-1, -1, -1, -1, -1, -1)]
-    [InlineData(-64, -64, -1, -1, -1, -1)]
-    [InlineData(-65, -65, -2, -2, -1, -1)]
-    [InlineData(-256, -256, -4, -4, -1, -1)]
-    [InlineData(-257, -257, -5, -5, -2, -2)]
+    [InlineData(-128, -128, -1, -1, -1, -1)]
+    [InlineData(-129, -129, -2, -2, -1, -1)]
+    [InlineData(-512, -512, -4, -4, -1, -1)]
+    [InlineData(-513, -513, -5, -5, -2, -2)]
     public void ChunkAndDistrict_FromNegativeAndBoundaryTiles_UseFloorDivision(
         int tileX, int tileY, int chunkX, int chunkY, int districtX, int districtY)
     {
@@ -42,12 +42,13 @@ public sealed class WorldGeometryTests
     [Fact]
     public void ChunkFromWorld_HandlesNegativePixelsAndChunkSeams()
     {
+        var chunkSize = WorldMath.ChunkSizePx;
         Assert.Equal((-1, -1), WorldMath.ChunkFromWorld(-0.01f, -32f));
         Assert.Equal((0, 0), WorldMath.ChunkFromWorld(0f, 0f));
-        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(2047.99f, 2047.99f));
-        Assert.Equal((1, 1), WorldMath.ChunkFromWorld(2048f, 2048f));
-        Assert.Equal((-1, -1), WorldMath.ChunkFromWorld(-2048f, -2048f));
-        Assert.Equal((-1, -2), WorldMath.ChunkFromWorld(-2048f, -2048.01f));
+        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(chunkSize - 0.01f, chunkSize - 0.01f));
+        Assert.Equal((1, 1), WorldMath.ChunkFromWorld(chunkSize, chunkSize));
+        Assert.Equal((-1, -1), WorldMath.ChunkFromWorld(-chunkSize, -chunkSize));
+        Assert.Equal((-1, -2), WorldMath.ChunkFromWorld(-chunkSize, -chunkSize - 0.01f));
     }
 
     [Fact]
@@ -68,15 +69,16 @@ public sealed class WorldGeometryTests
         var chunk = new ChunkGenerator().Generate(1L, 1, -3, 5);
         var (ox, oy) = WorldMath.ChunkOriginTile(-3, 5);
 
-        for (var i = 0; i < 64; i++)
+        for (var i = 0; i < WorldMath.ChunkSizeTiles; i++)
         {
-            var expectedVertical = i is >= 30 and < 34;
+            var expectedVertical = i >= WorldMath.RoadStartTile && i < WorldMath.RoadEndTileExclusive;
             Assert.Equal(expectedVertical, WorldMath.IsRoadGlobalTile(-3, 5, ox + i, oy + 10));
-            Assert.Equal(expectedVertical, WorldMath.IsRoadGlobalTile(-3, 5, ox + i, oy + 63));
+            Assert.Equal(expectedVertical, WorldMath.IsRoadGlobalTile(-3, 5, ox + i, oy + WorldMath.ChunkSizeTiles - 1));
         }
 
-        Assert.True(WorldMath.IsRoadTileAtWorld((ox + 32) * 32f + 1f, (oy - 500) * 32f));
-        Assert.False(WorldMath.IsRoadTileAtWorld((ox + 29) * 32f + 16f, (oy + 29) * 32f + 16f));
+        var roadLane = WorldMath.RoadStartTile + 2;
+        Assert.True(WorldMath.IsRoadTileAtWorld((ox + roadLane) * 32f + 1f, (oy - 500) * 32f));
+        Assert.False(WorldMath.IsRoadTileAtWorld((ox + WorldMath.RoadStartTile - 1) * 32f + 16f, (oy + WorldMath.RoadStartTile - 1) * 32f + 16f));
     }
 
     [Fact]
@@ -85,10 +87,10 @@ public sealed class WorldGeometryTests
         var chunk = new ChunkGenerator().Generate(77L, 1, 0, 0);
         var (ox, oy) = WorldMath.ChunkOriginTile(0, 0);
 
-        Assert.False(SnowRules.IsSnowEligibleTile(chunk, 32, 10));
-        Assert.False(SnowRules.IsSnowEligibleTile(chunk, 10, 32));
+        Assert.False(SnowRules.IsSnowEligibleTile(chunk, WorldMath.RoadStartTile + 2, 10));
+        Assert.False(SnowRules.IsSnowEligibleTile(chunk, 10, WorldMath.RoadStartTile + 2));
         Assert.False(SnowRules.IsSnowEligibleTile(chunk, -1, 10));
-        Assert.False(SnowRules.IsSnowEligibleTile(chunk, 64, 10));
+        Assert.False(SnowRules.IsSnowEligibleTile(chunk, WorldMath.ChunkSizeTiles, 10));
 
         foreach (var building in chunk.Buildings)
         {
@@ -105,9 +107,9 @@ public sealed class WorldGeometryTests
         }
 
         var eligibleCount = 0;
-        for (var x = 0; x < 64; x++)
+        for (var x = 0; x < WorldMath.ChunkSizeTiles; x++)
         {
-            for (var y = 0; y < 64; y++)
+            for (var y = 0; y < WorldMath.ChunkSizeTiles; y++)
             {
                 if (SnowRules.IsSnowEligibleTile(chunk, x, y))
                 {
@@ -144,7 +146,7 @@ public sealed class WorldGeometryTests
         var deltas = new[]
         {
             new SnowDelta { Tile = new TileCoord { X = snowTile.X, Y = snowTile.Y }, State = SnowTileState.Cleared, ClearedPermyriad = 10000, RestoreAfterUnixMs = 5000 },
-            new SnowDelta { Tile = new TileCoord { X = 32, Y = 10 }, State = SnowTileState.Cleared, ClearedPermyriad = 10000 },
+            new SnowDelta { Tile = new TileCoord { X = WorldMath.RoadStartTile + 2, Y = 10 }, State = SnowTileState.Cleared, ClearedPermyriad = 10000 },
             new SnowDelta { Tile = new TileCoord { X = 1, Y = 1 }, State = SnowTileState.Cleared, ClearedPermyriad = 20000 },
         };
 

@@ -35,10 +35,11 @@ public sealed class ChunkGeneratorTopologyTests
             Assert.Equal(centerV.EndTile.Y + 1, southV.StartTile.Y);
             Assert.Equal(northV.EndTile.Y + 1, centerV.StartTile.Y);
 
-            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy, ox + 29, oy + 32));
-            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy, ox + 30, oy + 32));
-            Assert.True(WorldMath.IsRoadGlobalTile(cx + 1, cy, ox + 64, oy + 32));
-            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy + 1, ox + 32, oy + 64));
+            var roadLane = WorldMath.RoadStartTile + 2;
+            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy, ox + roadLane - 1, oy + roadLane));
+            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy, ox + roadLane, oy + roadLane));
+            Assert.True(WorldMath.IsRoadGlobalTile(cx + 1, cy, ox + WorldMath.ChunkSizeTiles, oy + roadLane));
+            Assert.True(WorldMath.IsRoadGlobalTile(cx, cy + 1, ox + roadLane, oy + WorldMath.ChunkSizeTiles));
         }
     }
 
@@ -52,7 +53,8 @@ public sealed class ChunkGeneratorTopologyTests
         var (ox, oy) = WorldMath.ChunkOriginTile(0, 0);
 
         var plazaTree = Assert.Single(hub.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir");
-        var (treeX, treeY) = WorldMath.TileCenterToWorld(ox + 32, oy + 32);
+        var plazaTreeTile = WorldMath.ChunkSizeTiles / 2;
+        var (treeX, treeY) = WorldMath.TileCenterToWorld(ox + plazaTreeTile, oy + plazaTreeTile);
         Assert.Equal(treeX, plazaTree.Position.X, 2);
         Assert.Equal(treeY, plazaTree.Position.Y, 2);
 
@@ -84,7 +86,7 @@ public sealed class ChunkGeneratorTopologyTests
         }
 
         // Out-of-bounds chunks that are not the hub still do not generate a plaza.
-        (int X, int Y)[] legacyChunks = [(2, -2), (-4, -4), (5, 0), (0, -5), (3, 3)];
+        (int X, int Y)[] legacyChunks = [(5, 0), (-5, 0), (0, -5), (0, 5), (5, 5), (-6, -6)];
         foreach (var (cx, cy) in legacyChunks)
         {
             Assert.False(WorldTopology.IsPlayableChunk(cx, cy));

@@ -96,8 +96,13 @@ public sealed class RealtimeSnowAndChunkTests
         const int chunkY = 2;
         Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(chunkX, chunkY));
 
-        var (casterX, casterY) = WorldMath.TileCenterToWorld(chunkX * 64L + 30, chunkY * 64L + 32);
-        var (targetX, targetY) = WorldMath.TileCenterToWorld(chunkX * 64L + 33, chunkY * 64L + 32);
+        var laneY = WorldMath.RoadStartTile + 2;
+        var (casterX, casterY) = WorldMath.TileCenterToWorld(
+            chunkX * (long)WorldMath.ChunkSizeTiles + 30,
+            chunkY * (long)WorldMath.ChunkSizeTiles + laneY);
+        var (targetX, targetY) = WorldMath.TileCenterToWorld(
+            chunkX * (long)WorldMath.ChunkSizeTiles + 33,
+            chunkY * (long)WorldMath.ChunkSizeTiles + laneY);
         PlacePlayer(server.Factory, client.PlayerId, new Vector2(casterX, casterY));
         await Task.Delay(100);
 
@@ -131,8 +136,8 @@ public sealed class RealtimeSnowAndChunkTests
         var tile0 = FindEligibleTile(chunk0);
         var tile1 = FindEligibleTile(chunk1);
 
-        PlacePlayer(server.Factory, clientA.PlayerId, new Vector2(1024f, 1040f));
-        PlacePlayer(server.Factory, clientB.PlayerId, new Vector2(1024f, 1040f));
+        PlacePlayer(server.Factory, clientA.PlayerId, new Vector2(1024f, 2048f));
+        PlacePlayer(server.Factory, clientB.PlayerId, new Vector2(1024f, 2048f));
 
         for (var i = 0; i < 50; i++)
         {
@@ -142,7 +147,7 @@ public sealed class RealtimeSnowAndChunkTests
         await WaitForSnapshotWithSkippedAsync(clientA, s => s.SnowUpdates.Any(d => d.ChunkX == 0 && d.ChunkY == 0 && d.Tile.X == tile0.X && d.Tile.Y == tile0.Y));
         await WaitForSnapshotWithSkippedAsync(clientB, s => s.SnowUpdates.Any(d => d.ChunkX == 0 && d.ChunkY == 0 && d.Tile.X == tile0.X && d.Tile.Y == tile0.Y));
 
-        PlacePlayer(server.Factory, clientA.PlayerId, new Vector2(2048f + 1024f, 1040f));
+        PlacePlayer(server.Factory, clientA.PlayerId, new Vector2(WorldMath.ChunkSizePx + 1024f, 2048f));
         chunkCache.ApplySnowDelta(1, 0, MakeDelta(tile1.X, tile1.Y));
         chunkCache.ApplySnowDelta(1, 0, MakeDelta(tile1.X, tile1.Y));
 
@@ -150,7 +155,7 @@ public sealed class RealtimeSnowAndChunkTests
             s => s.SnowUpdates.Any(d => d.ChunkX == 1 && d.ChunkY == 0 && d.Tile.X == tile1.X && d.Tile.Y == tile1.Y && d.State == SnowTileState.Cleared));
         Assert.NotNull(updateA);
 
-        PlacePlayer(server.Factory, clientB.PlayerId, new Vector2(2048f + 1024f, 1040f));
+        PlacePlayer(server.Factory, clientB.PlayerId, new Vector2(WorldMath.ChunkSizePx + 1024f, 2048f));
         var updateB = await WaitForSnapshotWithSkippedAsync(clientB,
             s => s.SnowUpdates.Any(d => d.ChunkX == 1 && d.ChunkY == 0 && d.Tile.X == tile1.X && d.Tile.Y == tile1.Y && d.State == SnowTileState.Cleared));
         Assert.NotNull(updateB);
@@ -212,9 +217,9 @@ public sealed class RealtimeSnowAndChunkTests
 
     private static (int X, int Y) FindEligibleTile(ChunkDescriptor chunk)
     {
-        for (var x = 2; x < 30; x++)
+        for (var x = 2; x < WorldMath.ChunkSizeTiles - 2; x++)
         {
-            for (var y = 2; y < 30; y++)
+            for (var y = 2; y < WorldMath.ChunkSizeTiles - 2; y++)
             {
                 if (SnowRules.IsSnowEligibleTile(chunk, x, y))
                 {
@@ -228,9 +233,9 @@ public sealed class RealtimeSnowAndChunkTests
 
     private static ((int X, int Y) Tile, Vector2 PlayerPos) FindEligibleTileWithFreePlayerPosition(ChunkDescriptor chunk)
     {
-        for (var x = 2; x < 62; x++)
+        for (var x = 2; x < WorldMath.ChunkSizeTiles - 2; x++)
         {
-            for (var y = 2; y < 62; y++)
+            for (var y = 2; y < WorldMath.ChunkSizeTiles - 2; y++)
             {
                 if (!SnowRules.IsSnowEligibleTile(chunk, x, y))
                 {

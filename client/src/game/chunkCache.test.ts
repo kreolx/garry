@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_SIZE_PX } from '../config';
+import { CHUNK_SIZE_PX, CHUNK_SIZE_TILES, ROAD_START_TILE } from '../config';
 import {
   ChunkDescriptor,
   CollisionRect,
@@ -18,7 +18,7 @@ import {
   snowTileIndex,
 } from './chunkCache';
 import { chunkFromWorld, chunkKey, localTileFromWorld } from './math';
-import { isPlayableChunk } from './worldTopology';
+import { isPlayableChunk, WORLD_MIN_X_PX } from './worldTopology';
 
 function makeChunk(
   cx: number,
@@ -32,7 +32,7 @@ function makeChunk(
     generatorVersion: 1,
     chunkX: cx,
     chunkY: cy,
-    sizeTiles: 64,
+    sizeTiles: CHUNK_SIZE_TILES,
     tileSizePx: 32,
     roads: [],
     buildings: [],
@@ -67,7 +67,12 @@ describe('chunk coordinate math', () => {
     expect(chunkFromWorld(-1, -1)).toEqual({ chunkX: -1, chunkY: -1 });
     expect(chunkFromWorld(-CHUNK_SIZE_PX, -CHUNK_SIZE_PX)).toEqual({ chunkX: -1, chunkY: -1 });
     expect(chunkFromWorld(-CHUNK_SIZE_PX - 1, 0)).toEqual({ chunkX: -2, chunkY: 0 });
-    expect(localTileFromWorld(-1, -1)).toEqual({ chunkX: -1, chunkY: -1, localX: 63, localY: 63 });
+    expect(localTileFromWorld(-1, -1)).toEqual({
+      chunkX: -1,
+      chunkY: -1,
+      localX: CHUNK_SIZE_TILES - 1,
+      localY: CHUNK_SIZE_TILES - 1,
+    });
     expect(chunkKey(-2, 3)).toBe('-2,3');
   });
 });
@@ -143,26 +148,38 @@ describe('ChunkCache', () => {
 
     const nearOrigin = collectRequested(100, 100);
     const expectedNearOrigin = playableInBounds(100, 100);
-    expect(expectedNearOrigin).toHaveLength(15);
+    expect(expectedNearOrigin).toHaveLength(16);
+    expect(nearOrigin).toHaveLength(16);
     expect(nearOrigin[0]).toBe('0,0');
     expect(new Set(nearOrigin)).toEqual(new Set(expectedNearOrigin));
     expect(nearOrigin).toContain('-1,0');
     expect(nearOrigin).toContain('0,-1');
     expect(nearOrigin).toContain('1,1');
-    expect(nearOrigin).not.toContain('-2,-2');
+    expect(nearOrigin).toContain('-2,-2');
     for (const key of nearOrigin) {
       const [cx, cy] = key.split(',').map(Number);
       expect(isPlayableChunk(cx, cy)).toBe(true);
     }
 
-    // Bottom outer teleport chunk (1,4) is playable castle; (4,4) would be void.
-    const farCornerX = CHUNK_SIZE_PX + 100;
+    // Near the left world border, out-of-grid columns (-6,* and -5,*) are filtered out.
+    const nearLeftEdge = collectRequested(WORLD_MIN_X_PX + 100, 100);
+    const expectedNearLeftEdge = playableInBounds(WORLD_MIN_X_PX + 100, 100);
+    expect(expectedNearLeftEdge.length).toBeGreaterThan(0);
+    expect(nearLeftEdge[0]).toBe('-4,0');
+    expect(new Set(nearLeftEdge)).toEqual(new Set(expectedNearLeftEdge));
+    expect(nearLeftEdge).not.toContain('-5,0');
+
+    // Bottom-right corner teleport chunk (4,4) is playable forest; (5,4), (4,5), (5,5) are outside the grid.
+    const farCornerX = 4 * CHUNK_SIZE_PX + 100;
     const farCornerY = 4 * CHUNK_SIZE_PX + 100;
     const nearFarCorner = collectRequested(farCornerX, farCornerY);
     const expectedFarCorner = playableInBounds(farCornerX, farCornerY);
     expect(expectedFarCorner.length).toBeGreaterThan(0);
-    expect(nearFarCorner).toContain('1,4');
+    expect(nearFarCorner[0]).toBe('4,4');
     expect(new Set(nearFarCorner)).toEqual(new Set(expectedFarCorner));
+    expect(nearFarCorner).not.toContain('5,4');
+    expect(nearFarCorner).not.toContain('4,5');
+    expect(nearFarCorner).not.toContain('5,5');
     for (const key of nearFarCorner) {
       const [cx, cy] = key.split(',').map(Number);
       expect(isPlayableChunk(cx, cy)).toBe(true);
@@ -206,20 +223,21 @@ describe('ChunkCache', () => {
     const dirty = cache.applySnowUpdates([cleared], Date.now(), { x: 10 * 32 + 16, y: 10 * 32 + 16 });
     expect(dirty).toEqual(['0,0']);
     expect(cache.getSnowDelta(0, 0, 10, 10, Date.now())?.state).toBe(SnowTileState.CLEARED);
-    expect(snowTileIndex(10, 10)).toBe(10 * 64 + 10);
+    expect(snowTileIndex(10, 10)).toBe(10 * CHUNK_SIZE_TILES + 10);
   });
 
   it('ignores snow updates on roads and expires timed restoration deltas', () => {
     const cache = new ChunkCache(16);
     cache.put(makeChunk(0, 0), 1_000);
+    const roadLocal = ROAD_START_TILE + 1;
     const roadUpdate: SnowDelta = {
-      tile: { x: 32, y: 32 },
+      tile: { x: roadLocal, y: roadLocal },
       state: SnowTileState.DEEP,
       clearedPermyriad: 0,
       updatedServerTick: 1n,
       restoreAfterUnixMs: 0n,
     };
-    expect(cache.applySnowUpdates([roadUpdate], Date.now(), { x: 32 * 32, y: 32 * 32 })).toEqual([]);
+    expect(cache.applySnowUpdates([roadUpdate], Date.now(), { x: roadLocal * 32 + 16, y: roadLocal * 32 + 16 })).toEqual([]);
 
     const now = Date.now();
     const temporary: SnowDelta = {
@@ -272,7 +290,7 @@ describe('ChunkCache', () => {
     const dirty = cache.applySnowUpdates(
       [eastUpdate, westUpdate, originUpdate],
       Date.now(),
-      { x: 63 * 32 + 16, y: 10 * 32 + 16 },
+      { x: (CHUNK_SIZE_TILES - 1) * 32 + 16, y: 10 * 32 + 16 },
     );
 
     expect(dirty.sort()).toEqual(['-1,0', '0,0', '1,0']);
