@@ -10,8 +10,8 @@ test('карта открывается отдельной иконкой, по�
 
     await player.page.getByTestId('hud-map').click();
     await expect(player.page.getByTestId('world-map')).toBeVisible();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 1 из 36');
-    await expect(player.page.getByTestId('world-map')).toHaveAttribute('aria-label', 'Карта мира. Исследовано 1 из 36 областей.');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 1 из 45');
+    await expect(player.page.getByTestId('world-map')).toHaveAttribute('aria-label', 'Карта мира. Исследовано 1 из 45 областей.');
 
     const village = player.page.getByTestId('map-region-village');
     await expect(village).toHaveAttribute('data-explored-count', '1');
@@ -20,15 +20,14 @@ test('карта открывается отдельной иконкой, по�
     await expect(village).toHaveClass(/is-partial/);
 
     const unexploredRegions = [
-      { id: 'forest', name: 'Чарованный лес' },
-      { id: 'castle', name: 'Развалины замка' },
-      { id: 'return_forest', name: 'Дальний лес' },
+      { id: 'forest', name: 'Чарованный лес', total: 17 },
+      { id: 'castle', name: 'Развалины замка', total: 19 },
     ] as const;
     for (const region of unexploredRegions) {
       const card = player.page.getByTestId(`map-region-${region.id}`);
       await expect(card).toHaveAttribute('data-explored-count', '0');
-      await expect(card).toHaveAttribute('data-total', '9');
-      await expect(card).toHaveText(`${region.name}: 0/9`);
+      await expect(card).toHaveAttribute('data-total', String(region.total));
+      await expect(card).toHaveText(`${region.name}: 0/${region.total}`);
       await expect(card).toHaveClass(/is-fog/);
     }
 
@@ -44,13 +43,14 @@ test('карта открывается отдельной иконкой, по�
     }).toEqual({ chunkX: 1, chunkY: 0 });
 
     await player.page.getByTestId('hud-map').click();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 36');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 45');
     await expect(village).toHaveAttribute('data-explored-count', '2');
     await expect(village).toHaveAttribute('data-total', '9');
     await expect(village).toHaveText('Зимний Хогсмид: 2/9');
     await expect(village).toHaveClass(/is-partial/);
     await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-explored-count', '0');
-    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/9');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-total', '17');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/17');
     await expect(player.page.getByTestId('map-region-forest')).toHaveClass(/is-fog/);
     await saveScreenshot(player.page, 'map-forest-explored');
 
@@ -79,11 +79,12 @@ test('карта открывается отдельной иконкой, по�
       return diag.status === 'connected' && diag.self.pendingInputs >= 0 && diag.chunks.cached > 0;
     }).toBe(true);
     await player.page.getByTestId('hud-map').click();
-    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 36');
+    await expect(player.page.getByTestId('world-map-progress')).toHaveText('Исследовано областей: 2 из 45');
     await expect(player.page.getByTestId('map-region-village')).toHaveAttribute('data-explored-count', '2');
     await expect(player.page.getByTestId('map-region-village')).toHaveAttribute('data-total', '9');
     await expect(player.page.getByTestId('map-region-village')).toHaveText('Зимний Хогсмид: 2/9');
     await expect(player.page.getByTestId('map-region-forest')).toHaveAttribute('data-explored-count', '0');
+    await expect(player.page.getByTestId('map-region-forest')).toHaveText('Чарованный лес: 0/17');
     await expect(player.page.getByTestId('map-region-forest')).toHaveClass(/is-fog/);
   } finally {
     await player.context.close();

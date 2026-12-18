@@ -18,7 +18,7 @@ import {
   snowTileIndex,
 } from './chunkCache';
 import { chunkFromWorld, chunkKey, localTileFromWorld } from './math';
-import { isPlayableChunk, WORLD_CHUNK_COLUMNS, WORLD_CHUNK_ROWS } from './worldTopology';
+import { isPlayableChunk } from './worldTopology';
 
 function makeChunk(
   cx: number,
@@ -142,16 +142,26 @@ describe('ChunkCache', () => {
     };
 
     const nearOrigin = collectRequested(100, 100);
-    expect(playableInBounds(100, 100)).toEqual(['0,0', '1,0', '0,1', '1,1']);
-    expect(nearOrigin).toEqual(['0,0', '1,0', '0,1', '1,1']);
-    expect(nearOrigin).not.toContain('-1,0');
-    expect(nearOrigin).not.toContain('0,-1');
+    const expectedNearOrigin = playableInBounds(100, 100);
+    expect(expectedNearOrigin).toHaveLength(15);
+    expect(nearOrigin[0]).toBe('0,0');
+    expect(new Set(nearOrigin)).toEqual(new Set(expectedNearOrigin));
+    expect(nearOrigin).toContain('-1,0');
+    expect(nearOrigin).toContain('0,-1');
+    expect(nearOrigin).toContain('1,1');
+    expect(nearOrigin).not.toContain('-2,-2');
+    for (const key of nearOrigin) {
+      const [cx, cy] = key.split(',').map(Number);
+      expect(isPlayableChunk(cx, cy)).toBe(true);
+    }
 
-    const farCornerX = (WORLD_CHUNK_COLUMNS - 1) * CHUNK_SIZE_PX + 100;
-    const farCornerY = (WORLD_CHUNK_ROWS - 1) * CHUNK_SIZE_PX + 100;
+    // Bottom outer teleport chunk (1,4) is playable castle; (4,4) would be void.
+    const farCornerX = CHUNK_SIZE_PX + 100;
+    const farCornerY = 4 * CHUNK_SIZE_PX + 100;
     const nearFarCorner = collectRequested(farCornerX, farCornerY);
     const expectedFarCorner = playableInBounds(farCornerX, farCornerY);
     expect(expectedFarCorner.length).toBeGreaterThan(0);
+    expect(nearFarCorner).toContain('1,4');
     expect(new Set(nearFarCorner)).toEqual(new Set(expectedFarCorner));
     for (const key of nearFarCorner) {
       const [cx, cy] = key.split(',').map(Number);

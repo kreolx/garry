@@ -69,18 +69,21 @@ public sealed class MagicCatalogTests
     }
 
     [Fact]
-    public void PlayableRing_ContainsAllFifteenTeachersOnFreeTiles()
+    public void PlayableWorld_ContainsAllFifteenTeachersOnFreeTiles()
     {
         var generator = new ChunkGenerator();
-        var chunks = Enumerable.Range(0, WorldTopology.ChunkColumns)
-            .SelectMany(x => Enumerable.Range(0, WorldTopology.ChunkRows)
-                .Select(y => generator.Generate(42, 1, x, y)))
+        var chunks = Enumerable.Range(WorldTopology.ChunkMinY, WorldTopology.ChunkRows)
+            .SelectMany(y => Enumerable.Range(WorldTopology.ChunkMinX, WorldTopology.ChunkColumns)
+                .Where(x => WorldTopology.IsPlayableChunk(x, y))
+                .Select(x => generator.Generate(42, 1, x, y)))
             .ToArray();
         var teacherIds = new List<string>();
 
-        Assert.Equal(36, chunks.Length);
+        Assert.Equal(45, chunks.Length);
+        Assert.Equal(WorldTopology.ChunkCount, chunks.Length);
         Assert.All(chunks, chunk =>
         {
+            Assert.True(WorldTopology.IsPlayableChunk(chunk.ChunkX, chunk.ChunkY));
             Assert.False(string.IsNullOrEmpty(chunk.Biome));
             var teachers = chunk.Npcs.Where(npc => npc.Role == "spell_teacher").ToArray();
             Assert.Equal(WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY) ? 15 : 0, teachers.Length);
@@ -106,13 +109,15 @@ public sealed class MagicCatalogTests
     public void LegacyChunks_ContainCatalogTeacherMatchingCoordinates()
     {
         var generator = new ChunkGenerator();
-        // 9x9 grid leaves rows y = 3..8 non-playable for x = 0..8, which covers all 15 catalog teachers.
-        var chunks = Enumerable.Range(0, 9)
-            .SelectMany(x => Enumerable.Range(0, 9).Select(y => (X: x, Y: y)))
+        // Non-playable chunks inside and outside the 9x9 grid still generate legacy village-style content
+        // with one catalog teacher per chunk; scan a wide grid and ensure all 15 catalog teachers appear.
+        var chunks = Enumerable.Range(-8, 17)
+            .SelectMany(x => Enumerable.Range(-8, 17).Select(y => (X: x, Y: y)))
             .Where(c => !WorldTopology.IsPlayableChunk(c.X, c.Y))
             .Select(c => generator.Generate(42, 1, c.X, c.Y))
             .ToArray();
 
+        Assert.NotEmpty(chunks);
         Assert.All(chunks, chunk =>
         {
             Assert.False(WorldTopology.IsPlayableChunk(chunk.ChunkX, chunk.ChunkY));

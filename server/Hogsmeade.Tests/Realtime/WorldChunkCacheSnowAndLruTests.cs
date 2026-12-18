@@ -235,20 +235,69 @@ public sealed class WorldChunkCacheSnowAndLruTests
     }
 
     [Fact]
-    public void MoveCircleOutdoor_CrossesBothOuterRoadBoundaries()
+    public void MoveCircleOutdoor_FromRightTeleportChunk_TeleportsToHubEastBoundary()
     {
         var cache = CreateCache();
         var scratch = new List<CollisionRect>();
+        var start = new Vector2(WorldTopology.WorldMaxX - 4f, 1040f);
 
-        var west = cache.MoveCircleOutdoor(new Vector2(14f, 1040f), new Vector2(-24f, 0f), 10f, scratch);
-        var east = cache.MoveCircleOutdoor(new Vector2(WorldTopology.WidthPx - 14f, 1040f), new Vector2(24f, 0f), 10f, scratch);
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(8f, 0f), 10f, scratch);
 
-        Assert.True(west.X > WorldTopology.WidthPx - 30f, $"West wrap failed: {west}");
-        Assert.True(east.X < 30f, $"East wrap failed: {east}");
+        Assert.Equal(2037f, landing.X, 1f);
+        Assert.Equal(1040f, landing.Y, 2f);
+        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
     }
 
     [Fact]
-    public void InteriorChunkRequest_MapsLocalZeroToOwningBuildingChunk_WithoutPermissionBypass()
+    public void MoveCircleOutdoor_FromLeftTeleportChunk_TeleportsToHubWestBoundary()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+        var start = new Vector2(WorldTopology.WorldMinX + 4f, 1040f);
+
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(-8f, 0f), 10f, scratch);
+
+        Assert.Equal(11f, landing.X, 1f);
+        Assert.Equal(1040f, landing.Y, 2f);
+        Assert.Equal((0, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+        Assert.True(cache.IsCircleFreeOutdoor(landing, 10f));
+    }
+
+    [Fact]
+    public void MoveCircleOutdoor_FromNonTeleportChunkIntoVoid_ClampsToSourceBoundaryInset()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+        const float inset = WorldCollision.DefaultPlayerRadiusPx + 1f;
+        // Chunk (-1,-2) is non-teleport castle ruins; its west neighbour (-2,-2) is void.
+        var start = new Vector2(-2048f + 4f, -3000f);
+
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(-8f, 0f), 10f, scratch);
+
+        Assert.Equal(-2048f + inset, landing.X, 1f);
+        Assert.Equal(-3000f, landing.Y, 2f);
+    }
+
+    [Fact]
+    public void MoveCircleOutdoor_CrossesBetweenAdjacentPlayableChunksOffRoad()
+    {
+        var cache = CreateCache();
+        var scratch = new List<CollisionRect>();
+        const float offRoadY = 1500f;
+        // Cross from village chunk (0,0) into village chunk (1,0) at an off-road coordinate.
+        var start = new Vector2(2040f, offRoadY);
+
+        var landing = cache.MoveCircleOutdoor(start, new Vector2(16f, 0f), 10f, scratch);
+
+        Assert.True(landing.X > 2048f, $"Expected open crossing into chunk (1,0), got {landing}.");
+        Assert.Equal(2056f, landing.X, 1f);
+        Assert.Equal(offRoadY, landing.Y, 2f);
+        Assert.Equal((1, 0), WorldMath.ChunkFromWorld(landing.X, landing.Y));
+    }
+
+    [Fact]
+    public void InteriorChunkRequest_MapsLocalZeroToOwningBuildingChunk_AndIgnoresDistrict()
     {
         var cache = CreateCache();
         var interior = cache.GetBaseChunk(0, 0).Interiors.First();
@@ -261,6 +310,15 @@ public sealed class WorldChunkCacheSnowAndLruTests
         Assert.Equal(0, rx);
         Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 1, 0, out _, out _));
         Assert.False(cache.TryResolveInteriorChunkRequest(DistrictKey.Default, interior.InteriorId, 5, 5, out _, out _));
-        Assert.False(cache.TryResolveInteriorChunkRequest(new DistrictKey(1, 0), interior.InteriorId, 0, 0, out _, out _));
+        // District is ignored in the single shared instance: wrong district still resolves local/or owner coordinates.
+        Assert.True(cache.TryResolveInteriorChunkRequest(new DistrictKey(1, 0), interior.InteriorId, 0, 0, out rx, out ry));
+        Assert.Equal(0, rx);
+        Assert.Equal(0, ry);
+
+        var otherInterior = cache.GetBaseChunk(1, 0).Interiors.First();
+        Assert.True(cache.TryResolveInteriorChunkRequest(new DistrictKey(-2, 3), otherInterior.InteriorId, 1, 0, out rx, out ry));
+        Assert.Equal(1, rx);
+        Assert.Equal(0, ry);
+        Assert.False(cache.TryResolveInteriorChunkRequest(new DistrictKey(-2, 3), otherInterior.InteriorId, 2, 0, out _, out _));
     }
 }

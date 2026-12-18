@@ -46,8 +46,8 @@ public sealed class RealtimeSnowAndChunkTests
         await using var client = await server.ConnectAndJoinAsync("FarSnowWizard");
         var chunkCache = server.Factory.Services.GetRequiredService<WorldChunkCache>();
 
-        const int chunkX = 11;
-        const int chunkY = 2;
+        const int chunkX = 3;
+        const int chunkY = 0;
         Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(chunkX, chunkY));
         var chunk = chunkCache.GetBaseChunk(chunkX, chunkY);
         var (tile, playerPos) = FindEligibleTileWithFreePlayerPosition(chunk);
@@ -92,7 +92,7 @@ public sealed class RealtimeSnowAndChunkTests
         using var server = new RealtimeServerFixture();
         await using var client = await server.ConnectAndJoinAsync("FarSnowmanWizard");
 
-        const int chunkX = 5;
+        const int chunkX = -1;
         const int chunkY = 2;
         Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(chunkX, chunkY));
 

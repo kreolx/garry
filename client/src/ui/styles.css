@@ -1157,7 +1157,7 @@ body {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 52vh;
+  max-height: 64vh;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: #08111f;
@@ -1165,7 +1165,7 @@ body {
 
 .world-map-legend {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 12px 0;
 }

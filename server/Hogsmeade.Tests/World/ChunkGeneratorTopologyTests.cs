@@ -43,32 +43,28 @@ public sealed class ChunkGeneratorTopologyTests
     }
 
     [Fact]
-    public void DistrictOriginChunks_ContainCentralPlaza_AndOtherChunksDoNot()
+    public void HubChunk_ContainsCentralPlaza_AndOtherChunksDoNot()
     {
-        // Village and legacy (out-of-bounds) district origins have a central plaza.
-        (int X, int Y)[] plazaChunks = [(0, 0), (4, 4), (0, 4), (-4, -4), (-8, 4)];
-        foreach (var (cx, cy) in plazaChunks)
+        // Only the village hub (0,0) has a central plaza.
+        var hub = _generator.Generate(77L, 1, 0, 0);
+        Assert.True(WorldTopology.IsVillageOriginChunk(0, 0));
+        Assert.True(WorldTopology.IsPlayableChunk(0, 0));
+        var (ox, oy) = WorldMath.ChunkOriginTile(0, 0);
+
+        var plazaTree = Assert.Single(hub.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir");
+        var (treeX, treeY) = WorldMath.TileCenterToWorld(ox + 32, oy + 32);
+        Assert.Equal(treeX, plazaTree.Position.X, 2);
+        Assert.Equal(treeY, plazaTree.Position.Y, 2);
+
+        Assert.True(hub.Decor.Count(d => d.TemplateId == "bench") >= 4);
+        Assert.True(hub.Decor.Count(d => d.TemplateId == "lamp") >= 4);
+        ChunkInvariantValidator.Validate(hub);
+
+        // Playable wild chunks (including district-origin math cells) have no plaza or buildings.
+        (int X, int Y)[] wildChunks = [(4, 0), (3, 0), (-4, 1), (0, -4), (2, -1)];
+        foreach (var (cx, cy) in wildChunks)
         {
-            Assert.True(WorldMath.IsDistrictOriginChunk(cx, cy));
-            var chunk = _generator.Generate(77L, 1, cx, cy);
-            var (ox, oy) = WorldMath.ChunkOriginTile(cx, cy);
-
-            var plazaTree = Assert.Single(chunk.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal) && d.TemplateId == "fir");
-            var (treeX, treeY) = WorldMath.TileCenterToWorld(ox + 32, oy + 32);
-            Assert.Equal(treeX, plazaTree.Position.X, 2);
-            Assert.Equal(treeY, plazaTree.Position.Y, 2);
-
-            Assert.True(chunk.Decor.Count(d => d.TemplateId == "bench") >= 4);
-            Assert.True(chunk.Decor.Count(d => d.TemplateId == "lamp") >= 4);
-            ChunkInvariantValidator.Validate(chunk);
-        }
-
-        // Playable wild district origins (4,0) forest and (8,0) castle ruins are district origins by math,
-        // but wild biomes generate no village plaza or buildings.
-        (int X, int Y)[] wildOriginChunks = [(4, 0), (8, 0)];
-        foreach (var (cx, cy) in wildOriginChunks)
-        {
-            Assert.True(WorldMath.IsDistrictOriginChunk(cx, cy));
+            Assert.False(WorldTopology.IsVillageOriginChunk(cx, cy));
             Assert.True(WorldTopology.IsPlayableChunk(cx, cy));
             var chunk = _generator.Generate(77L, 1, cx, cy);
             Assert.NotEqual(WorldChunkKind.Village, WorldTopology.GetChunkKind(cx, cy));
@@ -76,12 +72,28 @@ public sealed class ChunkGeneratorTopologyTests
             Assert.DoesNotContain(chunk.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal));
         }
 
-        (int X, int Y)[] regularChunks = [(1, 0), (3, 3), (-1, -1), (2, -1)];
-        foreach (var (cx, cy) in regularChunks)
+        // Non-hub playable village chunks generate village content without a central plaza.
+        (int X, int Y)[] playableVillages = [(1, 0), (-1, 0), (-1, -1), (1, 1)];
+        foreach (var (cx, cy) in playableVillages)
         {
-            Assert.False(WorldMath.IsDistrictOriginChunk(cx, cy));
+            Assert.True(WorldTopology.IsPlayableChunk(cx, cy));
+            Assert.Equal(WorldChunkKind.Village, WorldTopology.GetChunkKind(cx, cy));
             var chunk = _generator.Generate(77L, 1, cx, cy);
+            Assert.NotEmpty(chunk.Buildings);
             Assert.DoesNotContain(chunk.Decor, d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal));
+        }
+
+        // Out-of-bounds chunks that are not the hub still do not generate a plaza.
+        (int X, int Y)[] legacyChunks = [(2, -2), (-4, -4), (5, 0), (0, -5), (3, 3)];
+        foreach (var (cx, cy) in legacyChunks)
+        {
+            Assert.False(WorldTopology.IsPlayableChunk(cx, cy));
+            Assert.False(WorldTopology.IsVillageOriginChunk(cx, cy));
+            var chunk = _generator.Generate(77L, 1, cx, cy);
+            if (chunk.Decor.Any(d => d.DecorId.EndsWith("_plaza", StringComparison.Ordinal)))
+            {
+                Assert.Fail($"Legacy chunk ({cx},{cy}) must not generate a plaza.");
+            }
         }
     }
 

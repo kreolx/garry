@@ -528,7 +528,7 @@ public sealed class SimulationBackgroundService(
 
                     if (string.IsNullOrEmpty(player.InteriorId))
                     {
-                        newPosition = ClampToWorldBounds(newPosition);
+                        newPosition = ClampToWorldBounds(newPosition, player.Position);
                     }
 
                     var actualDelta = WorldTopology.DeltaBetween(player.Position, newPosition);
@@ -539,7 +539,8 @@ public sealed class SimulationBackgroundService(
                         player.NeedsWorldSync = true;
                     }
 
-                    player.Velocity = actualDelta / dt;
+                    var teleported = actualDelta.LengthSquared() > WorldMath.ChunkSizePx * WorldMath.ChunkSizePx;
+                    player.Velocity = teleported ? Vector2.Zero : actualDelta / dt;
                     player.Moving = actualDelta.LengthSquared() > 0.0001f;
                 }
             }
@@ -550,13 +551,22 @@ public sealed class SimulationBackgroundService(
                 var pushed = MovePlayerWithCollisions(player, player.PushDirection * step);
                 if (string.IsNullOrEmpty(player.InteriorId))
                 {
-                    pushed = ClampToWorldBounds(pushed);
+                    pushed = ClampToWorldBounds(pushed, player.Position);
                 }
 
                 var actualPush = WorldTopology.DeltaBetween(player.Position, pushed);
                 if (actualPush.LengthSquared() <= 0.0001f)
                 {
                     player.PushRemainingPx = 0f;
+                }
+                else if (actualPush.LengthSquared() > WorldMath.ChunkSizePx * WorldMath.ChunkSizePx)
+                {
+                    player.Position = pushed;
+                    player.Velocity = Vector2.Zero;
+                    player.PushRemainingPx = 0f;
+                    player.Moving = true;
+                    player.CheckpointDirty = true;
+                    player.NeedsWorldSync = true;
                 }
                 else
                 {
@@ -2072,8 +2082,10 @@ public sealed class SimulationBackgroundService(
         }
     }
 
-    public static Vector2 ClampToWorldBounds(Vector2 position) =>
-        WorldTopology.NormalizeOutdoorPosition(position);
+    public static Vector2 ClampToWorldBounds(Vector2 position, Vector2? previous = null) =>
+        previous.HasValue
+            ? WorldTopology.ResolveOutdoorPosition(previous.Value, position)
+            : WorldTopology.NormalizeOutdoorPosition(position);
 
     public static Vector2 GetTileCenter(int chunkX, int chunkY, int localX, int localY)
     {

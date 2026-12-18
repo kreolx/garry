@@ -80,6 +80,11 @@ public sealed class WorldChunkCache
         {
             for (var cy = minChunk.ChunkY; cy <= maxChunk.ChunkY; cy++)
             {
+                if (!WorldTopology.IsPlayableChunk(cx, cy))
+                {
+                    return false;
+                }
+
                 var baseChunk = GetBaseChunk(cx, cy);
                 var index = _colliderIndexes.GetOrAdd((cx, cy), _ => new ChunkColliderIndex(baseChunk, _colliderCellSize));
                 if (!index.IsCircleFree(center.X, center.Y, radius))
@@ -106,6 +111,11 @@ public sealed class WorldChunkCache
         {
             for (var cy = minChunk.ChunkY; cy <= maxChunk.ChunkY; cy++)
             {
+                if (!WorldTopology.IsPlayableChunk(cx, cy))
+                {
+                    continue;
+                }
+
                 var baseChunk = GetBaseChunk(cx, cy);
                 var index = _colliderIndexes.GetOrAdd((cx, cy), _ => new ChunkColliderIndex(baseChunk, _colliderCellSize));
                 index.Collect(new Aabb(minX, minY, maxX - minX, maxY - minY), results);
@@ -125,10 +135,11 @@ public sealed class WorldChunkCache
         var current = position;
         for (var i = 0; i < steps; i++)
         {
+            var before = current;
             var end = current + step;
             CollectOutdoorColliders(current, end, radius, scratch);
-            current = WorldCollision.MoveCircle(current, step, radius, scratch, 8f);
-            current = WorldTopology.NormalizeOutdoorPosition(current, radius);
+            var moved = WorldCollision.MoveCircle(current, step, radius, scratch, 8f);
+            current = WorldTopology.ResolveOutdoorPosition(before, moved, radius);
         }
 
         return current;
@@ -463,7 +474,8 @@ public sealed class WorldChunkCache
 
     public DoorDescriptor? FindOutdoorDoor(DistrictKey district, string doorId)
     {
-        if (!TryParseAnchoredId(doorId, "door_", out var chunkX, out var chunkY) || WorldMath.DistrictFromChunk(chunkX, chunkY) != district)
+        _ = district;
+        if (!TryParseAnchoredId(doorId, "door_", out var chunkX, out var chunkY) || !WorldTopology.IsPlayableChunk(chunkX, chunkY))
         {
             return null;
         }
@@ -473,7 +485,8 @@ public sealed class WorldChunkCache
 
     public InteriorDescriptor? FindInterior(DistrictKey district, string interiorId)
     {
-        if (!TryParseAnchoredId(interiorId, "int_", out var chunkX, out var chunkY) || WorldMath.DistrictFromChunk(chunkX, chunkY) != district)
+        _ = district;
+        if (!TryParseAnchoredId(interiorId, "int_", out var chunkX, out var chunkY) || !WorldTopology.IsPlayableChunk(chunkX, chunkY))
         {
             return null;
         }
@@ -490,7 +503,7 @@ public sealed class WorldChunkCache
         }
 
         var fromReturn = WorldMath.ChunkFromWorld(interior.ReturnPoint.X, interior.ReturnPoint.Y);
-        if (WorldMath.DistrictFromChunk(fromReturn.ChunkX, fromReturn.ChunkY) != district)
+        if (!WorldTopology.IsPlayableChunk(fromReturn.ChunkX, fromReturn.ChunkY))
         {
             return null;
         }
@@ -536,8 +549,15 @@ public sealed class WorldChunkCache
 
     public IReadOnlyList<CollisionRect> GetInteriorColliders(string interiorId) =>
         _interiorColliders.GetOrAdd(interiorId, id =>
-            (IReadOnlyList<CollisionRect>?)FindInterior(DistrictKey.Parse(ExtractDistrictFromInterior(id)), id)?.Collisions.ToArray()
-            ?? Array.Empty<CollisionRect>());
+        {
+            if (!TryParseAnchoredId(id, "int_", out var chunkX, out var chunkY) || !WorldTopology.IsPlayableChunk(chunkX, chunkY))
+            {
+                return Array.Empty<CollisionRect>();
+            }
+
+            var interior = GetBaseChunk(chunkX, chunkY).Interiors.FirstOrDefault(i => i.InteriorId == id);
+            return (IReadOnlyList<CollisionRect>?)interior?.Collisions.ToArray() ?? Array.Empty<CollisionRect>();
+        });
 
     public NpcDescriptor? FindOutdoorNpc(Vector2 nearPosition, string npcId)
     {
@@ -546,6 +566,11 @@ public sealed class WorldChunkCache
         {
             for (var y = cy - 1; y <= cy + 1; y++)
             {
+                if (!WorldTopology.IsPlayableChunk(x, y))
+                {
+                    continue;
+                }
+
                 var npc = GetBaseChunk(x, y).Npcs.FirstOrDefault(n => n.NpcId == npcId);
                 if (npc is not null)
                 {
@@ -564,6 +589,11 @@ public sealed class WorldChunkCache
         {
             for (var y = cy - 1; y <= cy + 1; y++)
             {
+                if (!WorldTopology.IsPlayableChunk(x, y))
+                {
+                    continue;
+                }
+
                 var decor = GetBaseChunk(x, y).Decor.FirstOrDefault(d => d.DecorId == decorId);
                 if (decor is not null)
                 {
@@ -762,16 +792,6 @@ public sealed class WorldChunkCache
 
     private static bool IsExpired(SnowDelta delta, long nowUnixMs) =>
         delta.RestoreAfterUnixMs > 0 && nowUnixMs >= delta.RestoreAfterUnixMs;
-
-    private static string ExtractDistrictFromInterior(string interiorId)
-    {
-        if (TryParseAnchoredId(interiorId, "int_", out var chunkX, out var chunkY))
-        {
-            return WorldMath.DistrictFromChunk(chunkX, chunkY).ToId();
-        }
-
-        return DistrictKey.DefaultDistrictId;
-    }
 
     private static bool TryParseAnchoredId(string id, string prefix, out int chunkX, out int chunkY)
     {

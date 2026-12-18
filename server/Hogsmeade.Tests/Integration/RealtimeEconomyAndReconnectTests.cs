@@ -121,29 +121,31 @@ public sealed class RealtimeEconomyAndReconnectTests
     }
 
     [Fact]
-    public async Task Ring_WestVillageExit_WrapsToReturnForestWithoutHandoffOrFencingChange()
+    public async Task Teleport_WestArmExit_TeleportsToHubWestEdgeWithoutHandoffOrFencingChange()
     {
         using var server = new RealtimeServerFixture();
-        var (cookie, _, _) = await server.LoginAsync("RingWestTraveler");
+        var (cookie, _, _) = await server.LoginAsync("TeleportWestTraveler");
         await using var client = await server.ConnectAsync(cookie);
         await client.HelloAsync();
         var initial = await client.JoinAsync();
         var walletBefore = client.Wallet!;
         var director = server.Factory.Services.GetRequiredService<IWorldDirector>();
-        PlacePlayer(server.Factory, client.PlayerId, new Vector2(14f, 1040f));
+        PlacePlayer(server.Factory, client.PlayerId, new Vector2(WorldTopology.WorldMinX + 14f, 1040f));
 
         await client.SendAsync(MessageType.InputCommand, new InputCommand
         {
             InputSeq = 1,
-            MoveX = -1f,
+            MoveX = -0.25f,
             MoveY = 0f,
             Facing = Direction.Left,
         });
         var snapshot = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X > WorldTopology.WidthPx - 100f),
+            s => s.LastProcessedInputSeq >= 1
+                && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X > -100f && p.Position.X < 100f),
             TimeSpan.FromSeconds(5));
         var self = Assert.Single(snapshot.Players, p => p.PlayerId == client.PlayerId);
-        Assert.Equal(1040f, self.Position.Y, 1f);
+        Assert.Equal(11f, self.Position.X, 5f);
+        Assert.Equal(1040f, self.Position.Y, 5f);
         Assert.DoesNotContain(client.Skipped, e => e.Type == MessageType.TransferBegin);
 
         var state = director.GetPlayer(client.PlayerId)!;
@@ -152,39 +154,41 @@ public sealed class RealtimeEconomyAndReconnectTests
         Assert.Equal(initial.InstanceId, state.InstanceId);
         Assert.Equal(initial.FencingSessionId, state.FencingSessionId);
         Assert.Equal(walletBefore.Galleons, client.Wallet!.Galleons);
-        // WorldDirector state syncs periodically from the simulation; assert the live wrapped snapshot position.
+        // WorldDirector state syncs periodically from the simulation; assert the live teleported snapshot position.
         var landing = WorldMath.ChunkFromWorld(self.Position.X, self.Position.Y);
-        Assert.Equal((WorldTopology.ChunkColumns - 1, 0), landing);
-        Assert.Equal(WorldChunkKind.Forest, WorldTopology.GetChunkKind(landing.ChunkX, landing.ChunkY));
-        var forest = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, landing.ChunkX, landing.ChunkY);
-        Assert.True(WorldCollision.IsCircleFree(new Vector2(self.Position.X, self.Position.Y), WorldCollision.DefaultPlayerRadiusPx, forest.Collisions));
+        Assert.Equal((0, 0), landing);
+        Assert.Equal(WorldChunkKind.Village, WorldTopology.GetChunkKind(landing.ChunkX, landing.ChunkY));
+        var village = new ChunkGenerator().Generate(director.WorldSeed, director.GeneratorVersion, landing.ChunkX, landing.ChunkY);
+        Assert.True(WorldCollision.IsCircleFree(new Vector2(self.Position.X, self.Position.Y), WorldCollision.DefaultPlayerRadiusPx, village.Collisions));
     }
 
     [Fact]
-    public async Task Ring_EastReturnForestExit_WrapsToVillageAndAllJoinsStartInVillage()
+    public async Task Teleport_EastArmExit_TeleportsToHubEastEdgeAndAllJoinsStartInVillage()
     {
         using var server = new RealtimeServerFixture();
-        var (cookie, _, _) = await server.LoginAsync("RingEastTraveler");
+        var (cookie, _, _) = await server.LoginAsync("TeleportEastTraveler");
         await using var client = await server.ConnectAsync(cookie);
         await client.HelloAsync();
         var initial = await client.JoinAsync("d_-2_0");
         Assert.Equal(DistrictKey.DefaultDistrictId, initial.DistrictId);
         var director = server.Factory.Services.GetRequiredService<IWorldDirector>();
         Assert.Equal(WorldTopology.GetVillageSpawnPoint(), director.GetPlayer(client.PlayerId)!.Position);
-        PlacePlayer(server.Factory, client.PlayerId, new Vector2(WorldTopology.WidthPx - 14f, 1040f));
+        PlacePlayer(server.Factory, client.PlayerId, new Vector2(WorldTopology.WorldMaxX - 14f, 1040f));
 
         await client.SendAsync(MessageType.InputCommand, new InputCommand
         {
             InputSeq = 1,
-            MoveX = 1f,
+            MoveX = 0.25f,
             MoveY = 0f,
             Facing = Direction.Right,
         });
         var snapshot = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 100f),
+            s => s.LastProcessedInputSeq >= 1
+                && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X > 1900f && p.Position.X < 2100f),
             TimeSpan.FromSeconds(5));
         var self = Assert.Single(snapshot.Players, p => p.PlayerId == client.PlayerId);
-        Assert.Equal(1040f, self.Position.Y, 1f);
+        Assert.Equal(2037f, self.Position.X, 5f);
+        Assert.Equal(1040f, self.Position.Y, 5f);
         Assert.DoesNotContain(client.Skipped, e => e.Type == MessageType.TransferBegin);
 
         var state = director.GetPlayer(client.PlayerId)!;
@@ -192,7 +196,7 @@ public sealed class RealtimeEconomyAndReconnectTests
         Assert.Equal(DistrictKey.Default, state.District);
         Assert.Equal(initial.InstanceId, state.InstanceId);
         Assert.Equal(initial.FencingSessionId, state.FencingSessionId);
-        // WorldDirector state syncs periodically from the simulation; assert the live wrapped snapshot position.
+        // WorldDirector state syncs periodically from the simulation; assert the live teleported snapshot position.
         var landing = WorldMath.ChunkFromWorld(self.Position.X, self.Position.Y);
         Assert.Equal((0, 0), landing);
         Assert.Equal(WorldChunkKind.Village, WorldTopology.GetChunkKind(landing.ChunkX, landing.ChunkY));

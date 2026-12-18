@@ -4,29 +4,30 @@ import { chunkFromWorld, type Vec2Like } from '../game/math';
 import { CHUNK_SIZE_PX } from '../config';
 import {
   WORLD_CHUNKS,
+  WORLD_CHUNK_COLUMNS,
+  WORLD_CHUNK_MIN_X,
+  WORLD_CHUNK_MIN_Y,
   WORLD_REGIONS,
   worldChunkDefinition,
   type WorldMapChunk,
   type WorldMapRegion,
-  type WorldRegionId,
 } from '../game/worldTopology';
 import { button, clear, el } from './dom';
 
-const MAP_WIDTH = 880;
-const MAP_HEIGHT = 420;
-const MAP_MARGIN_X = 30;
-const CELL_SIZE = 56;
+const MAP_WIDTH = 760;
+const MAP_HEIGHT = 720;
+const CELL_SIZE = 62;
 const CELL_GAP = 6;
-const BLOCK_SIZE = 3 * CELL_SIZE + 2 * CELL_GAP;
-const BLOCK_GAP = (MAP_WIDTH - MAP_MARGIN_X * 2 - BLOCK_SIZE * WORLD_REGIONS.length) / (WORLD_REGIONS.length - 1);
-const BLOCK_TOP = 96;
+const GRID_WIDTH = WORLD_CHUNK_COLUMNS * CELL_SIZE + (WORLD_CHUNK_COLUMNS - 1) * CELL_GAP;
+const GRID_X = (MAP_WIDTH - GRID_WIDTH) / 2;
+const GRID_Y = 64;
 
 export class MapModal {
   private readonly root: HTMLElement;
   private backdrop: HTMLElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private summary: HTMLElement | null = null;
-  private readonly legend = new Map<WorldRegionId, HTMLElement>();
+  private readonly legend = new Map<WorldMapRegion['id'], HTMLElement>();
   private unsubscribers: Array<() => void> = [];
 
   constructor(root: HTMLElement) {
@@ -68,7 +69,7 @@ export class MapModal {
     for (const region of WORLD_REGIONS) {
       const item = el('div', 'world-map-legend__item');
       item.dataset.testid = `map-region-${region.id}`;
-      item.dataset.total = String(region.sizeChunks * region.sizeChunks);
+      item.dataset.total = String(countRegionChunks(region.id));
       this.legend.set(region.id, item);
       legend.append(item);
     }
@@ -76,7 +77,7 @@ export class MapModal {
       this.summary,
       canvas,
       legend,
-      el('div', 'hint', 'Пройдите по дороге через внешний край дальнего леса, чтобы вернуться в город с противоположной стороны.'),
+      el('div', 'hint', 'Выход за внешнюю границу оранжевого чанка телепортирует к границе зелёного чанка. Переходить между соседними чанками можно в любом месте границы.'),
     );
     modal.append(header, body);
     backdrop.append(modal);
@@ -116,12 +117,11 @@ export class MapModal {
     for (const region of WORLD_REGIONS) {
       const item = this.legend.get(region.id);
       if (!item) continue;
-      const total = region.sizeChunks * region.sizeChunks;
+      const chunks = WORLD_CHUNKS.filter((chunk) => chunk.regionId === region.id);
+      const total = chunks.length;
       let count = 0;
-      for (let offsetY = 0; offsetY < region.sizeChunks; offsetY += 1) {
-        for (let offsetX = 0; offsetX < region.sizeChunks; offsetX += 1) {
-          if (exploration.isExplored(region.startX + offsetX, region.startY + offsetY)) count += 1;
-        }
+      for (const chunk of chunks) {
+        if (exploration.isExplored(chunk.chunkX, chunk.chunkY)) count += 1;
       }
       item.dataset.exploredCount = String(count);
       item.dataset.total = String(total);
@@ -139,8 +139,23 @@ export class MapModal {
   }
 }
 
-function blockX(regionIndex: number): number {
-  return MAP_MARGIN_X + regionIndex * (BLOCK_SIZE + BLOCK_GAP);
+function countRegionChunks(regionId: WorldMapRegion['id']): number {
+  return WORLD_CHUNKS.filter((chunk) => chunk.regionId === regionId).length;
+}
+
+function chunkCellPosition(chunk: WorldMapChunk): Vec2Like {
+  const col = chunk.chunkX - WORLD_CHUNK_MIN_X;
+  const row = chunk.chunkY - WORLD_CHUNK_MIN_Y;
+  return {
+    x: GRID_X + col * (CELL_SIZE + CELL_GAP),
+    y: GRID_Y + row * (CELL_SIZE + CELL_GAP),
+  };
+}
+
+function chunkBaseColor(chunk: WorldMapChunk): string {
+  if (chunk.isTeleportChunk) return '#f59e0b';
+  if (chunk.isHubChunk) return '#22c55e';
+  return chunk.color;
 }
 
 function drawWorldMap(canvas: HTMLCanvasElement, position: Vec2Like | null): void {
@@ -154,132 +169,91 @@ function drawWorldMap(canvas: HTMLCanvasElement, position: Vec2Like | null): voi
   ctx.fillStyle = '#9fb3cd';
   ctx.font = '600 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Город → лес → замок → дальний лес → город', canvas.width / 2, 34);
+  ctx.fillText('Город · лес · развалины · телепорт', canvas.width / 2, 34);
 
-  const centerY = BLOCK_TOP + BLOCK_SIZE / 2;
-
-  ctx.strokeStyle = '#334a67';
-  ctx.lineWidth = 5;
-  for (let i = 0; i < WORLD_REGIONS.length - 1; i += 1) {
-    const x1 = blockX(i) + BLOCK_SIZE;
-    const x2 = blockX(i + 1);
-    ctx.beginPath();
-    ctx.moveTo(x1, centerY);
-    ctx.lineTo(x2, centerY);
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = '#4b6f93';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([8, 7]);
-  ctx.beginPath();
-  ctx.moveTo(blockX(WORLD_REGIONS.length - 1) + BLOCK_SIZE / 2, BLOCK_TOP + BLOCK_SIZE);
-  ctx.bezierCurveTo(820, 392, 60, 392, blockX(0) + BLOCK_SIZE / 2, BLOCK_TOP + BLOCK_SIZE);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  for (let i = 0; i < WORLD_REGIONS.length; i += 1) {
-    const region = WORLD_REGIONS[i];
-    drawRegionBlock(ctx, region, blockX(i), BLOCK_TOP, exploration.isExplored.bind(exploration));
+  for (const chunk of WORLD_CHUNKS) {
+    const cell = chunkCellPosition(chunk);
+    drawChunkCell(
+      ctx,
+      chunk,
+      cell.x,
+      cell.y,
+      CELL_SIZE,
+      exploration.isExplored(chunk.chunkX, chunk.chunkY),
+    );
   }
 
   if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
     const { chunkX, chunkY } = chunkFromWorld(position.x, position.y);
     const chunk = worldChunkDefinition(chunkX, chunkY);
-    if (chunk && exploration.isExplored(chunkX, chunkY)) {
-      const regionIndex = WORLD_REGIONS.findIndex((region) => region.id === chunk.regionId);
-      if (regionIndex >= 0) {
-        const region = WORLD_REGIONS[regionIndex];
-        const col = chunk.chunkX - region.startX;
-        const row = chunk.chunkY - region.startY;
-        const localX = Math.max(0, Math.min(1, (position.x - chunkX * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
-        const localY = Math.max(0, Math.min(1, (position.y - chunkY * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
-        const cellX = blockX(regionIndex) + col * (CELL_SIZE + CELL_GAP);
-        const cellY = BLOCK_TOP + row * (CELL_SIZE + CELL_GAP);
-        const x = cellX + localX * CELL_SIZE;
-        const y = cellY + localY * CELL_SIZE;
-        ctx.fillStyle = '#fbbf24';
-        ctx.strokeStyle = '#fff7d6';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(x, y, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  }
-}
-
-function drawRegionBlock(
-  ctx: CanvasRenderingContext2D,
-  region: WorldMapRegion,
-  x: number,
-  y: number,
-  isExplored: (chunkX: number, chunkY: number) => boolean,
-): void {
-  ctx.fillStyle = '#c7d6ea';
-  ctx.font = '700 14px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(region.shortName, x + BLOCK_SIZE / 2, y - 12);
-
-  for (let offsetY = 0; offsetY < region.sizeChunks; offsetY += 1) {
-    for (let offsetX = 0; offsetX < region.sizeChunks; offsetX += 1) {
-      const chunkX = region.startX + offsetX;
-      const chunkY = region.startY + offsetY;
-      const cellX = x + offsetX * (CELL_SIZE + CELL_GAP);
-      const cellY = y + offsetY * (CELL_SIZE + CELL_GAP);
-      const explored = isExplored(chunkX, chunkY);
-      const chunk = worldChunkDefinition(chunkX, chunkY);
-      drawChunkCell(ctx, chunk, cellX, cellY, CELL_SIZE, explored);
+    if (chunk) {
+      const localX = Math.max(0, Math.min(1, (position.x - chunkX * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
+      const localY = Math.max(0, Math.min(1, (position.y - chunkY * CHUNK_SIZE_PX) / CHUNK_SIZE_PX));
+      const cell = chunkCellPosition(chunk);
+      const x = cell.x + localX * CELL_SIZE;
+      const y = cell.y + localY * CELL_SIZE;
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#fff7d6';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 }
 
 function drawChunkCell(
   ctx: CanvasRenderingContext2D,
-  chunk: WorldMapChunk | undefined,
+  chunk: WorldMapChunk,
   x: number,
   y: number,
   size: number,
   explored: boolean,
 ): void {
-  if (explored) {
-    ctx.fillStyle = chunk?.color ?? '#31547a';
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.lineWidth = 1.5;
+  ctx.fillStyle = chunkBaseColor(chunk);
+  ctx.fillRect(x, y, size, size);
+
+  if (!explored) {
+    ctx.fillStyle = 'rgba(8, 17, 31, 0.74)';
     ctx.fillRect(x, y, size, size);
-    ctx.strokeRect(x, y, size, size);
-    return;
   }
 
-  ctx.fillStyle = '#101b2e';
-  ctx.strokeStyle = '#263c56';
+  ctx.strokeStyle = explored ? 'rgba(125, 211, 252, 0.55)' : '#263c56';
   ctx.lineWidth = 1.5;
-  ctx.fillRect(x, y, size, size);
   ctx.strokeRect(x, y, size, size);
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, size, size);
-  ctx.clip();
-  ctx.strokeStyle = '#182942';
-  ctx.lineWidth = 1;
-  for (let offset = -size; offset <= size; offset += 12) {
+  if (!explored) {
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(x + offset, y);
-    ctx.lineTo(x + offset + size, y + size);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x + offset + size, y);
-    ctx.lineTo(x + offset, y + size);
-    ctx.stroke();
-  }
-  ctx.restore();
+    ctx.rect(x, y, size, size);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.12)';
+    ctx.lineWidth = 1;
+    for (let offset = -size; offset <= size; offset += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x + offset, y);
+      ctx.lineTo(x + offset + size, y + size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + offset + size, y);
+      ctx.lineTo(x + offset, y + size);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-  ctx.fillStyle = '#58708e';
-  ctx.font = '700 22px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('?', x + size / 2, y + size / 2);
-  ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#7890ae';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', x + size / 2, y + size / 2);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  const highlight = chunk.isTeleportChunk ? '#fbbf24' : chunk.isHubChunk ? '#86efac' : null;
+  if (highlight) {
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, size - 2, size - 2);
+  }
 }

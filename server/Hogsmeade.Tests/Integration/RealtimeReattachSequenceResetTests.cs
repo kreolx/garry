@@ -84,7 +84,7 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
-    public async Task RingWrap_EastBoundary_DoesNotResetInputSequenceOrFencing()
+    public async Task Teleport_EastArmExit_DoesNotResetInputSequenceOrFencing()
     {
         using var server = new RealtimeServerFixture();
         var (cookie, _, _) = await server.LoginAsync("RingSequenceWizard");
@@ -92,7 +92,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await client.HelloAsync();
         var assigned = await client.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(WorldTopology.WidthPx - 20f, 1040f));
+        PlacePlayer(server.Factory.Services, client.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -107,10 +107,11 @@ public sealed class RealtimeReattachSequenceResetTests
         }
 
         var wrapped = await client.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 1000f),
+            s => s.LastProcessedInputSeq >= 1 && s.Players.Any(p => p.PlayerId == client.PlayerId && p.Position.X < 2100f),
             TimeSpan.FromSeconds(5));
         Assert.DoesNotContain(client.Skipped, e => e.Type == MessageType.TransferBegin);
         var pos = wrapped.Players.Single(p => p.PlayerId == client.PlayerId).Position;
+        Assert.True(pos.X > 0f && pos.X < 3000f, $"Expected teleport near hub east edge, got {pos}.");
 
         var director = server.Factory.Services.GetRequiredService<IWorldDirector>();
         var state = director.GetPlayer(client.PlayerId)!;
@@ -133,7 +134,7 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
-    public async Task RingWrapThenReattach_AcceptsSeqOneAndMovesPlayer()
+    public async Task TeleportEastThenReattach_AcceptsSeqOneAndMovesPlayer()
     {
         using var server = new RealtimeServerFixture();
         var (cookie, _, _) = await server.LoginAsync("RingReattachSeqWizard");
@@ -141,7 +142,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await firstSocket.HelloAsync();
         await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WidthPx - 20f, 1040f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMaxX - 20f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -155,7 +156,7 @@ public sealed class RealtimeReattachSequenceResetTests
             await Task.Delay(60);
         }
         await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X < 1000f),
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X < 2100f),
             TimeSpan.FromSeconds(5));
 
         await using var client = await server.ConnectAsync(cookie);
@@ -196,7 +197,7 @@ public sealed class RealtimeReattachSequenceResetTests
     }
 
     [Fact]
-    public async Task WestRingWrapThenReattach_AcceptsSeqOneAndMovesPlayer()
+    public async Task TeleportWestThenReattach_AcceptsSeqOneAndMovesPlayer()
     {
         using var server = new RealtimeServerFixture();
         var (cookie, _, _) = await server.LoginAsync("WestRingReattachWizard");
@@ -204,7 +205,7 @@ public sealed class RealtimeReattachSequenceResetTests
         await firstSocket.HelloAsync();
         await firstSocket.JoinAsync();
 
-        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(14f, 1040f));
+        PlacePlayer(server.Factory.Services, firstSocket.PlayerId, new Vector2(WorldTopology.WorldMinX + 20f, 1040f));
         await Task.Delay(100);
         for (ulong seq = 1; seq <= 12; seq++)
         {
@@ -218,7 +219,7 @@ public sealed class RealtimeReattachSequenceResetTests
             await Task.Delay(60);
         }
         await firstSocket.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X > WorldTopology.WidthPx - 1000f),
+            s => s.Players.Any(p => p.PlayerId == firstSocket.PlayerId && p.Position.X > -1000f),
             TimeSpan.FromSeconds(5));
 
         await using var client = await server.ConnectAsync(cookie);

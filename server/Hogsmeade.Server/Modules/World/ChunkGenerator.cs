@@ -19,7 +19,7 @@ public sealed class ChunkGenerator : IChunkGenerator
         var (originX, originY) = WorldMath.ChunkOriginTile(chunkX, chunkY);
         var originPxX = originX * WorldMath.TileSizePx;
         var originPxY = originY * WorldMath.TileSizePx;
-        var isPlazaChunk = WorldMath.IsDistrictOriginChunk(chunkX, chunkY);
+        var isPlazaChunk = WorldTopology.IsVillageOriginChunk(chunkX, chunkY);
         var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
         var teachers = TeachersForChunk(chunkX, chunkY, chunkKind);
 
@@ -55,6 +55,19 @@ public sealed class ChunkGenerator : IChunkGenerator
                 PlaceCastleRuins(chunk, originX, originY, originPxX, originPxY, wildProtectedZones, wildNpcs, ref stream);
             }
 
+            PlaceWildBorderDecor(
+                chunk,
+                chunkX,
+                chunkY,
+                chunkKind,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                wildProtectedZones,
+                wildNpcs,
+                ref stream);
+
             foreach (var teacher in teachers)
             {
                 PlaceSpellTeacher(chunk, originX, originY, teacher, wildNpcs);
@@ -89,6 +102,18 @@ public sealed class ChunkGenerator : IChunkGenerator
         {
             PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
         }
+
+        PlaceVillageBorderDecor(
+            chunk,
+            chunkX,
+            chunkY,
+            originX,
+            originY,
+            originPxX,
+            originPxY,
+            protectedZones,
+            outdoorNpcs,
+            ref stream);
 
         foreach (var npc in outdoorNpcs)
         {
@@ -562,7 +587,7 @@ public sealed class ChunkGenerator : IChunkGenerator
             TryPlaceAtTile(chunk, "lamp", x, y, 10f, 10f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
         }
 
-        if (!WorldMath.IsDistrictOriginChunk(chunk.ChunkX, chunk.ChunkY))
+        if (!WorldTopology.IsVillageOriginChunk(chunk.ChunkX, chunk.ChunkY))
         {
             TryPlaceAtTile(chunk, "bench", 28, 22, 28f, 14f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
             TryPlaceAtTile(chunk, "bench", 41, 28, 14f, 28f, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
@@ -618,6 +643,173 @@ public sealed class ChunkGenerator : IChunkGenerator
                 TryPlaceAtTile(chunk, template, tx, ty, w, h, originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
             }
         }
+    }
+
+    private static void PlaceVillageBorderDecor(
+        ChunkDescriptor chunk,
+        int chunkX,
+        int chunkY,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        foreach (var side in BorderSides)
+        {
+            var (dx, dy) = BorderSideOffset(side);
+            var neighborKind = WorldTopology.GetChunkKind(chunkX + dx, chunkY + dy);
+            if (neighborKind is not (WorldChunkKind.Forest or WorldChunkKind.CastleRuins))
+            {
+                continue;
+            }
+
+            const int attempts = 30;
+            for (var i = 0; i < attempts; i++)
+            {
+                var along = StratifiedAlong(i, attempts, ref stream);
+                var depth = stream.Range(2, 8);
+                var roll = stream.Range(0, 100);
+                string template;
+                if (neighborKind == WorldChunkKind.Forest)
+                {
+                    template = roll < 60 ? "fir" : roll < 85 ? "snowdrift" : "rubble";
+                }
+                else
+                {
+                    template = roll < 55 ? "rubble" : roll < 80 ? "fir" : "snowdrift";
+                }
+
+                var (width, height) = template switch
+                {
+                    "fir" => (18f, 18f),
+                    "rubble" => (20f, 14f),
+                    _ => (24f, 16f),
+                };
+                var (tx, ty) = BorderTile(side, along, depth);
+                TryPlaceAtTile(chunk, template, tx, ty, width, height,
+                    originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+            }
+        }
+    }
+
+    private static void PlaceWildBorderDecor(
+        ChunkDescriptor chunk,
+        int chunkX,
+        int chunkY,
+        WorldChunkKind chunkKind,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        List<Aabb> protectedZones,
+        List<NpcDescriptor> outdoorNpcs,
+        ref DeterministicStream stream)
+    {
+        foreach (var side in BorderSides)
+        {
+            var (dx, dy) = BorderSideOffset(side);
+            if (WorldTopology.GetChunkKind(chunkX + dx, chunkY + dy) != WorldChunkKind.Village)
+            {
+                continue;
+            }
+
+            const int attempts = 80;
+            for (var i = 0; i < attempts; i++)
+            {
+                var along = StratifiedAlong(i, attempts, ref stream);
+                var depth = stream.Range(2, 11);
+                var roll = stream.Range(0, 100);
+                string template;
+                float width;
+                float height;
+                if (chunkKind == WorldChunkKind.Forest)
+                {
+                    if (roll < 70)
+                    {
+                        template = "fir";
+                        (width, height) = (18f, 18f);
+                    }
+                    else if (roll < 88)
+                    {
+                        template = "snowdrift";
+                        (width, height) = (24f, 16f);
+                    }
+                    else
+                    {
+                        template = "rubble";
+                        (width, height) = (20f, 14f);
+                    }
+                }
+                else if (roll < 30)
+                {
+                    template = "rubble";
+                    (width, height) = (20f, 14f);
+                }
+                else if (roll < 48)
+                {
+                    template = "fir";
+                    (width, height) = (18f, 18f);
+                }
+                else if (roll < 62)
+                {
+                    template = "castle_tower";
+                    (width, height) = (42f, 42f);
+                }
+                else
+                {
+                    template = "castle_wall";
+                    (width, height) = side is BorderSide.North or BorderSide.South ? (64f, 20f) : (20f, 64f);
+                }
+
+                var (tx, ty) = BorderTile(side, along, depth);
+                TryPlaceAtTile(chunk, template, tx, ty, width, height,
+                    originX, originY, originPxX, originPxY, protectedZones, outdoorNpcs);
+            }
+        }
+    }
+
+    private static readonly BorderSide[] BorderSides =
+    [
+        BorderSide.North,
+        BorderSide.South,
+        BorderSide.West,
+        BorderSide.East,
+    ];
+
+    private enum BorderSide
+    {
+        North,
+        South,
+        West,
+        East,
+    }
+
+    private static (int Dx, int Dy) BorderSideOffset(BorderSide side) => side switch
+    {
+        BorderSide.North => (0, -1),
+        BorderSide.South => (0, 1),
+        BorderSide.West => (-1, 0),
+        _ => (1, 0),
+    };
+
+    private static (int X, int Y) BorderTile(BorderSide side, int along, int depth) => side switch
+    {
+        BorderSide.North => (along, depth),
+        BorderSide.South => (along, WorldMath.ChunkSizeTiles - 1 - depth),
+        BorderSide.West => (depth, along),
+        _ => (WorldMath.ChunkSizeTiles - 1 - depth, along),
+    };
+
+    private static int StratifiedAlong(int index, int attempts, ref DeterministicStream stream)
+    {
+        const int firstTile = 2;
+        const int lastTile = WorldMath.ChunkSizeTiles - 3;
+        var span = lastTile - firstTile;
+        var baseTile = firstTile + (int)((long)index * span / attempts);
+        return Math.Clamp(baseTile + stream.Range(-2, 3), firstTile, lastTile);
     }
 
     private static void PlaceSpellTeacher(

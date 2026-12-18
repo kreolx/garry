@@ -51,7 +51,7 @@ import { LocalPredictor } from '../game/prediction';
 import { SnapshotInterpolator } from '../game/interpolation';
 import { worldStore } from '../game/worldStore';
 import { vec2OrZero } from '../game/math';
-import { normalizeOutdoorPosition } from '../game/worldTopology';
+import { resolveOutdoorPosition } from '../game/worldTopology';
 import {
   createId,
   decodeEnvelope,
@@ -112,7 +112,7 @@ const REPLACED_CLOSE_REASON = 'Replaced by a newer connection';
 export class RealtimeClient {
   readonly chunkCache = new ChunkCache();
   readonly exploration = new ExplorationTracker();
-  readonly predictor = new LocalPredictor(normalizeOutdoorPosition);
+  readonly predictor = new LocalPredictor((position, previous) => resolveOutdoorPosition(previous, position));
   readonly interpolator = new SnapshotInterpolator();
 
   private socket: WebSocket | null = null;
