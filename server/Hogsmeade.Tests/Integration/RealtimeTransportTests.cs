@@ -185,6 +185,24 @@ public sealed class RealtimeTransportTests
     }
 
     [Fact]
+    public async Task RapidSequentialReconnects_WithSameAccount_AllReceiveWelcome()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("RapidReconnectWizard");
+
+        const int iterations = 30;
+        for (var i = 0; i < iterations; i++)
+        {
+            await using var client = await server.ConnectAsync(cookie);
+            var welcome = await client.HelloAsync();
+            Assert.Equal(client.PlayerId, welcome.PlayerId);
+        }
+
+        Assert.DoesNotContain(server.ServerLogs, log => log.Contains("ObjectDisposedException", StringComparison.Ordinal));
+        Assert.DoesNotContain(server.ServerLogs, log => log.Contains("Unhandled WebSocket error", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ResyncRequest_ReturnsFullSnapshot()
     {
         using var server = new RealtimeServerFixture();

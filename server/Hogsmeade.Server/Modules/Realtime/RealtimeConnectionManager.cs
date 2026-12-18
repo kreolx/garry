@@ -25,6 +25,24 @@ public sealed class RealtimeConnectionManager(ILogger<RealtimeConnectionManager>
             if (_sessionsByPlayer.TryGetValue(session.PlayerId, out var existing) && !ReferenceEquals(existing, session))
             {
                 previous = existing;
+                // MarkReplaced задаёт close reason до отмены lifetime: иначе DisposeAsync
+                // сессии успевает перезаписать reason на "Session disposed" и клиент не
+                // узнает, что соединение заменено (старая вкладка начнёт reconnect).
+                // Также выполняем mark под _attachGate: Detach старой сессии (берёт тот же
+                // gate) не сможет завершиться и запустить DisposeAsync раньше, чем старая
+                // сессия будет помечена как заменённая.
+                try
+                {
+                    previous.MarkReplaced(ReplacedCloseDescription);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(
+                        ex,
+                        "Failed to mark connection {OldConnectionId} as replaced for player {PlayerId}",
+                        previous.ConnectionId,
+                        session.PlayerId);
+                }
             }
 
             _sessionsByPlayer[session.PlayerId] = session;
@@ -32,10 +50,6 @@ public sealed class RealtimeConnectionManager(ILogger<RealtimeConnectionManager>
 
         if (previous is not null)
         {
-            // MarkReplaced задаёт close reason до отмены lifetime: иначе DisposeAsync
-            // сессии успевает перезаписать reason на "Session disposed" и клиент не
-            // узнает, что соединение заменено (старая вкладка начнёт reconnect).
-            previous.MarkReplaced(ReplacedCloseDescription);
             logger.LogInformation(
                 "Player {PlayerId} reconnected: connection {OldConnectionId} replaced by {NewConnectionId}",
                 session.PlayerId,

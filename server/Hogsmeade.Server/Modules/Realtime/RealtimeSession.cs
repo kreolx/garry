@@ -30,12 +30,16 @@ public sealed class RealtimeSession : IAsyncDisposable
     private readonly Channel<OutboundFrame> _outbound;
     private readonly Channel<Envelope> _inboundCommands;
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly CancellationToken _lifetimeToken;
     private readonly TaskCompletionSource _socketCloseCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TimeProvider _timeProvider;
     private readonly SimulationClock _clock;
     private long _outboundSequence;
     private int _closed;
     private int _socketClosed;
+    private int _replaced;
+    private int _lifetimeDisposed;
+    private int _disposed;
     private WebSocketCloseStatus _closeStatus = WebSocketCloseStatus.NormalClosure;
     private string _closeDescription = "Closed";
     private long _lastReceivedTimestamp;
@@ -53,6 +57,7 @@ public sealed class RealtimeSession : IAsyncDisposable
         IOptions<RealtimeOptions> options)
     {
         _socket = socket;
+        _lifetimeToken = _lifetimeCts.Token;
         _timeProvider = timeProvider;
         _clock = clock;
         PlayerId = playerId;
@@ -87,11 +92,24 @@ public sealed class RealtimeSession : IAsyncDisposable
     public bool HandshakeCompleted { get; set; }
     public int JoinWorldCompleted;
     public bool CloseInitiated => Volatile.Read(ref _closed) != 0;
-    public bool Replaced { get; private set; }
+    public bool Replaced => Volatile.Read(ref _replaced) != 0;
     public ulong NegotiatedFencingSessionId { get; set; }
-    public CancellationToken LifetimeToken => _lifetimeCts.Token;
+    public CancellationToken LifetimeToken => _lifetimeToken;
     public TimeSpan HeartbeatTimeout => TimeSpan.FromSeconds(Math.Max(1, Options.HeartbeatTimeoutSeconds));
-    public WebSocketState ActiveSocketState => _socket.State;
+    public WebSocketState ActiveSocketState
+    {
+        get
+        {
+            try
+            {
+                return _socket.State;
+            }
+            catch (ObjectDisposedException)
+            {
+                return WebSocketState.Closed;
+            }
+        }
+    }
     public int OutboundQueueDepth => _outbound.Reader.Count;
 
     public ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
@@ -99,9 +117,28 @@ public sealed class RealtimeSession : IAsyncDisposable
 
     public void MarkReplaced(string closeDescription)
     {
-        Replaced = true;
+        Interlocked.Exchange(ref _replaced, 1);
         InitiateClose(WebSocketCloseStatus.NormalClosure, closeDescription);
-        _lifetimeCts.Cancel();
+        CancelLifetime();
+    }
+
+    private void CancelLifetime()
+    {
+        if (Volatile.Read(ref _lifetimeDisposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _lifetimeCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (AggregateException)
+        {
+        }
     }
 
     public void TouchReceived() => Interlocked.Exchange(ref _lastReceivedTimestamp, _timeProvider.GetTimestamp());
@@ -133,7 +170,7 @@ public sealed class RealtimeSession : IAsyncDisposable
         int? maxBytes = null)
         where T : IMessage
     {
-        if (CloseInitiated || _lifetimeCts.IsCancellationRequested)
+        if (CloseInitiated || _lifetimeToken.IsCancellationRequested)
         {
             return false;
         }
@@ -153,7 +190,7 @@ public sealed class RealtimeSession : IAsyncDisposable
 
     public bool EnqueuePreSerialized(MessageType type, ByteString payload, string? requestId = null, bool critical = true, int? maxBytes = null)
     {
-        if (CloseInitiated || _lifetimeCts.IsCancellationRequested)
+        if (CloseInitiated || _lifetimeToken.IsCancellationRequested)
         {
             return false;
         }
@@ -228,7 +265,7 @@ public sealed class RealtimeSession : IAsyncDisposable
 
     public async Task RunSendLoopAsync(RealtimeMetrics metrics, ILogger logger, CancellationToken cancellationToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeCts.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken);
         try
         {
             while (await _outbound.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false))
@@ -330,13 +367,18 @@ public sealed class RealtimeSession : IAsyncDisposable
         }
         finally
         {
-            _lifetimeCts.Cancel();
+            CancelLifetime();
             _socketCloseCompletion.TrySetResult();
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         InitiateClose(WebSocketCloseStatus.NormalClosure, "Session disposed");
         if (Volatile.Read(ref _socketClosed) == 0)
         {
@@ -345,6 +387,7 @@ public sealed class RealtimeSession : IAsyncDisposable
 
         await Task.WhenAny(_socketCloseCompletion.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
         DrainOutbound();
+        Interlocked.Exchange(ref _lifetimeDisposed, 1);
         _lifetimeCts.Dispose();
         _socket.Dispose();
     }
