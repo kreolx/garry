@@ -11,6 +11,11 @@ public static class SnowRules
             return false;
         }
 
+        if (IsPathDecorTile(chunk, localTileX, localTileY))
+        {
+            return false;
+        }
+
         var (originX, originY) = WorldMath.ChunkOriginTile(chunk.ChunkX, chunk.ChunkY);
         var globalX = originX + localTileX;
         var globalY = originY + localTileY;
@@ -42,6 +47,39 @@ public static class SnowRules
         }
 
         return true;
+    }
+
+    private static bool IsPathDecorTile(ChunkDescriptor chunk, int localTileX, int localTileY)
+    {
+        if (chunk.Decor is null || chunk.Decor.Count == 0)
+        {
+            return false;
+        }
+
+        var originPxX = chunk.ChunkX * (double)WorldMath.ChunkSizePx;
+        var originPxY = chunk.ChunkY * (double)WorldMath.ChunkSizePx;
+        foreach (var decor in chunk.Decor)
+        {
+            if (!string.Equals(decor.TemplateId, "path", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var position = decor.Position;
+            if (position is null)
+            {
+                continue;
+            }
+
+            var tileX = WorldMath.FloorToInt((position.X - originPxX) / WorldMath.TileSizePx);
+            var tileY = WorldMath.FloorToInt((position.Y - originPxY) / WorldMath.TileSizePx);
+            if (tileX == localTileX && tileY == localTileY)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool IsSnowEligibleGlobalTile(ChunkDescriptor chunk, long globalTileX, long globalTileY)

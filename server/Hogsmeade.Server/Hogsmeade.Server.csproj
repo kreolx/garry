@@ -19,4 +19,8 @@
     <ProjectReference Include="../Hogsmeade.Contracts/Hogsmeade.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Update="World\**\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

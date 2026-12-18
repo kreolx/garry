@@ -192,6 +192,41 @@ function buildGroundTiles(atlas: WinterAtlas): void {
     });
   }
 
+  for (let variant = 0; variant < 2; variant += 1) {
+    atlas.add(`tile_path_${variant}`, 32, 32, (ctx, ox, oy) => {
+      // Snowy base visible in crevices and around the edges
+      rect(ctx, '#d9e6f4', ox, oy, 32, 32);
+      for (let i = 0; i < 18; i += 1) {
+        const px = Math.floor(hash2D(variant + 41, i, 6) * 32);
+        const py = Math.floor(hash2D(variant + 53, i, 7) * 32);
+        rect(ctx, hash2D(variant + 47, i, 8) > 0.5 ? '#c8dbee' : '#e8f2fb', ox + px, oy + py, 2, 1);
+      }
+      // Warm gray/brown rounded cobbles with slightly different layouts per variant
+      for (let row = 0; row < 4; row += 1) {
+        const rowShift = variant === 0 ? (row % 2 === 0 ? 0 : 4) : (row % 2 === 0 ? 3 : 7);
+        const rowY = oy + row * 8 + (variant === 1 ? (row % 2) : 0);
+        for (let col = -1; col < 5; col += 1) {
+          const cx = ox + col * 9 + rowShift + (variant === 1 ? 1 : 0);
+          const tone = hash2D(variant + 61, row, col);
+          const stone = tone > 0.66 ? '#9a8a76' : tone > 0.33 ? '#8c7b68' : '#7d6d5c';
+          rect(ctx, stone, cx + 1, rowY + 2, 7, 5);
+          rect(ctx, stone, cx + 2, rowY + 1, 5, 7);
+          rect(ctx, '#b0a18c', cx + 2, rowY + 2, 4, 1);
+          rect(ctx, '#6a5c4d', cx + 2, rowY + 6, 5, 1);
+          if (hash2D(variant + 71, row, col) > 0.45) {
+            rect(ctx, '#f3f8fd', cx + 1, rowY + 8, 3, 1);
+          }
+          if (hash2D(variant + 79, row, col) > 0.62) {
+            rect(ctx, '#ffffff', cx + 6, rowY + 1, 2, 1);
+          }
+        }
+      }
+      // Snowy edge drifts
+      rect(ctx, '#f0f7fd', ox, oy, 32, 1);
+      rect(ctx, '#e2eef9', ox, oy + 31, 32, 1);
+    });
+  }
+
   const edges: Array<[string, (ctx: CanvasRenderingContext2D, ox: number, oy: number) => void]> = [
     ['n', (ctx, ox, oy) => {
       rect(ctx, '#d9e6f4', ox, oy, 32, 3);

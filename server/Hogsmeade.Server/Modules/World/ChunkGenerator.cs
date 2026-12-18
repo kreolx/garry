@@ -1,6 +1,7 @@
 using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Magic;
+using Microsoft.Extensions.Logging;
 
 namespace Hogsmeade.Server.Modules.World;
 
@@ -40,6 +41,15 @@ public sealed class ChunkGenerator : IChunkGenerator
         0, 1, 2, 3,
         0, 1,
     ];
+
+    private readonly CustomWorldMap? _customWorldMap;
+    private readonly ILogger<ChunkGenerator>? _logger;
+
+    public ChunkGenerator(CustomWorldMap? customWorldMap = null, ILogger<ChunkGenerator>? logger = null)
+    {
+        _customWorldMap = customWorldMap;
+        _logger = logger;
+    }
 
     private static readonly (int Dx, int Dy)[] DecorOffsets =
     [
@@ -85,6 +95,23 @@ public sealed class ChunkGenerator : IChunkGenerator
         };
 
         AddRoads(chunk, originX, originY);
+
+        if (_customWorldMap?.TryGetChunk(chunkX, chunkY, out var customChunk) == true
+            && WorldTopology.IsPlayableChunk(chunkX, chunkY))
+        {
+            GenerateCustomChunk(
+                chunk,
+                customChunk,
+                chunkX,
+                chunkY,
+                originX,
+                originY,
+                originPxX,
+                originPxY,
+                teachers,
+                ref stream);
+            return chunk;
+        }
 
         if (chunkKind is WorldChunkKind.Forest or WorldChunkKind.CastleRuins)
         {
@@ -193,6 +220,413 @@ public sealed class ChunkGenerator : IChunkGenerator
         }
 
         return chunk;
+    }
+
+    private void GenerateCustomChunk(
+        ChunkDescriptor chunk,
+        CustomChunk customChunk,
+        int chunkX,
+        int chunkY,
+        long originX,
+        long originY,
+        long originPxX,
+        long originPxY,
+        IReadOnlyList<TeacherDefinition> teachers,
+        ref DeterministicStream stream)
+    {
+        var protectedZones = new List<Aabb>();
+        var outdoorNpcs = new List<NpcDescriptor>();
+
+        foreach (var building in customChunk.Buildings)
+        {
+            if (!TryResolveCustomBuilding(building, chunkX, chunkY, out var template, out var facing))
+            {
+                continue;
+            }
+
+            var dx = (long)building.X - originX;
+            var dy = (long)building.Y - originY;
+            var w = template.WidthTiles;
+            var h = template.HeightTiles;
+            if (dx < 0 || dy < 0 || dx + w > WorldMath.ChunkSizeTiles || dy + h > WorldMath.ChunkSizeTiles)
+            {
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): footprint is outside the chunk.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var fx = checked((int)dx);
+            var fy = checked((int)dy);
+            var touchesRoad = false;
+            for (var ty = fy; ty < fy + h && !touchesRoad; ty++)
+            {
+                for (var tx = fx; tx < fx + w; tx++)
+                {
+                    if (WorldMath.IsRoadLocalTile(tx, ty))
+                    {
+                        touchesRoad = true;
+                        break;
+                    }
+                }
+            }
+
+            if (touchesRoad)
+            {
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): footprint overlaps a road.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var footprint = new Aabb(
+                (originX + fx) * WorldMath.TileSizePx,
+                (originY + fy) * WorldMath.TileSizePx,
+                w * WorldMath.TileSizePx,
+                h * WorldMath.TileSizePx);
+            if (protectedZones.Any(zone => footprint.Intersects(zone)))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): footprint overlaps existing content.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var (approachLocalX, approachLocalY) = facing switch
+            {
+                Direction.Down => (fx + w / 2, fy + h),
+                Direction.Up => (fx + w / 2, fy - 1),
+                Direction.Right => (fx + w, fy + h / 2),
+                _ => (fx - 1, fy + h / 2),
+            };
+            if (!WorldMath.IsInsideChunkLocal(approachLocalX, approachLocalY)
+                || WorldMath.IsRoadLocalTile(approachLocalX, approachLocalY))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): approach tile is outside the chunk or on a road.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var approachBox = Aabb.FromTile(originX + approachLocalX, originY + approachLocalY);
+            if (protectedZones.Any(zone => approachBox.Intersects(zone)))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): approach tile overlaps existing content.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            PlaceBuildingAt(
+                chunk,
+                originX,
+                originY,
+                template,
+                fx,
+                fy,
+                facing,
+                protectedZones,
+                ref stream,
+                includeRoadCorridor: false,
+                forcedName: building.Name);
+        }
+
+        var pathTiles = new HashSet<(int X, int Y)>();
+        foreach (var path in customChunk.Paths)
+        {
+            if (!TryGetCustomLocalTile(path.X, path.Y, originX, originY, out var lx, out var ly)
+                || WorldMath.IsRoadLocalTile(lx, ly))
+            {
+                continue;
+            }
+
+            if (!pathTiles.Add((path.X, path.Y)))
+            {
+                continue;
+            }
+
+            var (cx, cy) = WorldMath.TileCenterToWorld(path.X, path.Y);
+            chunk.Decor.Add(new DecorInstance
+            {
+                DecorId = $"path_{path.X}_{path.Y}_{chunk.Decor.Count}",
+                TemplateId = "path",
+                Position = new Vec2 { X = cx, Y = cy },
+                FlipX = false,
+                Collision = null,
+            });
+        }
+
+        foreach (var decor in customChunk.Decor)
+        {
+            var templateId = decor.Template?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (!DecorCatalog.TryGetSize(templateId, out var width, out var height))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom decor '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): unknown decor template.",
+                    decor.Template,
+                    decor.X,
+                    decor.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            if (!TryGetCustomLocalTile(decor.X, decor.Y, originX, originY, out var lx, out var ly))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom decor '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): tile is outside the chunk.",
+                    decor.Template,
+                    decor.X,
+                    decor.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            if (!TryPlaceAtTile(
+                    chunk,
+                    templateId,
+                    lx,
+                    ly,
+                    width,
+                    height,
+                    originX,
+                    originY,
+                    originPxX,
+                    originPxY,
+                    protectedZones,
+                    outdoorNpcs))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom decor '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): placement rejected.",
+                    decor.Template,
+                    decor.X,
+                    decor.Y,
+                    chunkX,
+                    chunkY);
+            }
+        }
+
+        foreach (var customNpc in customChunk.Npcs)
+        {
+            var role = string.IsNullOrWhiteSpace(customNpc.Role)
+                ? "villager"
+                : customNpc.Role.Trim().ToLowerInvariant();
+            var displayName = string.IsNullOrWhiteSpace(customNpc.Name)
+                ? "Житель"
+                : customNpc.Name.Trim();
+            var facing = ParseCustomNpcFacing(customNpc.Facing);
+
+            if (!TryGetCustomLocalTile(customNpc.X, customNpc.Y, originX, originY, out _, out _))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom NPC '{Name}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): tile is outside the chunk.",
+                    displayName,
+                    customNpc.X,
+                    customNpc.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var (npcX, npcY) = WorldMath.TileCenterToWorld(customNpc.X, customNpc.Y);
+            var npcPosition = new Vector2(npcX, npcY);
+            if (!WorldCollision.IsCircleFree(npcPosition, WorldCollision.DefaultPlayerRadiusPx, chunk.Collisions))
+            {
+                _logger?.LogWarning(
+                    "Skipping custom NPC '{Name}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): position is blocked.",
+                    displayName,
+                    customNpc.X,
+                    customNpc.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var tooClose = false;
+            foreach (var existing in outdoorNpcs)
+            {
+                var dx = existing.Position.X - npcX;
+                var dy = existing.Position.Y - npcY;
+                if (dx * dx + dy * dy < 32f * 32f)
+                {
+                    tooClose = true;
+                    break;
+                }
+            }
+
+            if (tooClose)
+            {
+                _logger?.LogWarning(
+                    "Skipping custom NPC '{Name}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): another NPC is too close.",
+                    displayName,
+                    customNpc.X,
+                    customNpc.Y,
+                    chunkX,
+                    chunkY);
+                continue;
+            }
+
+            var npcIndex = outdoorNpcs.Count;
+            outdoorNpcs.Add(new NpcDescriptor
+            {
+                NpcId = $"npc_{customNpc.X}_{customNpc.Y}_{npcIndex}",
+                DisplayName = displayName,
+                Role = role,
+                Position = new Vec2 { X = npcX, Y = npcY },
+                Facing = facing,
+                DialogueId = $"dlg_{customNpc.X}_{customNpc.Y}_{npcIndex}",
+            });
+        }
+
+        foreach (var teacher in teachers)
+        {
+            PlaceSpellTeacher(chunk, originX, originY, teacher, outdoorNpcs);
+        }
+
+        var placedTeachers = outdoorNpcs.Count(npc => npc.Role == "spell_teacher");
+        if (placedTeachers < teachers.Count)
+        {
+            _logger?.LogWarning(
+                "Custom map chunk ({ChunkX},{ChunkY}) placed {PlacedTeachers} of {ExpectedTeachers} spell teachers.",
+                chunkX,
+                chunkY,
+                placedTeachers,
+                teachers.Count);
+        }
+
+        foreach (var npc in outdoorNpcs)
+        {
+            chunk.Npcs.Add(npc);
+        }
+    }
+
+    private bool TryResolveCustomBuilding(
+        CustomBuilding building,
+        int chunkX,
+        int chunkY,
+        out BuildingTemplate template,
+        out Direction facing)
+    {
+        template = null!;
+        facing = Direction.Unspecified;
+
+        var templateId = building.Template?.Trim().ToLowerInvariant();
+        var validVariant = templateId switch
+        {
+            "house" => building.Variant >= 0 && building.Variant < BuildingCatalog.HouseVariantCount,
+            "inn" => building.Variant >= 0 && building.Variant < BuildingCatalog.InnVariantCount,
+            "shop" => building.Variant >= 0 && building.Variant < BuildingCatalog.ShopVariantCount,
+            _ => false,
+        };
+
+        if (templateId is not ("house" or "inn" or "shop"))
+        {
+            _logger?.LogWarning(
+                "Skipping custom building with unknown template '{Template}' in chunk ({ChunkX},{ChunkY}).",
+                building.Template,
+                chunkX,
+                chunkY);
+            return false;
+        }
+
+        if (!validVariant)
+        {
+            _logger?.LogWarning(
+                "Skipping custom building '{Template}' variant {Variant} in chunk ({ChunkX},{ChunkY}): variant is out of range.",
+                building.Template,
+                building.Variant,
+                chunkX,
+                chunkY);
+            return false;
+        }
+
+        template = templateId switch
+        {
+            "house" => BuildingCatalog.GetHouseTemplate(building.Variant),
+            "inn" => BuildingCatalog.GetInnTemplate(building.Variant),
+            _ => BuildingCatalog.GetShopTemplate(building.Variant),
+        };
+
+        var facingId = building.Facing?.Trim().ToLowerInvariant();
+        switch (facingId)
+        {
+            case "down":
+                facing = Direction.Down;
+                break;
+            case "up":
+                facing = Direction.Up;
+                break;
+            case "left":
+                facing = Direction.Left;
+                break;
+            case "right":
+                facing = Direction.Right;
+                break;
+            default:
+                _logger?.LogWarning(
+                    "Skipping custom building '{Template}' at ({X},{Y}) in chunk ({ChunkX},{ChunkY}): invalid facing '{Facing}'.",
+                    building.Template,
+                    building.X,
+                    building.Y,
+                    chunkX,
+                    chunkY,
+                    building.Facing);
+                return false;
+        }
+
+        return true;
+    }
+
+    private static Direction ParseCustomNpcFacing(string? facing) =>
+        facing?.Trim().ToLowerInvariant() switch
+        {
+            "up" => Direction.Up,
+            "left" => Direction.Left,
+            "right" => Direction.Right,
+            _ => Direction.Down,
+        };
+
+    private static bool TryGetCustomLocalTile(
+        int globalX,
+        int globalY,
+        long originX,
+        long originY,
+        out int localX,
+        out int localY)
+    {
+        var dx = (long)globalX - originX;
+        var dy = (long)globalY - originY;
+        if (dx < 0 || dy < 0 || dx >= WorldMath.ChunkSizeTiles || dy >= WorldMath.ChunkSizeTiles)
+        {
+            localX = 0;
+            localY = 0;
+            return false;
+        }
+
+        localX = checked((int)dx);
+        localY = checked((int)dy);
+        return true;
     }
 
     private static IReadOnlyList<TeacherDefinition> TeachersForChunk(int chunkX, int chunkY, WorldChunkKind kind) => kind switch
@@ -1255,7 +1689,9 @@ public sealed class ChunkGenerator : IChunkGenerator
         int fy,
         Direction facing,
         List<Aabb> protectedZones,
-        ref DeterministicStream stream)
+        ref DeterministicStream stream,
+        bool includeRoadCorridor = true,
+        string? forcedName = null)
     {
         var originPxX = originX * WorldMath.TileSizePx;
         var originPxY = originY * WorldMath.TileSizePx;
@@ -1266,7 +1702,9 @@ public sealed class ChunkGenerator : IChunkGenerator
         var buildingId = $"bld_{anchorX}_{anchorY}";
         var doorId = $"door_{anchorX}_{anchorY}";
         var interiorId = $"int_{anchorX}_{anchorY}";
-        var name = BuildingCatalog.PickName(template, ref stream);
+        var name = string.IsNullOrWhiteSpace(forcedName)
+            ? BuildingCatalog.PickName(template, ref stream)
+            : forcedName.Trim();
 
         var footprint = new Aabb(
             (originX + fx) * 32f,
@@ -1343,7 +1781,7 @@ public sealed class ChunkGenerator : IChunkGenerator
             _ => new Aabb((originX + WorldMath.RoadEndTileExclusive) * 32f, (originY + approachLocalY) * 32f,
                 (approachLocalX - WorldMath.RoadEndTileExclusive) * 32f, 32f),
         };
-        if (corridor.Width > 0f && corridor.Height > 0f)
+        if (includeRoadCorridor && corridor.Width > 0f && corridor.Height > 0f)
         {
             protectedZones.Add(corridor);
         }

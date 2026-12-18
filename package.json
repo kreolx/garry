@@ -11,6 +11,8 @@
   },
   "scripts": {
     "proto:generate": "node scripts/generate-proto.mjs",
+    "map:editor": "node scripts/map-editor-server.mjs",
+    "map:export": "node scripts/export-current-map.mjs",
     "build": "npm run build --workspace client",
     "dev": "npm run dev --workspace client",
     "typecheck": "npm run typecheck --workspace client",

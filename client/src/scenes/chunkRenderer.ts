@@ -110,6 +110,7 @@ export interface OutdoorChunkView {
   chimneys: Array<{ x: number; y: number }>;
   decorTasks: DecorTask[];
   decorCursor: number;
+  pathTiles: Set<number>;
   snowVersion: number;
   lastUsedAt: number;
   nowUnixMs: number;
@@ -387,6 +388,7 @@ export class OutdoorRenderer {
         nowUnixMs,
         sx * SUBTILE_TILES,
         sy * SUBTILE_TILES,
+        view.pathTiles,
       );
       if (subtile.ready) {
         touchedMask |= (1 << index);
@@ -440,6 +442,7 @@ export class OutdoorRenderer {
       chimneys: [],
       decorTasks: [],
       decorCursor: 0,
+      pathTiles: new Set<number>(),
       snowVersion: -1,
       lastUsedAt: ++this.lruCounter,
       nowUnixMs,
@@ -510,6 +513,19 @@ export class OutdoorRenderer {
       this.buildDecorTasks(view);
     }
 
+    view.pathTiles.clear();
+    const originTileX = descriptor.chunkX * CHUNK_SIZE_TILES;
+    const originTileY = descriptor.chunkY * CHUNK_SIZE_TILES;
+    for (let i = 0; i < descriptor.decor.length; i += 1) {
+      const decor = descriptor.decor[i];
+      if (decor.templateId !== 'path' || !decor.position) continue;
+      const localX = Math.floor(decor.position.x / TILE_SIZE_PX) - originTileX;
+      const localY = Math.floor(decor.position.y / TILE_SIZE_PX) - originTileY;
+      if (localX >= 0 && localX < CHUNK_SIZE_TILES && localY >= 0 && localY < CHUNK_SIZE_TILES) {
+        view.pathTiles.add(localY * CHUNK_SIZE_TILES + localX);
+      }
+    }
+
     view.entry = entry;
     view.descriptor = descriptor;
     view.nowUnixMs = nowUnixMs;
@@ -549,6 +565,7 @@ export class OutdoorRenderer {
       view.decorTasks.push({ kind: 'door', index: i });
     }
     for (let i = 0; i < chunk.decor.length; i += 1) {
+      if (chunk.decor[i].templateId === 'path') continue;
       view.decorTasks.push({ kind: 'decor', index: i });
     }
   }
@@ -942,7 +959,7 @@ export class OutdoorRenderer {
 
       for (let ly = minTileY + startRow; ly < minTileY + endRow; ly += 1) {
         for (let lx = minTileX; lx < minTileX + SUBTILE_TILES; lx += 1) {
-          this.drawGroundTile(ctx, atlasCanvas, frames, entry, lx, ly, seed, view.nowUnixMs, minTileX, minTileY);
+          this.drawGroundTile(ctx, atlasCanvas, frames, entry, lx, ly, seed, view.nowUnixMs, minTileX, minTileY, view.pathTiles);
         }
       }
       subtile.paintedRows = endRow;
@@ -1021,6 +1038,7 @@ export class OutdoorRenderer {
     nowUnixMs: number,
     offsetTileX = 0,
     offsetTileY = 0,
+    pathTiles?: ReadonlySet<number>,
   ): void {
     const dx = (lx - offsetTileX) * TILE_SIZE_PX;
     const dy = (ly - offsetTileY) * TILE_SIZE_PX;
@@ -1030,6 +1048,13 @@ export class OutdoorRenderer {
     if (road.isRoad) {
       const variant = Math.floor(hash2D(seed + 13, lx, ly) * 4) % 4;
       frameName = `tile_road_${variant}`;
+    } else if (pathTiles?.has(ly * CHUNK_SIZE_TILES + lx)) {
+      const variant = Math.floor(hash2D(seed + 21, lx, ly) * 2) % 2;
+      const pathFrame = frames.get(`tile_path_${variant}`) ?? frames.get('tile_path_0');
+      if (pathFrame) {
+        ctx.drawImage(atlasCanvas, pathFrame.x, pathFrame.y, 32, 32, dx, dy, 32, 32);
+      }
+      return;
     } else {
       const delta = entry.snowByTile.get(ly * CHUNK_SIZE_TILES + lx);
       let state = delta?.state;
@@ -1125,6 +1150,7 @@ export class OutdoorRenderer {
     view.chimneys.length = 0;
     view.decorTasks.length = 0;
     view.decorCursor = 0;
+    view.pathTiles.clear();
   }
 
   private retireTexture(key: string): void {
@@ -1310,6 +1336,7 @@ export function decorFrame(templateId: string, decorId: string, chunkX: number, 
     case 'snow_fort': return 'decor_snow_fort';
     case 'festive_lamp': return 'decor_festive_lamp';
     case 'sled': return 'decor_sled';
+    case 'path': return 'tile_path_0';
     default: return 'decor_snowdrift_0';
   }
 }

@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text;
 using Hogsmeade.Server.Modules.Auth;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.MiniGames;
@@ -10,6 +11,24 @@ using Hogsmeade.Server.Persistence;
 using Hogsmeade.Server.Persistence.Stores;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
+
+if (args.Contains("--export-custom-map", StringComparer.Ordinal))
+{
+    var exportBuilder = WebApplication.CreateBuilder(Array.Empty<string>());
+    var seed = exportBuilder.Configuration.GetValue<long>("World:WorldSeed", 20261214L);
+    var version = exportBuilder.Configuration.GetValue<uint>("World:GeneratorVersion", 1u);
+    var flagIndex = Array.IndexOf(args, "--export-custom-map");
+    var path = flagIndex >= 0 && flagIndex + 1 < args.Length && !args[flagIndex + 1].StartsWith("--")
+        ? args[flagIndex + 1]
+        : Path.Combine("server", "Hogsmeade.Server", "World", "custom-map.json");
+    var map = ProceduralMapExporter.Export(seed, version);
+    var json = ProceduralMapExporter.Serialize(map);
+    var fullPath = Path.GetFullPath(path);
+    Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+    File.WriteAllText(fullPath, json, new UTF8Encoding(false));
+    Console.WriteLine($"Exported procedural map ({map.Chunks.Count} chunks) to {fullPath}");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
