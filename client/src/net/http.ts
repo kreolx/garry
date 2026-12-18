@@ -305,8 +305,11 @@ function normalizePaymentStatus(value: unknown): PaymentOrderStatus {
 }
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+export const AUTH_BOOTSTRAP_TIMEOUT_MS = 8_000;
+export const RETRY_BASE_DELAY_MS = 300;
 
 const REQUEST_TIMEOUT_MESSAGE = 'Сервер не ответил вовремя. Попробуйте ещё раз.';
+const RETRYABLE_GET_STATUSES = new Set([0, 408, 502, 503, 504]);
 
 function parseRetryAfterSeconds(value: string | null): number | undefined {
   if (!value) return undefined;
@@ -416,6 +419,58 @@ export async function requestJson<T>(
   }
 }
 
+function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Retries a safe GET once after a transient transport/server failure.
+ * Existing requestJson semantics remain untouched for every other caller.
+ */
+export async function requestJsonWithRetry<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS,
+  retryDelayMs: number = RETRY_BASE_DELAY_MS,
+): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    return requestJson<T>(path, init, timeoutMs);
+  }
+  const externalSignal = init.signal ?? undefined;
+  try {
+    return await requestJson<T>(path, init, timeoutMs);
+  } catch (error) {
+    if (
+      externalSignal?.aborted
+      || !(error instanceof ApiError)
+      || !RETRYABLE_GET_STATUSES.has(error.status)
+    ) {
+      throw error;
+    }
+    const baseDelay = Math.max(0, retryDelayMs);
+    const jitter = baseDelay > 0 ? Math.floor(Math.random() * (baseDelay / 2)) : 0;
+    await waitForRetry(baseDelay + jitter, externalSignal);
+    if (externalSignal?.aborted) throw error;
+    return requestJson<T>(path, init, timeoutMs);
+  }
+}
+
 function normalizeWallet(raw: WalletDto | undefined | null): WalletDto | undefined {
   if (!raw) return undefined;
   return {
@@ -501,7 +556,7 @@ function normalizeOrder(raw: PaymentOrderDto): PaymentOrderDto {
 
 export const api = {
   async getAuthConfig(): Promise<AuthConfigDto> {
-    const raw = await requestJson<AuthConfigDto>('/api/auth/config');
+    const raw = await requestJsonWithRetry<AuthConfigDto>('/api/auth/config', {}, AUTH_BOOTSTRAP_TIMEOUT_MS);
     return {
       yandexIdEnabled: Boolean(raw?.yandexIdEnabled),
       vkIdEnabled: Boolean(raw?.vkIdEnabled),
@@ -579,7 +634,7 @@ export const api = {
 
   async getSession(): Promise<SessionInfo | null> {
     try {
-      return await requestJson<SessionInfo>('/api/auth/session');
+      return await requestJsonWithRetry<SessionInfo>('/api/auth/session', {}, AUTH_BOOTSTRAP_TIMEOUT_MS);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         return null;
@@ -608,7 +663,7 @@ export const api = {
   },
 
   async getWallet(): Promise<WalletDto> {
-    const raw = await requestJson<WalletDto>('/api/economy/wallet');
+    const raw = await requestJsonWithRetry<WalletDto>('/api/economy/wallet');
     return normalizeWallet(raw)!;
   },
 
@@ -651,7 +706,7 @@ export const api = {
   },
 
   async getAccountSettings(): Promise<AccountSettingsResultDto> {
-    const raw = await requestJson<AccountSettingsResultDto>('/api/account/settings');
+    const raw = await requestJsonWithRetry<AccountSettingsResultDto>('/api/account/settings');
     return normalizeAccountSettingsResult(raw);
   },
 
@@ -689,7 +744,7 @@ export const api = {
   },
 
   async getPaymentCapabilities(): Promise<PaymentCapabilitiesDto> {
-    const raw = await requestJson<PaymentCapabilitiesDto>('/api/payments/capabilities');
+    const raw = await requestJsonWithRetry<PaymentCapabilitiesDto>('/api/payments/capabilities');
     return {
       vkVotesEnabled: Boolean(raw?.vkVotesEnabled),
       vkVotesRequiresMiniApp: Boolean(raw?.vkVotesRequiresMiniApp),

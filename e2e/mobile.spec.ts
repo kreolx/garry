@@ -1,10 +1,262 @@
 import { devices } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { test, expect, openPlayer, getDiag, saveScreenshot, Diagnostics } from './helpers';
+import {
+  test,
+  expect,
+  openPlayer,
+  getDiag,
+  saveScreenshot,
+  Diagnostics,
+  AtmosphereObjectDiagnostics,
+} from './helpers';
 
 interface Point {
   x: number;
   y: number;
+}
+
+interface AtmosphereSnapshot {
+  viewport: { width: number; height: number };
+  canvas: {
+    width: number;
+    height: number;
+    clientWidth: number;
+    clientHeight: number;
+  } | null;
+  scene: Diagnostics['scene'];
+}
+
+async function readAtmosphereSnapshot(page: Page): Promise<AtmosphereSnapshot> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#game canvas');
+    const scene = window.__hogsmeade?.getDiagnostics().scene ?? null;
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      canvas: canvas
+        ? {
+            width: canvas.width,
+            height: canvas.height,
+            clientWidth: canvas.clientWidth,
+            clientHeight: canvas.clientHeight,
+          }
+        : null,
+      scene,
+    };
+  });
+}
+
+function computeAtmosphereScreenBounds(
+  camera: { width: number; height: number; zoom: number },
+  object: AtmosphereObjectDiagnostics,
+): { left: number; top: number; right: number; bottom: number } {
+  // Объекты атмосферы имеют origin(0,0) и scrollFactor(0), камера — origin 0.5.
+  const originPx = camera.width * 0.5;
+  const originPy = camera.height * 0.5;
+  const left = originPx + camera.zoom * (object.x - originPx);
+  const top = originPy + camera.zoom * (object.y - originPy);
+  const right = left + object.displayWidth * camera.zoom;
+  const bottom = top + object.displayHeight * camera.zoom;
+  return { left, top, right, bottom };
+}
+
+function collectAtmosphereCoverageProblems(snapshot: AtmosphereSnapshot): string[] {
+  const problems: string[] = [];
+  if (!snapshot.scene) {
+    return ['scene diagnostics ещё недоступны'];
+  }
+  const { camera, atmosphere } = snapshot.scene;
+  const { viewport, canvas } = snapshot;
+
+  if (!(camera.width > 0) || !(camera.height > 0) || !(camera.zoom > 0)) {
+    problems.push(`Размеры/zoom камеры должны быть положительными: ${JSON.stringify(camera)}`);
+  }
+  if (Math.abs(camera.width - viewport.width) > 1 || Math.abs(camera.height - viewport.height) > 1) {
+    problems.push(`Камера ${camera.width}x${camera.height} не совпадает с viewport ${viewport.width}x${viewport.height}`);
+  }
+
+  if (!canvas) {
+    problems.push('Канвас #game canvas не найден');
+  } else {
+    if (!(canvas.width > 0) || !(canvas.height > 0) || !(canvas.clientWidth > 0) || !(canvas.clientHeight > 0)) {
+      problems.push(`Размеры канваса и backing store должны быть положительными: ${JSON.stringify(canvas)}`);
+    } else {
+      if (Math.abs(canvas.clientWidth - camera.width) > 1 || Math.abs(canvas.clientHeight - camera.height) > 1) {
+        problems.push(`CSS-размер канваса ${canvas.clientWidth}x${canvas.clientHeight} не совпадает с камерой ${camera.width}x${camera.height}`);
+      }
+      if (Math.abs(canvas.clientWidth - viewport.width) > 1 || Math.abs(canvas.clientHeight - viewport.height) > 1) {
+        problems.push(`CSS-размер канваса ${canvas.clientWidth}x${canvas.clientHeight} не совпадает с viewport ${viewport.width}x${viewport.height}`);
+      }
+      const backingScaleX = canvas.width / canvas.clientWidth;
+      const backingScaleY = canvas.height / canvas.clientHeight;
+      if (backingScaleX < 0.99 || backingScaleX > 4 || Math.abs(backingScaleX - backingScaleY) > 0.05) {
+        problems.push(`Некорректный масштаб backing store ${backingScaleX}x${backingScaleY}: ${JSON.stringify(canvas)}`);
+      }
+      if (canvas.width < camera.width - 1 || canvas.height < camera.height - 1) {
+        problems.push(`Backing store ${canvas.width}x${canvas.height} меньше камеры ${camera.width}x${camera.height}`);
+      }
+    }
+  }
+
+  if (!atmosphere) {
+    problems.push('Диагностика scene.atmosphere отсутствует');
+    return problems;
+  }
+  if (!atmosphere.overlay || !atmosphere.fogFar || !atmosphere.fogNear) {
+    problems.push(`Слои атмосферы должны существовать: ${JSON.stringify(atmosphere)}`);
+    return problems;
+  }
+  if (!atmosphere.overlay.visible) problems.push('Тонировка (overlay) должна быть видна на улице');
+  if (!atmosphere.fogFar.visible) problems.push('Дальний туман (fogFar) должен быть виден на улице');
+
+  const layers: Array<[string, AtmosphereObjectDiagnostics]> = [
+    ['overlay', atmosphere.overlay],
+    ['fogFar', atmosphere.fogFar],
+  ];
+  // На низком качестве графики ближний туман намеренно скрыт; проверяем его границы, только если он видим.
+  if (atmosphere.fogNear.visible) {
+    layers.push(['fogNear', atmosphere.fogNear]);
+  }
+
+  for (const [label, object] of layers) {
+    if (!(object.width > 0) || !(object.height > 0) || !(object.displayWidth > 0) || !(object.displayHeight > 0)
+      || !(object.scaleX > 0) || !(object.scaleY > 0)) {
+      problems.push(`${label}: размеры и масштаб должны быть положительными: ${JSON.stringify(object)}`);
+      continue;
+    }
+    const bounds = computeAtmosphereScreenBounds(camera, object);
+    if (Math.abs(bounds.left) > 1
+      || Math.abs(bounds.top) > 1
+      || Math.abs(bounds.right - camera.width) > 1
+      || Math.abs(bounds.bottom - camera.height) > 1) {
+      problems.push(
+        `${label}: экранные границы [${bounds.left.toFixed(2)}, ${bounds.top.toFixed(2)} .. ${bounds.right.toFixed(2)}, ${bounds.bottom.toFixed(2)}]`
+        + ` не покрывают камеру ${camera.width}x${camera.height} (zoom=${camera.zoom}, объект=${JSON.stringify(object)})`,
+      );
+    }
+  }
+
+  return problems;
+}
+
+const CHUNK_SIZE_PX = 4096;
+const WORLD_CHUNK_MIN = -4;
+const WORLD_CHUNK_MAX = 4;
+// WorldScene.syncVisibleChunks запрашивает видимые чанки с marginChunks: 2.
+const CHUNK_REQUEST_MARGIN = 2;
+
+interface ChunkRequestBounds {
+  minChunkX: number;
+  minChunkY: number;
+  maxChunkX: number;
+  maxChunkY: number;
+}
+
+function computeChunkRequestBounds(
+  center: { x: number; y: number },
+  viewWidth: number,
+  viewHeight: number,
+): ChunkRequestBounds {
+  return {
+    minChunkX: Math.floor((center.x - viewWidth / 2) / CHUNK_SIZE_PX) - CHUNK_REQUEST_MARGIN,
+    minChunkY: Math.floor((center.y - viewHeight / 2) / CHUNK_SIZE_PX) - CHUNK_REQUEST_MARGIN,
+    maxChunkX: Math.floor((center.x + viewWidth / 2) / CHUNK_SIZE_PX) + CHUNK_REQUEST_MARGIN,
+    maxChunkY: Math.floor((center.y + viewHeight / 2) / CHUNK_SIZE_PX) + CHUNK_REQUEST_MARGIN,
+  };
+}
+
+function isInChunkBounds(cx: number, cy: number, bounds: ChunkRequestBounds): boolean {
+  return cx >= bounds.minChunkX && cx <= bounds.maxChunkX
+    && cy >= bounds.minChunkY && cy <= bounds.maxChunkY;
+}
+
+async function assertInitialChunksValid(page: Page): Promise<void> {
+  // Ждём хабовый чанк и чанк игрока независимо от порядка ответов на параллельные запросы.
+  await expect.poll(async () => {
+    const diag = await getDiag(page);
+    const pos = diag.self.predictedPosition;
+    const playerKey = `${Math.floor(pos.x / CHUNK_SIZE_PX)},${Math.floor(pos.y / CHUNK_SIZE_PX)}`;
+    return diag.chunks.cached >= 3
+      && diag.chunks.keys.includes('0,0')
+      && diag.chunks.keys.includes(playerKey);
+  }, { message: 'Ожидание загрузки хабового чанка 0,0 и чанка игрока' }).toBe(true);
+
+  const snapshot = await page.evaluate(() => {
+    const diag = window.__hogsmeade!.getDiagnostics();
+    const cache = window.__hogsmeade!.realtimeClient.chunkCache as unknown as {
+      peek(cx: number, cy: number): { key: string; descriptor: { chunkX: number; chunkY: number } } | undefined;
+    };
+    return {
+      keys: diag.chunks.keys,
+      player: diag.self.predictedPosition,
+      camera: diag.scene?.camera ?? null,
+      entries: diag.chunks.keys.map((key) => {
+        const [cx, cy] = key.split(',').map(Number);
+        const entry = Number.isInteger(cx) && Number.isInteger(cy) ? cache.peek(cx, cy) : undefined;
+        return {
+          key,
+          descriptorX: entry?.descriptor.chunkX ?? null,
+          descriptorY: entry?.descriptor.chunkY ?? null,
+        };
+      }),
+    };
+  });
+
+  const debug = JSON.stringify({
+    keys: snapshot.keys,
+    player: snapshot.player,
+    camera: snapshot.camera,
+  });
+
+  expect(snapshot.camera, `Камера недоступна при проверке чанков: ${debug}`).not.toBeNull();
+  const camera = snapshot.camera!;
+  expect(camera.zoom, `Некорректный zoom камеры: ${debug}`).toBeGreaterThan(0);
+
+  // До инициализации predictor syncVisibleChunks центрируется по камере, после — по игроку;
+  // LRU-кэш сохраняет дескрипторы из обеих видимых областей (marginChunks = 2).
+  const viewWidth = camera.width / camera.zoom;
+  const viewHeight = camera.height / camera.zoom;
+  const allowedRegions: Array<[string, ChunkRequestBounds]> = [
+    ['player', computeChunkRequestBounds(snapshot.player, viewWidth, viewHeight)],
+    [
+      'camera',
+      computeChunkRequestBounds(
+        { x: camera.scrollX + viewWidth / 2, y: camera.scrollY + viewHeight / 2 },
+        viewWidth,
+        viewHeight,
+      ),
+    ],
+    ['initial-camera', computeChunkRequestBounds({ x: viewWidth / 2, y: viewHeight / 2 }, viewWidth, viewHeight)],
+  ];
+
+  for (const entry of snapshot.entries) {
+    const match = /^(0|-?[1-9]\d*),(0|-?[1-9]\d*)$/.exec(entry.key);
+    expect(match, `Некорректный формат ключа чанка "${entry.key}": ${debug}`).not.toBeNull();
+    const cx = Number(match![1]);
+    const cy = Number(match![2]);
+
+    expect(
+      cx >= WORLD_CHUNK_MIN && cx <= WORLD_CHUNK_MAX && cy >= WORLD_CHUNK_MIN && cy <= WORLD_CHUNK_MAX,
+      `Чанк ${entry.key} вне игровых границ мира [${WORLD_CHUNK_MIN}..${WORLD_CHUNK_MAX}]: ${debug}`,
+    ).toBe(true);
+
+    const matchedRegion = allowedRegions.find(([, bounds]) => isInChunkBounds(cx, cy, bounds))?.[0];
+    expect(
+      matchedRegion,
+      `Чанк ${entry.key} вне видимой области запроса (margin=${CHUNK_REQUEST_MARGIN}): ${debug}`,
+    ).toBeDefined();
+
+    expect(
+      { x: entry.descriptorX, y: entry.descriptorY },
+      `Координаты дескриптора чанка ${entry.key} не совпадают с ключом: ${debug}`,
+    ).toEqual({ x: cx, y: cy });
+  }
+}
+
+async function assertAtmosphereCoversViewport(page: Page, stage: string): Promise<void> {
+  await expect.poll(
+    async () => collectAtmosphereCoverageProblems(await readAtmosphereSnapshot(page)),
+    { timeout: 10_000, message: `Покрытие атмосферой экрана (${stage})` },
+  ).toEqual([]);
 }
 
 async function centerOf(page: Page, testId: string): Promise<Point> {
@@ -138,13 +390,8 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       },
     });
     try {
-      await expect.poll(async () => (await getDiag(a.page)).chunks.cached).toBeGreaterThanOrEqual(3);
-      const initialChunks = (await getDiag(a.page)).chunks.keys;
-      expect(initialChunks).toContain('0,0');
-      expect(initialChunks.every((key) => {
-        const [x, y] = key.split(',').map(Number);
-        return y === 0 && x >= 0 && x < 4;
-      })).toBe(true);
+      await assertInitialChunksValid(a.page);
+      await assertAtmosphereCoversViewport(a.page, 'при первичной загрузке в альбомном режиме');
 
       const gate = a.page.getByTestId('orientation-gate');
       await a.page.evaluate(async () => {
@@ -164,6 +411,7 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       await expect(a.page.getByTestId('touch-move-stick')).toBeVisible();
       await a.page.waitForTimeout(400);
       await assertMobileLayout(a.page);
+      await assertAtmosphereCoversViewport(a.page, 'после поворота из портретного в альбомный режим');
       await saveScreenshot(a.page, '15-mobile-landscape-village');
 
       await a.page.getByTestId('hud-devmock').tap();
@@ -215,6 +463,7 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       await a.page.getByTestId('touch-interact').tap();
       await expect.poll(async () => (await getDiag(a.page)).self.interiorId).toBe('');
       await a.page.waitForTimeout(300);
+      await assertAtmosphereCoversViewport(a.page, 'после выхода из таверны в деревню');
       await saveScreenshot(a.page, '18-mobile-landscape-village-return');
     } finally {
       await a.context.close();

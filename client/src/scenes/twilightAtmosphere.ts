@@ -35,6 +35,96 @@ const FOG_BLOBS: ReadonlyArray<{ x: number; y: number; radius: number; alpha: nu
   { x: 64, y: 64, radius: 30, alpha: 0.34 },
 ];
 
+export interface ScreenSpaceTransform {
+  /** Local x for an origin-(0,0) object with scrollFactor(0). */
+  x: number;
+  /** Local y for an origin-(0,0) object with scrollFactor(0). */
+  y: number;
+  /** Sanitized viewport width used for the transform. */
+  viewportWidth: number;
+  viewportHeight: number;
+  /** Sanitized camera zoom used for the transform. */
+  zoom: number;
+  /** Required overlay display dimensions in local units. */
+  displayWidth: number;
+  displayHeight: number;
+  /** Uniform object scale for objects with an explicit local size (fog TileSprites). */
+  scale: number;
+}
+
+export interface AtmosphereObjectDiagnostics {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  displayWidth: number;
+  displayHeight: number;
+  scaleX: number;
+  scaleY: number;
+  visible: boolean;
+}
+
+export interface AtmosphereDiagnostics {
+  overlay: AtmosphereObjectDiagnostics | null;
+  fogFar: AtmosphereObjectDiagnostics | null;
+  fogNear: AtmosphereObjectDiagnostics | null;
+}
+
+/**
+ * Computes the local position, display size and inverse scale needed for a
+ * scrollFactor(0), origin-(0,0) object to cover the camera viewport exactly
+ * while the camera zoom is z.
+ *
+ * A scrollFactor(0) object is mapped around the camera origin in pixels:
+ *   screen = originPx + z * (local - originPx)
+ * Setting local = originPx - originPx / z and local size = viewport / z gives
+ * screen bounds [0, viewportWidth] x [0, viewportHeight].
+ */
+export function computeScreenSpaceTransform(
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number,
+  originX = 0.5,
+  originY = 0.5,
+): ScreenSpaceTransform {
+  const width = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1;
+  const height = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeZoom = Number.isFinite(zoom) && zoom > 1e-6 ? zoom : 1;
+  const safeOriginX = Number.isFinite(originX) ? originX : 0.5;
+  const safeOriginY = Number.isFinite(originY) ? originY : 0.5;
+  const originPxX = safeOriginX * width;
+  const originPxY = safeOriginY * height;
+  const displayWidth = width / safeZoom;
+  const displayHeight = height / safeZoom;
+  return {
+    x: originPxX - originPxX / safeZoom,
+    y: originPxY - originPxY / safeZoom,
+    viewportWidth: width,
+    viewportHeight: height,
+    zoom: safeZoom,
+    displayWidth,
+    displayHeight,
+    scale: 1 / safeZoom,
+  };
+}
+
+function snapshotObject(
+  object: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite | null,
+): AtmosphereObjectDiagnostics | null {
+  if (!object) return null;
+  return {
+    x: object.x,
+    y: object.y,
+    width: object.width,
+    height: object.height,
+    displayWidth: object.displayWidth,
+    displayHeight: object.displayHeight,
+    scaleX: object.scaleX,
+    scaleY: object.scaleY,
+    visible: object.visible,
+  };
+}
+
 /**
  * Screen-space twilight color grade + two cheap drifting fog TileSprites.
  * Only 1 image + 2 TileSprites and 2 small procedural textures; hidden indoors.
@@ -47,6 +137,7 @@ export class TwilightAtmosphere {
   private fogNear: Phaser.GameObjects.TileSprite | null = null;
   private lowQuality = false;
   private destroyed = false;
+  private lastTransform: ScreenSpaceTransform | null = null;
 
   constructor(scene: Phaser.Scene, getSettings: () => ClientSettings) {
     this.scene = scene;
@@ -82,16 +173,21 @@ export class TwilightAtmosphere {
 
   resize(width: number, height: number): void {
     if (this.destroyed) return;
-    const w = Math.max(1, Math.floor(width));
-    const h = Math.max(1, Math.floor(height));
-    this.overlay?.setDisplaySize(w, h);
-    this.fogFar?.setSize(w, h);
-    this.fogNear?.setSize(w, h);
+    this.syncTransform(width, height);
+  }
+
+  getDiagnostics(): AtmosphereDiagnostics {
+    return {
+      overlay: snapshotObject(this.overlay),
+      fogFar: snapshotObject(this.fogFar),
+      fogNear: snapshotObject(this.fogNear),
+    };
   }
 
   update(timeMs: number, dtSeconds: number, indoors: boolean): void {
     void timeMs;
     if (this.destroyed) return;
+    this.syncTransform();
     const settings = this.getSettings();
     const low = settings.quality === 'low';
     if (low !== this.lowQuality) {
@@ -138,6 +234,45 @@ export class TwilightAtmosphere {
     this.fogNear = null;
     this.removeTexture(GRADE_TEXTURE_KEY);
     this.removeTexture(FOG_TEXTURE_KEY);
+  }
+
+  private syncTransform(widthOverride?: number, heightOverride?: number): void {
+    const camera = this.scene.cameras?.main;
+    const width = widthOverride ?? camera?.width ?? this.scene.scale?.gameSize?.width ?? 0;
+    const height = heightOverride ?? camera?.height ?? this.scene.scale?.gameSize?.height ?? 0;
+    const transform = computeScreenSpaceTransform(
+      width,
+      height,
+      camera?.zoom ?? 1,
+      camera?.originX ?? 0.5,
+      camera?.originY ?? 0.5,
+    );
+    if (this.lastTransform && isSameTransform(this.lastTransform, transform)) return;
+    this.lastTransform = transform;
+
+    const overlay = this.overlay;
+    if (overlay) {
+      overlay.setPosition(transform.x, transform.y);
+      overlay.setDisplaySize(transform.displayWidth, transform.displayHeight);
+    }
+
+    const fogFar = this.fogFar;
+    if (fogFar) {
+      if (fogFar.width !== transform.viewportWidth || fogFar.height !== transform.viewportHeight) {
+        fogFar.setSize(transform.viewportWidth, transform.viewportHeight);
+      }
+      fogFar.setPosition(transform.x, transform.y);
+      fogFar.setScale(transform.scale);
+    }
+
+    const fogNear = this.fogNear;
+    if (fogNear) {
+      if (fogNear.width !== transform.viewportWidth || fogNear.height !== transform.viewportHeight) {
+        fogNear.setSize(transform.viewportWidth, transform.viewportHeight);
+      }
+      fogNear.setPosition(transform.x, transform.y);
+      fogNear.setScale(transform.scale);
+    }
   }
 
   private applyQuality(low: boolean): void {
@@ -197,4 +332,16 @@ export class TwilightAtmosphere {
     texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     texture.setWrap(Phaser.Textures.WrapMode.REPEAT, Phaser.Textures.WrapMode.REPEAT);
   }
+}
+
+function isSameTransform(a: ScreenSpaceTransform, b: ScreenSpaceTransform): boolean {
+  const epsilon = 1e-6;
+  return Math.abs(a.x - b.x) <= epsilon
+    && Math.abs(a.y - b.y) <= epsilon
+    && Math.abs(a.viewportWidth - b.viewportWidth) <= epsilon
+    && Math.abs(a.viewportHeight - b.viewportHeight) <= epsilon
+    && Math.abs(a.zoom - b.zoom) <= epsilon
+    && Math.abs(a.displayWidth - b.displayWidth) <= epsilon
+    && Math.abs(a.displayHeight - b.displayHeight) <= epsilon
+    && Math.abs(a.scale - b.scale) <= epsilon;
 }

@@ -43,6 +43,9 @@ export class Hud {
   private toastStack!: HTMLElement;
   private unsubscribers: Array<() => void> = [];
   private promptButton?: HTMLButtonElement;
+  private walletEl: HTMLElement | null = null;
+  private paymentButton: HTMLButtonElement | null = null;
+  private destroyed = false;
   private lastEffectSignature = '';
   private isTouchMode = false;
   private lastStatusDotClass = '';
@@ -66,6 +69,9 @@ export class Hud {
 
   mount(): void {
     clear(this.root);
+    this.destroyed = false;
+    this.walletEl = null;
+    this.paymentButton = null;
     const hud = el('div', 'hud');
 
     const topLeft = el('div', 'hud-top-left');
@@ -109,12 +115,7 @@ export class Hud {
     tickets.append(this.ticketsText, el('span', 'hint', 'бил.'));
     walletRow.append(galleons, tickets);
     wallet.append(walletRow);
-
-    if (this.actions.paymentsLabel) {
-      const topup = button('Пополнить баланс', 'wallet-topup-link', () => this.actions.onOpenPayments());
-      topup.dataset.testid = this.actions.paymentsTestId ?? 'hud-payments';
-      wallet.append(topup);
-    }
+    this.walletEl = wallet;
     hudWallet.append(wallet);
     topRight.append(hudWallet);
 
@@ -187,6 +188,9 @@ export class Hud {
 
     hud.append(topLeft, topRight, this.effectsBox, bottom, this.promptBox, this.toastStack);
     this.root.append(hud);
+    if (this.actions.paymentsLabel) {
+      this.setPayments(this.actions.paymentsLabel, this.actions.paymentsTestId);
+    }
 
     this.unsubscribers.push(
       worldStore.on('status', () => this.refreshStatus()),
@@ -251,6 +255,21 @@ export class Hud {
       this.spellButton.setAttribute('aria-label', label);
       this.spellButton.title = label;
     }
+  }
+
+  setPayments(label: string | null, testId = 'hud-payments'): void {
+    if (this.destroyed || !this.walletEl) return;
+    if (!label) {
+      this.paymentButton?.remove();
+      this.paymentButton = null;
+      return;
+    }
+    if (!this.paymentButton || this.paymentButton.parentElement !== this.walletEl) {
+      this.paymentButton?.remove();
+      this.paymentButton = button('Пополнить баланс', 'wallet-topup-link', () => this.actions.onOpenPayments());
+      this.walletEl.append(this.paymentButton);
+    }
+    this.paymentButton.dataset.testid = testId || 'hud-payments';
   }
 
   setTouchMode(isTouch: boolean): void {
@@ -390,10 +409,13 @@ export class Hud {
   }
 
   destroy(): void {
+    this.destroyed = true;
     for (const u of this.unsubscribers) u();
     this.unsubscribers = [];
     document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     setHidden(this.root, true);
     clear(this.root);
+    this.paymentButton = null;
+    this.walletEl = null;
   }
 }

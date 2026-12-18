@@ -107,6 +107,7 @@ interface PendingMiniGameJoin {
 
 const REQUEST_TIMEOUT_MS = 12_000;
 export const SESSION_PROBE_TIMEOUT_MS = 3_000;
+export const SOCKET_HANDSHAKE_TIMEOUT_MS = 10_000;
 const REPLACED_CLOSE_REASON = 'Replaced by a newer connection';
 
 export class RealtimeClient {
@@ -118,8 +119,10 @@ export class RealtimeClient {
   private socket: WebSocket | null = null;
   private manuallyClosed = false;
   private fatalStopped = false;
+  private hasConnected = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private lastMessageAt = 0;
   private outgoingSequence = 1n;
@@ -137,12 +140,18 @@ export class RealtimeClient {
   private pendingTransferComplete: { transferId: string; fencingSessionId: bigint } | null = null;
 
   constructor() {
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && this.socket && this.socket.readyState === WebSocket.OPEN) {
+        if (document.hidden) return;
+        if (this.socket && typeof WebSocket !== 'undefined' && this.socket.readyState === WebSocket.OPEN) {
           this.sendPing();
+          return;
         }
+        this.handleNetworkAvailable();
       });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', () => this.handleNetworkAvailable());
     }
   }
 
@@ -170,6 +179,7 @@ export class RealtimeClient {
     this.connectOptions = { ...options };
     this.manuallyClosed = false;
     this.fatalStopped = false;
+    this.hasConnected = true;
     this.reconnectAttempt = 0;
     this.lastAppliedSnapshotTick = 0n;
     this.awaitingFullSnapshot = false;
@@ -180,6 +190,7 @@ export class RealtimeClient {
   disconnect(): void {
     this.manuallyClosed = true;
     this.clearReconnectTimer();
+    this.clearHandshakeTimer();
     this.stopHeartbeat();
     this.worldReady = false;
     this.lastAppliedSnapshotTick = 0n;
@@ -200,11 +211,24 @@ export class RealtimeClient {
     worldStore.setStatus('idle', 'Отключено');
   }
 
+  private handleNetworkAvailable(): void {
+    if (!this.hasConnected || this.manuallyClosed || this.fatalStopped) return;
+    if (typeof WebSocket === 'undefined') return;
+    const state = this.socket?.readyState;
+    if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
+    const socketAbsentOrClosed = this.socket === null || state === WebSocket.CLOSED;
+    if (this.reconnectTimer !== null || socketAbsentOrClosed) {
+      this.clearReconnectTimer();
+      this.openSocket();
+    }
+  }
+
   private openSocket(): void {
     if (this.fatalStopped) return;
 
     const previous = this.socket;
     this.socket = null;
+    this.clearHandshakeTimer();
     this.stopHeartbeat();
     if (previous) {
       previous.onopen = null;
@@ -242,6 +266,7 @@ export class RealtimeClient {
 
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
+    this.startHandshakeTimer(socket);
 
     socket.onopen = () => {
       if (this.socket !== socket) return;
@@ -287,6 +312,7 @@ export class RealtimeClient {
 
     socket.onclose = (event) => {
       if (this.socket !== socket) return;
+      this.clearHandshakeTimer();
       const wasWelcomed = this.welcomed;
       this.stopHeartbeat();
       this.welcomed = false;
@@ -477,6 +503,7 @@ export class RealtimeClient {
       return;
     }
 
+    this.clearHandshakeTimer();
     this.welcomed = true;
     worldStore.playerId = welcome.playerId;
     worldStore.displayName = welcome.displayName;
@@ -794,6 +821,7 @@ export class RealtimeClient {
     };
     const old = this.socket;
     this.socket = null;
+    this.clearHandshakeTimer();
     this.stopHeartbeat();
     if (old) {
       old.onopen = null;
@@ -859,6 +887,7 @@ export class RealtimeClient {
     if (error.fatal) {
       this.fatalStopped = true;
       this.clearReconnectTimer();
+      this.clearHandshakeTimer();
       this.stopHeartbeat();
       worldStore.setStatus('error', error.message);
       const socket = this.socket;
@@ -909,6 +938,35 @@ export class RealtimeClient {
     const info = { code, message, fatal, at: performance.now() };
     worldStore.lastError = info;
     worldStore.emit('error', info);
+  }
+
+  private startHandshakeTimer(socket: WebSocket): void {
+    this.clearHandshakeTimer();
+    this.handshakeTimer = setTimeout(() => {
+      this.handshakeTimer = null;
+      if (this.socket !== socket) return;
+      worldStore.setStatus('reconnecting', 'Сервер не ответил при подключении. Переподключение…');
+      try {
+        socket.close(4000, 'handshake timeout');
+      } catch {
+        if (this.socket !== socket) return;
+        this.socket = null;
+        this.stopHeartbeat();
+        this.welcomed = false;
+        this.worldReady = false;
+        this.rejectAllPending(new RealtimeError(ErrorCode.INTERNAL, 'Соединение с сервером прервано.', false, true));
+        if (!this.manuallyClosed && !this.fatalStopped) {
+          this.scheduleReconnect();
+        }
+      }
+    }, SOCKET_HANDSHAKE_TIMEOUT_MS);
+  }
+
+  private clearHandshakeTimer(): void {
+    if (this.handshakeTimer !== null) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
   }
 
   private startHeartbeat(): void {

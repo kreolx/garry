@@ -38,6 +38,24 @@ export interface MiniGameStateShape {
   } | null;
 }
 
+export interface AtmosphereObjectDiagnostics {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  displayWidth: number;
+  displayHeight: number;
+  scaleX: number;
+  scaleY: number;
+  visible: boolean;
+}
+
+export interface AtmosphereDiagnostics {
+  overlay: AtmosphereObjectDiagnostics | null;
+  fogFar: AtmosphereObjectDiagnostics | null;
+  fogNear: AtmosphereObjectDiagnostics | null;
+}
+
 export interface Diagnostics {
   status: string;
   statusMessage: string;
@@ -161,6 +179,7 @@ export interface Diagnostics {
       fallback: boolean;
     } | null;
     camera: { scrollX: number; scrollY: number; zoom: number; width: number; height: number };
+    atmosphere: AtmosphereDiagnostics | null;
     pointer: { x: number; y: number; worldX: number; worldY: number } | null;
     aim: { worldX: number; worldY: number; active: boolean } | null;
     input: {
@@ -196,6 +215,7 @@ declare global {
 
 export class ConsoleGuard {
   private readonly problems: string[] = [];
+  private readonly ignoredErrors: Array<(url: string, text: string) => boolean> = [];
 
   watch(page: Page, label: string): void {
     page.on('pageerror', (error) => {
@@ -208,8 +228,26 @@ export class ConsoleGuard {
       if (url.includes('/api/auth/session') && text.includes('401')) {
         return;
       }
+      if (this.ignoredErrors.some((ignore) => ignore(url, text))) {
+        return;
+      }
       this.problems.push(`[${label}] console.error: ${text} (${url})`);
     });
+  }
+
+  /**
+   * Временно игнорирует ожидаемые console.error (например, намеренно упавшие
+   * bootstrap-запросы). Возвращает идемпотентную функцию снятия фильтра.
+   */
+  ignoreConsoleErrors(predicate: (url: string, text: string) => boolean): () => void {
+    this.ignoredErrors.push(predicate);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      const index = this.ignoredErrors.indexOf(predicate);
+      if (index >= 0) this.ignoredErrors.splice(index, 1);
+    };
   }
 
   assertClean(): void {

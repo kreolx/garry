@@ -407,6 +407,7 @@ export class WorldScene extends Phaser.Scene {
         width: cam?.width ?? 0,
         height: cam?.height ?? 0,
       },
+      atmosphere: this.atmosphere ? this.atmosphere.getDiagnostics() : null,
       pointer: pointer
         ? { x: pointer.x, y: pointer.y, worldX: pointer.worldX, worldY: pointer.worldY }
         : null,
