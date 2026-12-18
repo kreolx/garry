@@ -3009,6 +3009,14 @@ body {
   border-radius: 0;
   background: #101722;
   image-rendering: pixelated;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.map-modal .world-map-canvas.is-panning {
+  cursor: grabbing;
 }
 
 .map-modal .map-modal__close {

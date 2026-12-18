@@ -3,11 +3,20 @@ import { worldStore } from '../game/worldStore';
 import type { Vec2Like } from '../game/math';
 import { button, clear, el } from './dom';
 import {
+  createWorldMapCamera,
   drawWorldMapFrame,
   loadWorldMapOverview,
+  panWorldMapCamera,
   WORLD_MAP_CANVAS_SIZE,
+  type WorldMapCamera,
   type WorldMapOverview,
 } from './worldMapOverview';
+
+interface ActivePointer {
+  pointerId: number;
+  lastX: number;
+  lastY: number;
+}
 
 export class MapModal {
   private readonly root: HTMLElement;
@@ -15,6 +24,9 @@ export class MapModal {
   private canvas: HTMLCanvasElement | null = null;
   private overview: WorldMapOverview | null = null;
   private unsubscribers: Array<() => void> = [];
+  private camera: WorldMapCamera | null = null;
+  private userPanned = false;
+  private activePointer: ActivePointer | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -29,6 +41,7 @@ export class MapModal {
       this.render();
       return;
     }
+    this.resetInteractionState();
     const backdrop = el('div', 'modal-backdrop');
     const modal = el('div', 'modal map-modal');
     modal.setAttribute('role', 'dialog');
@@ -51,6 +64,7 @@ export class MapModal {
     backdrop.addEventListener('pointerdown', (event) => {
       if (event.target === backdrop) this.close();
     });
+    this.bindCanvasPan(canvas);
     this.backdrop = backdrop;
     this.root.append(backdrop);
     this.unsubscribers.push(worldStore.on('snapshot', () => this.render()));
@@ -61,6 +75,7 @@ export class MapModal {
   close(): void {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers.length = 0;
+    this.resetInteractionState();
     this.backdrop?.remove();
     this.backdrop = null;
     this.canvas = null;
@@ -86,8 +101,89 @@ export class MapModal {
     return exploration.lastOutdoorPosition;
   }
 
+  private resetInteractionState(): void {
+    const pointerId = this.activePointer?.pointerId ?? null;
+    this.activePointer = null;
+    this.camera = null;
+    this.userPanned = false;
+    const canvas = this.canvas;
+    if (canvas) {
+      canvas.classList.remove('is-panning');
+      if (pointerId !== null && canvas.hasPointerCapture(pointerId)) {
+        canvas.releasePointerCapture(pointerId);
+      }
+    }
+  }
+
+  private bindCanvasPan(canvas: HTMLCanvasElement): void {
+    canvas.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+    });
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (this.activePointer) return;
+      if (event.pointerType === 'mouse') {
+        if (event.button !== 2) return;
+      } else if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+        if (event.button !== 0) return;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      this.activePointer = {
+        pointerId: event.pointerId,
+        lastX: event.clientX,
+        lastY: event.clientY,
+      };
+      canvas.classList.add('is-panning');
+      canvas.setPointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      const active = this.activePointer;
+      if (!active || active.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const deltaClientX = event.clientX - active.lastX;
+      const deltaClientY = event.clientY - active.lastY;
+      active.lastX = event.clientX;
+      active.lastY = event.clientY;
+      if (deltaClientX === 0 && deltaClientY === 0) return;
+      const deltaX = deltaClientX * (WORLD_MAP_CANVAS_SIZE / rect.width);
+      const deltaY = deltaClientY * (WORLD_MAP_CANVAS_SIZE / rect.height);
+      const baseCamera = this.camera ?? createWorldMapCamera(this.overview, this.currentPosition());
+      this.camera = panWorldMapCamera(baseCamera, deltaX, deltaY);
+      this.userPanned = true;
+      this.render();
+    });
+
+    const endPointer = (event: PointerEvent) => {
+      const active = this.activePointer;
+      if (!active || active.pointerId !== event.pointerId) return;
+      this.activePointer = null;
+      canvas.classList.remove('is-panning');
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+    };
+
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('lostpointercapture', (event) => {
+      const active = this.activePointer;
+      if (!active || active.pointerId !== event.pointerId) return;
+      this.activePointer = null;
+      canvas.classList.remove('is-panning');
+    });
+  }
+
   private render(): void {
     if (!this.canvas) return;
-    drawWorldMapFrame(this.canvas, this.overview, this.currentPosition());
+    const position = this.currentPosition();
+    if (!this.userPanned || !this.camera) {
+      this.camera = createWorldMapCamera(this.overview, position);
+    }
+    drawWorldMapFrame(this.canvas, this.overview, position, this.camera);
   }
 }

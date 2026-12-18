@@ -7,6 +7,7 @@ import {
 import { hash2D, type Vec2Like } from '../game/math';
 
 export const WORLD_MAP_CANVAS_SIZE = 512;
+export const WORLD_MAP_ZOOM = 3;
 
 const DEFAULT_TILE_MIN = -512;
 const DEFAULT_TILE_SIZE = 1152;
@@ -84,6 +85,12 @@ const PLAYER_MARKER_SHINE = '#fff3ad';
 export type WorldMapBuilding = [x: number, y: number, w: number, h: number, style: number];
 export type WorldMapCell = [x: number, y: number];
 
+export interface WorldMapCamera {
+  /** Center of the zoomed viewport in unscaled base-map coordinates (0..512). */
+  x: number;
+  y: number;
+}
+
 export interface WorldMapOverview {
   version: number;
   cellTiles: number;
@@ -116,28 +123,90 @@ export function loadWorldMapOverview(): Promise<WorldMapOverview | null> {
   return overviewRequest;
 }
 
-export function drawWorldMapFrame(
-  canvas: HTMLCanvasElement,
+export function createWorldMapCamera(
   overview: WorldMapOverview | null,
   position: Vec2Like | null,
-): void {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const base = getBaseCanvas(overview);
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(base, 0, 0);
-
-  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+): WorldMapCamera {
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) {
+    return clampWorldMapCamera(WORLD_MAP_CANVAS_SIZE / 2, WORLD_MAP_CANVAS_SIZE / 2);
+  }
 
   const tileMin = overview?.tileMin ?? DEFAULT_TILE_MIN;
   const tileSize = overview?.tileSize ?? DEFAULT_TILE_SIZE;
   const playerTileX = position.x / TILE_SIZE_PX;
   const playerTileY = position.y / TILE_SIZE_PX;
-  const px = Math.round(tileToCanvas(playerTileX, tileMin, tileSize));
-  const py = Math.round(tileToCanvas(playerTileY, tileMin, tileSize));
-  drawPlayerMarker(ctx, px, py);
+  return clampWorldMapCamera(
+    tileToCanvas(playerTileX, tileMin, tileSize),
+    tileToCanvas(playerTileY, tileMin, tileSize),
+  );
+}
+
+export function panWorldMapCamera(
+  camera: WorldMapCamera,
+  deltaX: number,
+  deltaY: number,
+): WorldMapCamera {
+  const safeDeltaX = Number.isFinite(deltaX) ? deltaX : 0;
+  const safeDeltaY = Number.isFinite(deltaY) ? deltaY : 0;
+  const centerX = Number.isFinite(camera.x) ? camera.x : WORLD_MAP_CANVAS_SIZE / 2;
+  const centerY = Number.isFinite(camera.y) ? camera.y : WORLD_MAP_CANVAS_SIZE / 2;
+  // Content follows the pointer: dragging right moves the camera left in base coords.
+  return clampWorldMapCamera(
+    centerX - safeDeltaX / WORLD_MAP_ZOOM,
+    centerY - safeDeltaY / WORLD_MAP_ZOOM,
+  );
+}
+
+function clampWorldMapCamera(x: number, y: number): WorldMapCamera {
+  const halfView = WORLD_MAP_CANVAS_SIZE / WORLD_MAP_ZOOM / 2;
+  const min = halfView;
+  const max = WORLD_MAP_CANVAS_SIZE - halfView;
+  const fallback = WORLD_MAP_CANVAS_SIZE / 2;
+  return {
+    x: Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : fallback,
+    y: Number.isFinite(y) ? Math.min(max, Math.max(min, y)) : fallback,
+  };
+}
+
+export function drawWorldMapFrame(
+  canvas: HTMLCanvasElement,
+  overview: WorldMapOverview | null,
+  position: Vec2Like | null,
+  camera: WorldMapCamera,
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const base = getBaseCanvas(overview);
+  const safeCamera = clampWorldMapCamera(camera.x, camera.y);
+  const sourceSize = WORLD_MAP_CANVAS_SIZE / WORLD_MAP_ZOOM;
+  const sourceX = safeCamera.x - sourceSize / 2;
+  const sourceY = safeCamera.y - sourceSize / 2;
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(
+    base,
+    sourceX,
+    sourceY,
+    sourceSize,
+    sourceSize,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return;
+
+  const tileMin = overview?.tileMin ?? DEFAULT_TILE_MIN;
+  const tileSize = overview?.tileSize ?? DEFAULT_TILE_SIZE;
+  const baseX = tileToCanvas(position.x / TILE_SIZE_PX, tileMin, tileSize);
+  const baseY = tileToCanvas(position.y / TILE_SIZE_PX, tileMin, tileSize);
+  if (!Number.isFinite(baseX) || !Number.isFinite(baseY)) return;
+  const viewportX = Math.round((baseX - sourceX) * WORLD_MAP_ZOOM);
+  const viewportY = Math.round((baseY - sourceY) * WORLD_MAP_ZOOM);
+  drawPlayerMarker(ctx, viewportX, viewportY);
 }
 
 function parseWorldMapOverview(raw: unknown): WorldMapOverview | null {
@@ -242,7 +311,8 @@ function drawSnowBackground(ctx: CanvasRenderingContext2D): void {
   ctx.fillRect(0, 0, WORLD_MAP_CANVAS_SIZE, WORLD_MAP_CANVAS_SIZE);
 
   // Hand-pixelled terrain blobs: stepped clusters with no chunk alignment.
-  for (let i = 0; i < 300; i += 1) {
+  // Kept sparse because the base map is magnified by WORLD_MAP_ZOOM.
+  for (let i = 0; i < 180; i += 1) {
     const x = Math.floor(hash2D(11, i, 1) * WORLD_MAP_CANVAS_SIZE);
     const y = Math.floor(hash2D(11, i, 2) * WORLD_MAP_CANVAS_SIZE);
     const w = 3 + Math.floor(hash2D(11, i, 3) * 7);
@@ -264,7 +334,7 @@ function drawSnowBackground(ctx: CanvasRenderingContext2D): void {
   }
 
   // Short 2px pixel strokes for extra hand-pixelled grain.
-  for (let i = 0; i < 240; i += 1) {
+  for (let i = 0; i < 90; i += 1) {
     const x = Math.floor(hash2D(17, i, 1) * WORLD_MAP_CANVAS_SIZE);
     const y = Math.floor(hash2D(17, i, 2) * WORLD_MAP_CANVAS_SIZE);
     ctx.fillStyle = hash2D(17, i, 3) < 0.62 ? LAND_LIGHT : LAND_SHADOW;
@@ -275,8 +345,9 @@ function drawSnowBackground(ctx: CanvasRenderingContext2D): void {
     }
   }
 
-  // Dense single-pixel snow speckles and sparse glints.
-  for (let i = 0; i < 1700; i += 1) {
+  // Sparse single-pixel snow speckles and glints; dense speckle reads as
+  // visual noise when magnified, so keep this low.
+  for (let i = 0; i < 260; i += 1) {
     const x = Math.floor(hash2D(23, i, 1) * WORLD_MAP_CANVAS_SIZE);
     const y = Math.floor(hash2D(23, i, 2) * WORLD_MAP_CANVAS_SIZE);
     const tone = hash2D(23, i, 3);
@@ -477,12 +548,13 @@ function fillPixelDiamond(
 }
 
 function drawPlayerMarker(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-  // 7x7 integer-aligned pixel diamond: dark outline, white ring, gold core.
-  fillPixelDiamond(ctx, x + 1, y + 1, 3, PLAYER_MARKER_SHADOW);
-  fillPixelDiamond(ctx, x, y, 3, PLAYER_MARKER_OUTLINE);
-  fillPixelDiamond(ctx, x, y, 2, '#ffffff');
-  fillPixelDiamond(ctx, x, y, 1, PLAYER_MARKER_GOLD);
+  // 15x15 integer-aligned pixel diamond in output-pixel space: dark outline,
+  // white separation ring and gold core so terrain cannot swallow it.
+  fillPixelDiamond(ctx, x + 1, y + 1, 7, PLAYER_MARKER_SHADOW);
+  fillPixelDiamond(ctx, x, y, 7, PLAYER_MARKER_OUTLINE);
+  fillPixelDiamond(ctx, x, y, 5, '#ffffff');
+  fillPixelDiamond(ctx, x, y, 3, PLAYER_MARKER_GOLD);
   ctx.fillStyle = PLAYER_MARKER_SHINE;
-  ctx.fillRect(x, y - 1, 1, 1);
-  ctx.fillRect(x - 1, y, 1, 1);
+  ctx.fillRect(x - 1, y - 2, 2, 2);
+  ctx.fillRect(x - 2, y - 1, 1, 1);
 }
