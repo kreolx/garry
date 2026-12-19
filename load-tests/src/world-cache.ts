@@ -12,7 +12,16 @@ import type {
 } from './generated/game.js';
 import { SnowTileState } from './generated/game.js';
 import type { ChunkCoord } from './chunk-planner.js';
-import { chunkFromWorld, clamp, isRoadLocalTile } from './protocol.js';
+import {
+  CHUNK_SIZE_PX,
+  CHUNK_SIZE_TILES,
+  TILE_SIZE_PX,
+  chunkFromWorld,
+  clamp,
+  isRoadLocalTile,
+} from './protocol.js';
+
+export { CHUNK_SIZE_PX, CHUNK_SIZE_TILES, TILE_SIZE_PX };
 
 export interface SnowTileRef {
   chunkX: number;
@@ -45,6 +54,18 @@ export interface DistrictTopology {
 }
 
 const EPSILON = 1e-4;
+
+const TILE_HALF_PX = TILE_SIZE_PX / 2;
+const SNOW_COLLISION_INSET_PX = 2;
+const SNOW_LOCAL_TILE_SPAN = CHUNK_SIZE_TILES * CHUNK_SIZE_TILES;
+const SNOW_CHUNK_X_STRIDE = SNOW_LOCAL_TILE_SPAN * 0x10000;
+
+function snowTileKey(chunkX: number, chunkY: number, localX: number, localY: number): number {
+  // 7 bits per local axis (0..CHUNK_SIZE_TILES-1) and 16 bits per chunk axis.
+  // Arithmetic by powers of two keeps the 46-bit key exact (no 32-bit bitwise truncation).
+  const localIndex = localY * CHUNK_SIZE_TILES + localX;
+  return (chunkX & 0xffff) * SNOW_CHUNK_X_STRIDE + (chunkY & 0xffff) * SNOW_LOCAL_TILE_SPAN + localIndex;
+}
 
 export function circleIntersectsRect(cx: number, cy: number, radius: number, rect: Rect): boolean {
   if (radius < 0 || rect.width <= 0 || rect.height <= 0) return false;
@@ -92,13 +113,19 @@ export function moveCircle(
 }
 
 function isSnowEligibleTile(chunk: ChunkDescriptor, localX: number, localY: number): boolean {
-  if (localX < 0 || localX >= 64 || localY < 0 || localY >= 64 || isRoadLocalTile(localX, localY)) {
+  if (
+    localX < 0
+    || localX >= CHUNK_SIZE_TILES
+    || localY < 0
+    || localY >= CHUNK_SIZE_TILES
+    || isRoadLocalTile(localX, localY)
+  ) {
     return false;
   }
-  const globalX = chunk.chunkX * 64 + localX;
-  const globalY = chunk.chunkY * 64 + localY;
-  const centerX = globalX * 32 + 16;
-  const centerY = globalY * 32 + 16;
+  const globalX = chunk.chunkX * CHUNK_SIZE_TILES + localX;
+  const globalY = chunk.chunkY * CHUNK_SIZE_TILES + localY;
+  const centerX = globalX * TILE_SIZE_PX + TILE_HALF_PX;
+  const centerY = globalY * TILE_SIZE_PX + TILE_HALF_PX;
 
   for (const building of chunk.buildings) {
     const fp = building.footprint;
@@ -112,10 +139,10 @@ function isSnowEligibleTile(chunk: ChunkDescriptor, localX: number, localY: numb
       return false;
     }
   }
-  const tileLeft = globalX * 32 + 2;
-  const tileTop = globalY * 32 + 2;
-  const tileRight = tileLeft + 28;
-  const tileBottom = tileTop + 28;
+  const tileLeft = globalX * TILE_SIZE_PX + SNOW_COLLISION_INSET_PX;
+  const tileTop = globalY * TILE_SIZE_PX + SNOW_COLLISION_INSET_PX;
+  const tileRight = globalX * TILE_SIZE_PX + TILE_SIZE_PX - SNOW_COLLISION_INSET_PX;
+  const tileBottom = globalY * TILE_SIZE_PX + TILE_SIZE_PX - SNOW_COLLISION_INSET_PX;
   for (const collision of chunk.collisions) {
     const b = collision.bounds;
     if (!b || b.width <= 0 || b.height <= 0) continue;
@@ -210,16 +237,16 @@ export class TopologyCache {
     }
 
     const snowEligible: SnowTileRef[] = [];
-    for (let ly = 0; ly < 64; ly += 1) {
-      for (let lx = 0; lx < 64; lx += 1) {
+    for (let ly = 0; ly < CHUNK_SIZE_TILES; ly += 1) {
+      for (let lx = 0; lx < CHUNK_SIZE_TILES; lx += 1) {
         if (isSnowEligibleTile(chunk, lx, ly)) {
           snowEligible.push({
             chunkX: chunk.chunkX,
             chunkY: chunk.chunkY,
             localX: lx,
             localY: ly,
-            x: (chunk.chunkX * 64 + lx) * 32 + 16,
-            y: (chunk.chunkY * 64 + ly) * 32 + 16,
+            x: (chunk.chunkX * CHUNK_SIZE_TILES + lx) * TILE_SIZE_PX + TILE_HALF_PX,
+            y: (chunk.chunkY * CHUNK_SIZE_TILES + ly) * TILE_SIZE_PX + TILE_HALF_PX,
           });
         }
       }
@@ -254,26 +281,32 @@ export class TopologyCache {
 
   applySnowDeltas(districtId: string, chunkX: number, chunkY: number, deltas: readonly SnowDelta[]): void {
     if (deltas.length === 0) return;
-    const district = this.getDistrict(districtId);
+    this.getDistrict(districtId);
     let map = this.snowStates.get(districtId);
     if (!map) {
       map = new Map();
       this.snowStates.set(districtId, map);
     }
-    const nowMs = BigInt(Date.now());
     for (const delta of deltas) {
       if (!delta.tile) continue;
-      if (delta.tile.x < 0 || delta.tile.x >= 64 || delta.tile.y < 0 || delta.tile.y >= 64) continue;
-      const key = ((chunkX & 0xffff) << 20) | ((chunkY & 0xffff) << 12) | (delta.tile.y << 6) | delta.tile.x;
+      if (
+        delta.tile.x < 0
+        || delta.tile.x >= CHUNK_SIZE_TILES
+        || delta.tile.y < 0
+        || delta.tile.y >= CHUNK_SIZE_TILES
+      ) {
+        continue;
+      }
+      const targetChunkX = delta.chunkX ?? chunkX;
+      const targetChunkY = delta.chunkY ?? chunkY;
+      const key = snowTileKey(targetChunkX, targetChunkY, delta.tile.x, delta.tile.y);
       map.set(key, { state: delta.state, restoreAfterMs: delta.restoreAfterUnixMs });
     }
-    void nowMs;
-    void district;
   }
 
   isDeepSnow(districtId: string, tile: SnowTileRef, nowMs = Date.now()): boolean {
     const map = this.snowStates.get(districtId);
-    const key = ((tile.chunkX & 0xffff) << 20) | ((tile.chunkY & 0xffff) << 12) | (tile.localY << 6) | tile.localX;
+    const key = snowTileKey(tile.chunkX, tile.chunkY, tile.localX, tile.localY);
     const entry = map?.get(key);
     if (!entry) return true;
     if (entry.restoreAfterMs > 0n && BigInt(nowMs) >= entry.restoreAfterMs) return true;
@@ -281,7 +314,8 @@ export class TopologyCache {
   }
 
   nearbySnowTiles(districtId: string, x: number, y: number, radiusPx: number, limit = 8): SnowTileRef[] {
-    const { chunkX, chunkY } = { chunkX: Math.floor(x / 2048), chunkY: Math.floor(y / 2048) };
+    const chunkX = Math.floor(x / CHUNK_SIZE_PX);
+    const chunkY = Math.floor(y / CHUNK_SIZE_PX);
     const district = this.districts.get(districtId);
     if (!district) return [];
     const result: SnowTileRef[] = [];
@@ -304,8 +338,8 @@ export class TopologyCache {
   }
 
   collidersNear(districtId: string, x: number, y: number): CollisionRect[] {
-    const cx = Math.floor(x / 2048);
-    const cy = Math.floor(y / 2048);
+    const cx = Math.floor(x / CHUNK_SIZE_PX);
+    const cy = Math.floor(y / CHUNK_SIZE_PX);
     const district = this.districts.get(districtId);
     if (!district) return [];
     const out: CollisionRect[] = [];
@@ -341,7 +375,7 @@ export class TopologyCache {
         const tileX = Number(interiorId.slice(4, sep));
         const tileY = Number(interiorId.slice(sep + 1));
         if (Number.isInteger(tileX) && Number.isInteger(tileY)) {
-          return { chunkX: Math.floor(tileX / 64), chunkY: Math.floor(tileY / 64) };
+          return { chunkX: Math.floor(tileX / CHUNK_SIZE_TILES), chunkY: Math.floor(tileY / CHUNK_SIZE_TILES) };
         }
       }
     }

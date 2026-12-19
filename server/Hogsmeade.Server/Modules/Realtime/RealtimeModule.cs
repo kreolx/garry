@@ -14,11 +14,13 @@ public static class RealtimeModule
         if (configuration is not null)
         {
             services.Configure<RealtimeOptions>(configuration.GetSection(RealtimeOptions.SectionName));
+            services.Configure<BotHostPresenceOptions>(configuration.GetSection(BotHostPresenceOptions.SectionName));
             LockOrderGuard.IsEnabled = configuration.GetValue("Realtime:EnableLockOrderGuard", false);
         }
         else
         {
             services.Configure<RealtimeOptions>(_ => { });
+            services.Configure<BotHostPresenceOptions>(_ => { });
         }
 
         services.TryAddSingleton(TimeProvider.System);
@@ -46,6 +48,7 @@ public static class RealtimeModule
     {
         endpoints.Map("/ws", (HttpContext context, RealtimeConnectionHandler handler) => handler.HandleAsync(context))
             .AllowAnonymous();
+        endpoints.MapPost("/internal/bot-host/presence", BotHostPresenceEndpoint.HandleAsync);
         return endpoints;
     }
 

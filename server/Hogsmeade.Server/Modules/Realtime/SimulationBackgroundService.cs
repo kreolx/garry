@@ -59,6 +59,9 @@ public sealed class SimulationBackgroundService(
 
     public PlayerRuntimeState? GetPlayer(string playerId) => _players.GetValueOrDefault(playerId);
 
+    public BotHostPresenceCount CountActivePlayers(IReadOnlySet<string> syntheticBotPlayerIds) =>
+        BotHostPresenceCounter.Count(_players.Keys, syntheticBotPlayerIds);
+
     public bool IsMiniGameSettled(string matchId) => _settledMiniGames.ContainsKey(matchId);
 
     public bool TryGetInstance(string instanceId, out InstanceSimulation instance) =>

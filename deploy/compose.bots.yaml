@@ -1,0 +1,65 @@
+services:
+  # Make the existing server a valid dependency of the opt-in bots profile.
+  # The base file remains unchanged, so the normal app profile never starts bots.
+  server:
+    profiles: ["app", "bots"]
+    environment:
+      BotHost__ControlKey: "${BOT_HOST_CONTROL_KEY:?Set BOT_HOST_CONTROL_KEY to a strong operator-provided control key}"
+
+  bot-host:
+    profiles: ["bots"]
+    environment:
+      BOT_HOST_CONTROL_KEY: "${BOT_HOST_CONTROL_KEY:?Set BOT_HOST_CONTROL_KEY to the same strong operator-provided control key}"
+    build:
+      context: ..
+      dockerfile: deploy/bot-host.Dockerfile
+    restart: unless-stopped
+    init: true
+    depends_on:
+      server:
+        condition: service_started
+    command:
+      - --server
+      - http://server:8080
+      - --bots
+      - "${BOT_HOST_BOTS:-50}"
+      - --district
+      - "${BOT_HOST_DISTRICT:-d_0_0}"
+      - --input-hz
+      - "${BOT_HOST_INPUT_HZ:-5}"
+      - --ramp
+      - "${BOT_HOST_RAMP:-60}"
+      - --seed
+      - "${BOT_HOST_SEED:-20261218}"
+      - --auth
+      - password
+      - --credentials
+      - /run/secrets/bot_host_credentials
+      - --learning-file
+      - /var/lib/bot-host/learning.json
+    secrets:
+      - bot_host_credentials
+    volumes:
+      - bot-learning:/var/lib/bot-host
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # Intentionally no ports: bots only initiate private-network connections.
+
+volumes:
+  bot-learning:
+
+secrets:
+  bot_host_credentials:
+    file: ${BOT_HOST_CREDENTIALS_FILE:?Set BOT_HOST_CREDENTIALS_FILE to an operator-owned JSON credential file}
