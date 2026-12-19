@@ -38,6 +38,8 @@ public sealed class SimulationBackgroundService(
     public const int MobsPerChunkMin = 3;
     public const int MobsPerChunkMax = 5;
 
+    private const float BroomSpeedMultiplier = 1.5f;
+
     private static readonly bool EnemySpawningEnabled = true;
     private const int EnemySpawnChunkRadius = 2;
     private const float EnemySpawnRadiusPx = 18f;
@@ -592,7 +594,8 @@ public sealed class SimulationBackgroundService(
                     }
 
                     player.ActiveClearSnow = null;
-                    var desiredDelta = move * (_options.MoveSpeedPxPerSecond * dt);
+                    var speed = ComputeMoveSpeed(_options.MoveSpeedPxPerSecond, player.BroomActive);
+                    var desiredDelta = move * (speed * dt);
                     var newPosition = MovePlayerWithCollisions(player, desiredDelta);
 
                     if (string.IsNullOrEmpty(player.InteriorId))
@@ -1210,6 +1213,9 @@ public sealed class SimulationBackgroundService(
             metrics.SimulationSnapshotDurationMs.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
+
+    internal static float ComputeMoveSpeed(float baseSpeed, bool broomActive) =>
+        baseSpeed * (broomActive ? BroomSpeedMultiplier : 1f);
 
     internal static ulong ComputeSnapshotAckGraceTicks(double graceSeconds)
     {

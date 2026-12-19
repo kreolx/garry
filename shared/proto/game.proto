@@ -353,6 +353,7 @@ message InputCommand {
   Direction facing = 4;
   bool interact_pressed = 5;
   uint64 client_tick = 6;
+  bool broom_active = 7;
 }
 
 message Snapshot {

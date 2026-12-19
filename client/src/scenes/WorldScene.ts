@@ -162,7 +162,6 @@ export class WorldScene extends Phaser.Scene {
   private readonly playerViews = new Map<string, PlayerView>();
   private readonly enemyViews = new Map<string, EnemyView>();
   private readonly heroAttackUntil = new Map<string, number>();
-  private localBroomActive = false;
   private readonly outdoorNpcs = new Map<string, NpcView>();
   private readonly outdoorNpcLastUsedAt = new Map<string, number>();
   private readonly desiredOutdoorNpcs = new Map<string, DesiredOutdoorNpc>();
@@ -267,9 +266,9 @@ export class WorldScene extends Phaser.Scene {
           worldStore.emit('notice', { message: 'Сначала купите и наденьте метлу из магазина.', tone: 'warning' });
           return;
         }
-        this.localBroomActive = !this.localBroomActive;
+        worldStore.setBroomActive(!worldStore.broomActive);
         worldStore.emit('notice', {
-          message: this.localBroomActive ? 'Метла включена: анимация полёта.' : 'Полёт на метле завершён.',
+          message: worldStore.broomActive ? 'Метла включена: анимация полёта.' : 'Полёт на метле завершён.',
           tone: 'info',
         });
       },
@@ -476,7 +475,7 @@ export class WorldScene extends Phaser.Scene {
         shadowAlpha: view.shadow.alpha,
         animation: view.baseLayer.anims.currentAnim?.key ?? '',
       })),
-      broomActive: this.localBroomActive,
+      broomActive: worldStore.broomActive,
     };
   }
 
@@ -793,7 +792,7 @@ export class WorldScene extends Phaser.Scene {
         manaView?.maxMana ?? 0,
         selfState?.healthCurrent ?? 100,
         selfState?.healthMax ?? 100,
-        this.localBroomActive,
+        worldStore.broomActive,
         now,
       );
       const stepSurface = this.footsteps.update(

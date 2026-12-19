@@ -46,6 +46,7 @@ public sealed class PlayerRuntimeState
     public InputCommand? PendingInput { get; set; }
     public long LastInputAtMs { get; set; }
     public bool InteractPressed { get; set; }
+    public bool BroomActive { get; set; }
 
     public ulong SnowballHits { get; set; }
     public ulong SnowballsThrown { get; set; }

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Direction, ErrorCode, InteractionKind } from '../generated/game';
-import { MAX_INPUT_HZ, TILE_SIZE_PX } from '../config';
+import { BROOM_SPEED_MULTIPLIER, MAX_INPUT_HZ, PLAYER_SPEED_PX_PER_SEC, TILE_SIZE_PX } from '../config';
 import { directionFromVector, directionVector, localTileFromWorld, vec2OrZero } from './math';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from './worldStore';
@@ -281,6 +281,7 @@ export class GameInputController {
     const moving = Math.hypot(moveX, moveY) > 0.01;
     if (!seated && moving) {
       const frameDt = Math.min(0.05, Math.max(0, deltaMs) / 1000);
+      realtimeClient.predictor.speed = PLAYER_SPEED_PX_PER_SEC * (worldStore.broomActive ? BROOM_SPEED_MULTIPLIER : 1);
       realtimeClient.predictor.predictStep(
         moveX,
         moveY,
@@ -306,7 +307,7 @@ export class GameInputController {
       this.lastSentAtMs = nowMs;
       this.clientTick += 1n;
       const input = realtimeClient.predictor.recordInput(seated ? 0 : moveX, seated ? 0 : moveY, this.facing, dtSeconds, this.clientTick);
-      realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick);
+      realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick, worldStore.broomActive);
     }
   }
 

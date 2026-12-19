@@ -1,7 +1,10 @@
-import { SpellDescriptor, WandDescriptor } from '../generated/game';
+import { MagicState, SpellDescriptor, WandDescriptor } from '../generated/game';
 import { spellManaCost } from '../game/mana';
 import { worldStore } from '../game/worldStore';
 import { button, clear, el } from './dom';
+
+const SPELL_DRAG_MIME = 'application/x-hogsmeade-spell';
+const SLOT_DRAG_MIME = 'application/x-hogsmeade-slot';
 
 const BIOME_NAMES: Record<string, string> = {
   village: 'Заснеженная деревня',
@@ -37,6 +40,7 @@ export class MagicModal {
   private body: HTMLElement | null = null;
   private readonly unsubscribeMagic: () => void;
   private readonly unsubscribeSelection: () => void;
+  private readonly unsubscribeSpellBar: () => void;
   private readonly unsubscribeMana: () => void;
   private manaRefreshTimer = 0;
   private activeFilter: 'joke' | 'damage' | 'healing' | 'protection' = 'joke';
@@ -45,6 +49,7 @@ export class MagicModal {
     this.root = root;
     this.unsubscribeMagic = worldStore.on('magic', () => this.render());
     this.unsubscribeSelection = worldStore.on('magic-selection', () => this.render());
+    this.unsubscribeSpellBar = worldStore.on('spell-bar', () => this.render());
     this.unsubscribeMana = worldStore.on('mana', () => this.render());
   }
 
@@ -128,6 +133,16 @@ export class MagicModal {
     }
     this.body.append(selection);
 
+    const barEditor = el('div', 'spellbar-editor');
+    barEditor.dataset.testid = 'spellbar-editor';
+    barEditor.append(el('div', 'spellbar-editor__title', 'Панель быстрого доступа'));
+    const barSlots = el('div', 'spellbar-editor__slots');
+    for (let i = 0; i < worldStore.SPELL_BAR_SIZE; i += 1) {
+      barSlots.append(this.buildSpellBarSlot(i, magic));
+    }
+    barEditor.append(barSlots);
+    this.body.append(barEditor);
+
     const filters = [
       { category: 'joke', label: 'Шуточные заклинания', testid: 'spell-filter-joke' },
       { category: 'damage', label: 'Заклинания урона', testid: 'spell-filter-damage' },
@@ -178,6 +193,64 @@ export class MagicModal {
     this.body.scrollTop = scrollTop;
   }
 
+  private buildSpellBarSlot(index: number, magic: MagicState): HTMLElement {
+    const spellId = worldStore.spellBar[index] || '';
+    const spell = spellId
+      ? magic.spells.find((candidate) => candidate.spellId === spellId && candidate.learned)
+      : undefined;
+    const active = Boolean(spell && worldStore.selectedSpellId === spell.spellId);
+    const slot = el('div', `spellbar-slot${spell ? ' is-filled' : ' is-empty'}${active ? ' is-active' : ''}`);
+    slot.dataset.testid = `spellbar-slot-${index}`;
+    slot.draggable = Boolean(spell);
+    slot.addEventListener('dragstart', (event) => {
+      if (!spell) return;
+      event.dataTransfer?.setData(SLOT_DRAG_MIME, String(index));
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    });
+    slot.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      slot.classList.add('is-drag-over');
+    });
+    slot.addEventListener('dragleave', () => slot.classList.remove('is-drag-over'));
+    slot.addEventListener('dragend', () => slot.classList.remove('is-drag-over'));
+    slot.addEventListener('drop', (event) => {
+      event.preventDefault();
+      slot.classList.remove('is-drag-over');
+      const transfer = event.dataTransfer;
+      if (!transfer) return;
+      const slotData = transfer.getData(SLOT_DRAG_MIME);
+      const spellData = transfer.getData(SPELL_DRAG_MIME);
+      if (slotData !== '') {
+        const from = Number.parseInt(slotData, 10);
+        if (Number.isInteger(from)) worldStore.moveBarSlot(from, index);
+      } else if (spellData !== '') {
+        worldStore.setBarSlot(index, spellData);
+      }
+    });
+    slot.addEventListener('click', () => {
+      if (spell) worldStore.selectBarSlot(index);
+    });
+    const icon = el('span', 'spellbar-slot__icon', spell ? spell.iconKey : '·');
+    icon.setAttribute('aria-hidden', 'true');
+    slot.append(icon);
+    if (spell) {
+      slot.append(el('span', 'spellbar-slot__name', spell.name));
+      const removeButton = button('✕', 'spellbar-slot__remove', (event) => {
+        event.stopPropagation();
+        worldStore.clearBarSlot(index);
+      });
+      removeButton.dataset.testid = `spellbar-slot-remove-${index}`;
+      removeButton.title = 'Убрать из панели';
+      removeButton.setAttribute('aria-label', `Убрать «${spell.name}» из панели`);
+      slot.append(removeButton);
+    }
+    slot.title = spell
+      ? `${spell.name} · перетащите на другую ячейку или нажмите ✕, чтобы убрать`
+      : 'Пустая ячейка · перетащите заклинание из списка или нажмите на карточку';
+    return slot;
+  }
+
   private buildSpellCard(spell: SpellDescriptor): HTMLElement {
     const selected = worldStore.selectedSpellId === spell.spellId;
     const wand = worldStore.getActiveWand();
@@ -199,8 +272,20 @@ export class MagicModal {
           tone: 'warning',
         });
       }
-      worldStore.selectSpell(selected ? '' : spell.spellId);
+      if (selected) {
+        worldStore.selectSpell('');
+        return;
+      }
+      worldStore.addSpellToBar(spell.spellId);
+      worldStore.selectSpell(spell.spellId);
     });
+    if (spell.learned) {
+      card.draggable = true;
+      card.addEventListener('dragstart', (event) => {
+        event.dataTransfer?.setData(SPELL_DRAG_MIME, spell.spellId);
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
+      });
+    }
     card.dataset.testid = `spell-${spell.spellId}`;
     card.setAttribute('aria-pressed', String(selected));
     const head = el('div', 'spell-card__head');
@@ -226,6 +311,7 @@ export class MagicModal {
     this.close();
     this.unsubscribeMagic();
     this.unsubscribeSelection();
+    this.unsubscribeSpellBar();
     this.unsubscribeMana();
     clear(this.root);
   }

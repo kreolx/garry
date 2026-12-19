@@ -1090,7 +1090,14 @@ export class RealtimeClient {
     }
   }
 
-  sendInput(moveX: number, moveY: number, facing: Direction, interactPressed: boolean, clientTick: bigint): bigint {
+  sendInput(
+    moveX: number,
+    moveY: number,
+    facing: Direction,
+    interactPressed: boolean,
+    clientTick: bigint,
+    broomActive: boolean,
+  ): bigint {
     const seq = this.predictor.lastIssuedSeq;
     this.send(MessageType.INPUT_COMMAND, InputCommand.create({
       inputSeq: seq,
@@ -1099,6 +1106,7 @@ export class RealtimeClient {
       facing,
       interactPressed,
       clientTick,
+      broomActive,
     }));
     return seq;
   }

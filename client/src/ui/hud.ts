@@ -32,8 +32,7 @@ export class Hud {
   private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
-  private activeSpellIcon!: HTMLElement;
-  private activeSpellName!: HTMLElement;
+  private spellBarSlots: HTMLButtonElement[] = [];
   private spellButton?: HTMLButtonElement;
   private fullscreenButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
@@ -128,16 +127,22 @@ export class Hud {
     topRight.append(hudWallet);
 
     const bottom = el('div', 'hud-bottom');
-    const spellBar = el('div', 'hud-spell-bar');
-    const activeSpell = el('div', 'hud-active-spell');
-    activeSpell.dataset.testid = 'hud-active-spell';
-    this.activeSpellIcon = el('span', 'hud-active-spell__icon', '✨');
-    this.activeSpellIcon.setAttribute('aria-hidden', 'true');
-    const activeSpellBody = el('div', 'hud-active-spell__body');
-    const activeSpellCaption = el('span', 'hud-active-spell__caption', 'Активное заклинание');
-    this.activeSpellName = el('span', 'hud-active-spell__name', 'Не выбрано');
-    activeSpellBody.append(activeSpellCaption, this.activeSpellName);
-    activeSpell.append(this.activeSpellIcon, activeSpellBody);
+    const spellBar = el('div', 'hud-spellbar');
+    spellBar.dataset.testid = 'hud-spellbar';
+    this.spellBarSlots = [];
+    for (let i = 0; i < worldStore.SPELL_BAR_SIZE; i += 1) {
+      const index = i;
+      const slot = button('', 'hud-spellbar__slot', () => {
+        if ((worldStore.spellBar[index] || '') !== '') {
+          worldStore.selectBarSlot(index);
+        } else {
+          this.actions.onOpenSpells();
+        }
+      });
+      slot.dataset.testid = `hud-spellbar-slot-${index}`;
+      spellBar.append(slot);
+      this.spellBarSlots.push(slot);
+    }
 
     this.spellButton = button('', 'btn hud-spell-btn', () => this.actions.onOpenSpells());
     const spellIcon = el('span', 'hud-nav__icon', '📖');
@@ -146,7 +151,7 @@ export class Hud {
     this.spellButton.dataset.testid = 'hud-spells';
     this.spellButton.setAttribute('aria-label', 'Книга заклинаний');
     this.spellButton.title = 'Книга заклинаний';
-    spellBar.append(activeSpell, this.spellButton);
+    spellBar.append(this.spellButton);
 
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, string, () => void]> = [
@@ -179,7 +184,7 @@ export class Hud {
       document.addEventListener('fullscreenchange', this.onFullscreenChange);
       this.refreshFullscreenButton();
     }
-    bottom.append(spellBar, nav);
+    bottom.append(nav);
 
     this.effectsBox = el('div', 'hud-effects');
     this.promptBox = el('div', 'hud-prompt');
@@ -194,7 +199,7 @@ export class Hud {
 
     this.toastStack = el('div', 'toast-stack');
 
-    hud.append(topLeft, topRight, this.effectsBox, bottom, this.promptBox, this.toastStack);
+    hud.append(topLeft, topRight, this.effectsBox, spellBar, bottom, this.promptBox, this.toastStack);
     this.root.append(hud);
     if (this.actions.paymentsLabel) {
       this.setPayments(this.actions.paymentsLabel, this.actions.paymentsTestId);
@@ -206,6 +211,7 @@ export class Hud {
       worldStore.on('wallet', () => this.refreshWallet()),
       worldStore.on('magic', () => this.refreshMagic()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
+      worldStore.on('spell-bar', () => this.refreshMagic()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
         if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
@@ -254,12 +260,26 @@ export class Hud {
   }
 
   private refreshMagic(): void {
-    const spell = worldStore.getSelectedSpell();
-    const icon = spell ? spell.iconKey : '✨';
-    this.activeSpellIcon.textContent = icon;
-    this.activeSpellName.textContent = spell ? spell.name : 'Не выбрано';
+    const selectedId = worldStore.selectedSpellId;
+    const bar = worldStore.spellBar;
+    for (let i = 0; i < this.spellBarSlots.length; i += 1) {
+      const slot = this.spellBarSlots[i];
+      const spellId = bar[i] || '';
+      const spell = spellId
+        ? worldStore.magic?.spells.find((candidate) => candidate.spellId === spellId && candidate.learned)
+        : undefined;
+      const isActive = Boolean(spell && spell.spellId === selectedId);
+      slot.textContent = spell ? spell.iconKey : '·';
+      slot.classList.toggle('is-active', isActive);
+      slot.classList.toggle('is-empty', !spell);
+      slot.setAttribute('aria-pressed', String(isActive));
+      const label = spell ? `Заклинание: ${spell.name}` : 'Пустая ячейка';
+      slot.setAttribute('aria-label', label);
+      slot.title = spell ? spell.name : 'Пустая ячейка — открыть книгу заклинаний';
+    }
+    const selected = worldStore.getSelectedSpell();
     if (this.spellButton) {
-      const label = spell ? `Книга заклинаний. Выбрано: ${spell.name}` : 'Книга заклинаний';
+      const label = selected ? `Книга заклинаний. Выбрано: ${selected.name}` : 'Книга заклинаний';
       this.spellButton.setAttribute('aria-label', label);
       this.spellButton.title = label;
     }
@@ -484,6 +504,8 @@ export class Hud {
     clear(this.root);
     this.paymentButton = null;
     this.walletEl = null;
+    this.spellBarSlots = [];
+    this.spellButton = undefined;
     this.downedAtMs = null;
     this.downedOverlay = null;
     this.downedCountEl = null;

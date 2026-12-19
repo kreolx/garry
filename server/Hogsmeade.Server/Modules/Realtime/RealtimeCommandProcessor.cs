@@ -765,6 +765,7 @@ public sealed class RealtimeCommandProcessor(
 
             player.LastReceivedInputSeq = input.InputSeq;
             player.PendingInput = input.Clone();
+            player.BroomActive = input.BroomActive;
             player.LastInputAtMs = nowMs;
         }
     }
