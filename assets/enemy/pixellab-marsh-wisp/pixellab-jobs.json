@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a marsh wisp, a small floating spirit mage. Its body is one compact pale cyan flame around a dark hollow face, with two short trailing flame ribbons below and no legs. Use only cyan, muted teal and a few pale pixels; keep the glow blocky and restrained. Idle gently pulses, movement drifts, attack shoots a single small flame forward, and death breaks the flame into a few dim pixels. The front, back and side silhouettes must retain equal visual weight.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "56f569bb-325d-4a8d-b437-80b4ca133567",
+  "create_job_id": "922e7de8-e512-4396-84e6-229f619ab914",
+  "actions": {
+    "idle": {
+      "group_id": "2e5a94ce-67a5-4e73-89d8-5a0fc0077d8d",
+      "job_ids": [
+        "3bb10f5d-e7fe-4917-9fe8-549848a29fdb",
+        "6a5018e3-3ba0-49bc-bb1b-06bdfe0228fc",
+        "2ebb599c-770d-45bd-b244-f0851d25f8a1",
+        "67b3dc71-9a5a-4416-b342-d3433e85f2bd"
+      ]
+    },
+    "walk": {
+      "group_id": "8b3492ca-6d44-4976-9f48-4b1ca9fde2dd",
+      "job_ids": [
+        "a31923f2-2dac-4fb3-9af9-559d0445f73e",
+        "ea8717c2-b854-4821-8f42-062af442d62e",
+        "e5ddfa54-39c8-4087-9abf-e47407daad07",
+        "7ac03637-ef65-4743-9a74-77c64ddd22d5"
+      ]
+    },
+    "attack": {
+      "group_id": "82f1c014-3bdc-4b46-af07-ffba210cf6ee",
+      "job_ids": [
+        "72c3ec7e-7fc3-476d-b674-0c76da7ccf80",
+        "54c2c083-da09-48e0-99a4-d1447d5fdba6",
+        "64fd7f95-cf43-4610-86a7-76a7ed5c1a12",
+        "14926a89-6a6b-4771-b689-9d067ef01645"
+      ]
+    },
+    "death": {
+      "group_id": "b5e87a92-544b-4902-aba5-df7e10616356",
+      "job_ids": [
+        "add5830c-8548-4d12-8100-73cd0a7de2d9",
+        "c7dcf92b-becb-4c02-bf40-fb348cccffcb",
+        "ce147d99-e512-4c1e-875a-66f1d0d8d886",
+        "3d31f57e-3450-4a5b-ae8b-71c84a76ab48"
+      ]
+    }
+  },
+  "completed": true
+}

@@ -21,6 +21,9 @@ export interface InterpolatedPlayer {
   hatColor: string;
   accessoryId: string;
   skinId: string;
+  wandId?: string;
+  modelId?: string;
+  broomId?: string;
   manaCurrent: number;
   manaMax: number;
   manaRegenerationPercentPerMinute: number;
@@ -192,6 +195,9 @@ export class SnapshotInterpolator {
           hatColor: appearance?.hatColor ?? '',
           accessoryId: appearance?.accessoryId ?? '',
           skinId: appearance?.skinId ?? '',
+          wandId: appearance?.wandId ?? 'wand_rowan',
+          modelId: appearance?.modelId ?? 'female',
+          broomId: appearance?.broomId ?? '',
           manaCurrent: nextPlayer.manaCurrent ?? 0,
           manaMax: nextPlayer.manaMax ?? 0,
           manaRegenerationPercentPerMinute: nextPlayer.manaRegenerationPercentPerMinute ?? 0,

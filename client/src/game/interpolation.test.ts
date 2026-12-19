@@ -10,7 +10,7 @@ function player(id: string, x: number, y: number): PlayerState {
     velocity: { x: 0, y: 0 },
     direction: Direction.RIGHT,
     moving: true,
-    appearance: { skinId: 'default', robeColor: 'blue', accessoryId: '', scarfColor: 'ember', hatColor: 'midnight' },
+    appearance: { skinId: 'default', robeColor: 'blue', accessoryId: '', scarfColor: 'ember', hatColor: 'midnight', wandId: 'wand_rowan', modelId: 'female', broomId: '' },
     interiorId: '',
     fencingSessionId: 1n,
     snowballHits: 0n,
@@ -34,6 +34,8 @@ function snapshot(tick: bigint, players: PlayerState[], removed: string[] = []):
     removedPlayerIds: removed,
     removedSnowballIds: [],
     snowUpdates: [],
+    enemies: [],
+    removedEnemyIds: [],
   };
 }
 
@@ -131,6 +133,7 @@ describe('SnapshotInterpolator', () => {
       scarfColor: 'ember',
       hatColor: 'midnight',
       accessoryId: 'none',
+      wandId: 'wand_rowan', modelId: 'female', broomId: '',
     };
     interp.pushSnapshot(snapshot(10n, [first]), 10n, 0);
 
@@ -141,6 +144,9 @@ describe('SnapshotInterpolator', () => {
       scarfColor: 'gold',
       hatColor: 'burgundy',
       accessoryId: 'scarf_frost_knit',
+      wandId: 'wand_elder',
+      modelId: 'male',
+      broomId: 'broom_phoenix',
     };
     interp.pushSnapshot(snapshot(12n, [second]), 12n, 50);
 
@@ -151,6 +157,9 @@ describe('SnapshotInterpolator', () => {
     expect(entity?.scarfColor).toBe('gold');
     expect(entity?.hatColor).toBe('burgundy');
     expect(entity?.accessoryId).toBe('scarf_frost_knit');
+    expect(entity?.wandId).toBe('wand_elder');
+    expect(entity?.modelId).toBe('male');
+    expect(entity?.broomId).toBe('broom_phoenix');
     expect(entity?.skinId).toBe('default');
   });
 

@@ -16,6 +16,9 @@ public sealed class PlayerRuntimeState
         AccessoryId = PlayerAppearanceResolver.DefaultAccessoryId,
         ScarfColor = PlayerAppearanceResolver.DefaultScarfColor,
         HatColor = PlayerAppearanceResolver.DefaultHatColor,
+        WandId = PlayerAppearanceResolver.DefaultWandId,
+        ModelId = PlayerAppearanceResolver.DefaultModelId,
+        BroomId = PlayerAppearanceResolver.DefaultBroomId,
     };
 
     public DistrictKey District { get; set; } = DistrictKey.Default;
@@ -81,6 +84,7 @@ public sealed class PlayerRuntimeState
     public HashSet<string> KnownPlayers { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, PlayerSnapshotMarker> LastSentPlayers { get; } = new(StringComparer.Ordinal);
     public HashSet<string> KnownSnowballs { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> KnownEnemies { get; } = new(StringComparer.Ordinal);
     public ulong LastSnapshotTick { get; set; }
     public SnowVersionTracker SeenSnowChunks { get; set; } = new(256);
     public bool ForceFullSnapshot { get; set; } = true;
@@ -89,8 +93,10 @@ public sealed class PlayerRuntimeState
     public List<SnowballRuntimeState> SnowballBuffer { get; } = new();
     public HashSet<string> CurrentPlayerIdsBuffer { get; } = new(StringComparer.Ordinal);
     public HashSet<string> CurrentSnowballIdsBuffer { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> CurrentEnemyIdsBuffer { get; } = new(StringComparer.Ordinal);
     public List<string> RemovedIdsBuffer { get; } = new();
     public List<string> RemovedSnowballIdsBuffer { get; } = new();
+    public List<string> RemovedEnemyIdsBuffer { get; } = new();
 
     public string SpaceKey => $"{InstanceId}|{InteriorId}";
 
@@ -133,6 +139,9 @@ public sealed class PlayerRuntimeState
         target.Appearance.AccessoryId = Appearance.AccessoryId;
         target.Appearance.ScarfColor = Appearance.ScarfColor;
         target.Appearance.HatColor = Appearance.HatColor;
+        target.Appearance.WandId = Appearance.WandId;
+        target.Appearance.ModelId = Appearance.ModelId;
+        target.Appearance.BroomId = Appearance.BroomId;
         target.InteriorId = InteriorId;
         target.FencingSessionId = FencingSessionId;
         target.SnowballHits = SnowballHits;
@@ -160,6 +169,9 @@ public sealed class PlayerRuntimeState
         Appearance.AccessoryId,
         Appearance.ScarfColor,
         Appearance.HatColor,
+        Appearance.WandId,
+        Appearance.ModelId,
+        Appearance.BroomId,
         ManaCurrent,
         ManaMax,
         ManaRegenerationPercentPerMinute,
@@ -182,6 +194,9 @@ public readonly record struct PlayerSnapshotMarker(
     string AccessoryId,
     string ScarfColor,
     string HatColor,
+    string WandId,
+    string ModelId,
+    string BroomId,
     double ManaCurrent,
     double ManaMax,
     double ManaRegenerationPercentPerMinute,
@@ -240,6 +255,8 @@ public sealed class InstanceSimulation(string instanceId, DistrictKey district)
     public object Gate { get; } = new();
     public Dictionary<string, PlayerRuntimeState> Members { get; } = new(StringComparer.Ordinal);
     public List<SnowballRuntimeState> Snowballs { get; } = new();
+    public Dictionary<string, EnemyRuntimeState> Enemies { get; } = new(StringComparer.Ordinal);
+    public bool EnemiesInitialized { get; set; }
     public Dictionary<string, string> SeatOccupants { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> SeatByPlayer { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, SpatialHashGrid> Grids { get; } = new(StringComparer.Ordinal);

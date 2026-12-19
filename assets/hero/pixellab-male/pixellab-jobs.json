@@ -1,0 +1,107 @@
+{
+  "prompt": "Create one adult wizard game hero with a friendly determined face, short brown hair visible beneath the hat, a simple floor-length navy wizard robe, one midnight-blue pointed wizard hat, plain dark boots and one slim brown rowan wand held in his right hand. Keep the robe and hat shapes simple so they can be separated into equipment layers.\n\nRender as deliberately simple retro pixel art matching the supplied thorn wolf style reference: chunky readable silhouette, 12–16 colors, large flat color clusters, dark pixel outlines, sparse rough detail and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, gradients, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "source_character_id": "b50dbf09-5256-4d7a-a42e-6c5345288a1d",
+  "source_job_id": "8b5874f5-e0f1-416b-9fc8-a7f67456ef30",
+  "base_character_id": "c9704f81-280b-43de-a9ae-94aba43db611",
+  "paperdoll_job_id": "94d54b45-8e24-4b34-b846-4a60d3688536",
+  "default_items": {
+    "robe": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+    "hat": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+    "wand": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item"
+  },
+  "actions": {
+    "idle": {
+      "group_id": "e3572bbd-ed1f-479f-a7eb-cd80030f0c5f",
+      "job_ids": [
+        "3bb09582-6aca-44bb-beab-e6f43d30f3c6",
+        "e462ab9e-1858-4a34-a846-66976dc505f7",
+        "f65929ec-d441-4954-81f0-f73c6a74c83d",
+        "912d47d7-2f49-40da-9e71-2e8c4462ce08"
+      ],
+      "dress_job_id": "14f5ece4-6d36-4ba4-9b5a-51ca33b8a36a"
+    },
+    "walk": {
+      "group_id": "0837dace-78cd-40e7-a186-2e483261b2e3",
+      "job_ids": [
+        "c1e6a6e1-f713-4bd2-8f0b-2d0455b1c85a",
+        "0ab21cce-044f-49c6-b377-f5d7d24b18e8",
+        "78603308-3ed7-4ab1-a909-023421c58b20",
+        "1cfe90f4-ae3c-4f17-86ba-430a38c71204"
+      ],
+      "dress_job_id": "a2e583b8-9972-4f29-ad28-664ca88fa05c"
+    },
+    "attack": {
+      "group_id": "b183ca21-bb3f-4127-abad-c5371333bc12",
+      "job_ids": [
+        "78259254-1db1-43ca-85db-1edb552c8221",
+        "f181e91c-2125-4d54-a8b3-0321a8007990",
+        "1d3273c6-7cde-4f92-9cd2-01a7a1916539",
+        "691d4a71-7410-4940-979f-d9d2ca3984f9"
+      ],
+      "dress_job_id": "dba8e688-e645-4e99-a433-1b0abd2a800a"
+    },
+    "death": {
+      "group_id": "b6097872-af26-41ec-9d9a-1e5d71c5db26",
+      "job_ids": [
+        "cf2dc86b-e65d-40f9-ad6f-0dc1134b2312",
+        "3f0ae22e-7a8d-4423-b07f-1aacd2e3f21b",
+        "51067a0f-a710-4589-8df7-688f170f1a68",
+        "44cc56a6-883a-4e1f-80f3-c9a093019615"
+      ],
+      "dress_job_id": "908adad0-486e-4798-9f4f-7685104d2bc2"
+    },
+    "broom": {
+      "group_id": "aa953d15-fcd2-41be-b206-57f1a62da246",
+      "job_ids": [
+        "6b74fc09-f342-4868-a3e7-2a33055f19e8",
+        "0cffca66-30bc-41f4-83d8-7c4f09ed592a",
+        "eb28476c-1e5b-40cd-9694-397cae0a22cb",
+        "717dd09c-10c7-4a88-a8d8-01c24de963ee"
+      ],
+      "dress_job_id": "f56697d4-3af3-48d5-bcd8-70d83c967fb1"
+    }
+  },
+  "robes": {
+    "navy": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+    "festive_burgundy": "09a94a94-75c0-4819-be22-2b0736f26908",
+    "emerald": "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+    "plum": "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+    "midnight_snow": "3f892f25-d9e9-4bf1-8685-c69e69b8d322"
+  },
+  "hats": {
+    "midnight": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+    "burgundy": "de395999-abd4-4a58-8a68-2146b28e6333",
+    "forest": "54fff401-6595-4487-8eb7-498db9d235f2",
+    "plum": "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+    "snow": "bc32958d-0262-4789-a7fb-fd9ded4a4289"
+  },
+  "wands": {
+    "rowan": "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+    "willow": "014d9532-158d-43b1-a066-fae9a443586e",
+    "holly": "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+    "yew": "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+    "elder": "b67126b2-0afe-4455-8e5b-0a1d9207cd24"
+  },
+  "completed": true,
+  "brooms": {
+    "oak": "f316191e-6d1d-4119-82de-dfeac020b6be",
+    "frost": "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+    "emerald": "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+    "nocturne": "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+    "phoenix": "6c36fd70-c48e-4a17-a705-009519e7472e"
+  },
+  "broom_generation_jobs": {
+    "oak": "c4e67121-9a1a-4fe3-b61e-9ce94e40a7bc",
+    "frost": "997639a2-9de4-486a-9760-a3ede8ae879d",
+    "emerald": "2e7d9dcf-ecc3-48e2-89b2-ab5ffa06169f",
+    "nocturne": "dec83805-ca2f-4f62-8311-422fd586e5a9",
+    "phoenix": "2a2e3ab3-1794-4270-9d9c-b46fc1f83598"
+  },
+  "broom_dress_jobs": {
+    "oak": "a28f32cf-c4bd-45b2-9153-20564244aa5f",
+    "frost": "907e43f2-82f6-4441-97bf-bf816909b443",
+    "emerald": "059f9cd7-9df6-45ea-bfd7-338e8ea05e93",
+    "nocturne": "f7ee4fa6-abc8-4a55-91e4-34f6accc0c46",
+    "phoenix": "1d5cdb94-0070-451d-aa70-25a0f4779391"
+  }
+}

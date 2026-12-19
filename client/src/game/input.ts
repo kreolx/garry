@@ -17,6 +17,7 @@ export interface InputCallbacks {
   onToggleMenu: () => void;
   onToggleInventory: () => void;
   onToggleSpellbook: () => void;
+  onToggleBroom: () => void;
   onInteract: () => void;
   onSpellCast: () => void;
 }
@@ -115,12 +116,14 @@ export class GameInputController {
         M: Phaser.Input.Keyboard.KeyCodes.M,
         I: Phaser.Input.Keyboard.KeyCodes.I,
         B: Phaser.Input.Keyboard.KeyCodes.B,
+        F: Phaser.Input.Keyboard.KeyCodes.F,
       }) as Record<string, Phaser.Input.Keyboard.Key>;
       this.bindKeyDown('E', () => { this.interactQueued = true; });
       this.bindKeyDown('ESC', () => this.callbacks.onEscape());
       this.bindKeyDown('M', () => this.callbacks.onToggleMenu());
       this.bindKeyDown('I', () => this.callbacks.onToggleInventory());
       this.bindKeyDown('B', () => this.callbacks.onToggleSpellbook());
+      this.bindKeyDown('F', () => this.callbacks.onToggleBroom());
     }
 
     scene.input.on('pointermove', this.onPointerMove, this);

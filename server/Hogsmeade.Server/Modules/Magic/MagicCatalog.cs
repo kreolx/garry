@@ -53,6 +53,7 @@ public static class MagicCatalog
     public const string CategoryJoke = "joke";
     public const string CategoryDamage = "damage";
     public const string CategoryHealing = "healing";
+    public const string CategoryProtection = "protection";
     public const double DefaultMaxHealth = 100.0;
 
     public static readonly IReadOnlyList<WandDefinition> Wands =
@@ -178,7 +179,7 @@ public static class MagicCatalog
 
     private static IReadOnlyList<SpellDefinition> BuildSpells()
     {
-        var spells = new List<SpellDefinition>(71)
+        var spells = new List<SpellDefinition>(75)
         {
             Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12, 3),
             Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60, 8),
@@ -292,6 +293,11 @@ public static class MagicCatalog
             Heal("anapneo", "Анапнео — глоток воздуха", "Прочищает дыхание и восстанавливает силы.", "🌬️", "heal_breath", "castle_healing", "castle", 18, 1600, 4f, 16f, 9, 146),
             Heal("rennervate", "Реннервейт — пробуждение", "Возвращает в сознание и лечит союзника рядом с прицелом.", "✨", "heal_revive", "castle_healing", "castle", 28, 2200, 5f, 24f, 13, 147),
             Heal("protego", "Протего — щит", "Защитный барьер лечит выбранного союзника или себя.", "🛡️", "heal_shield", "castle_healing", "castle", 32, 2600, 6f, 20f, 15, 148),
+
+            Protection("protego_maxima", "Протего Максима", "Создаёт яркий золотой защитный купол вокруг заклинателя.", "🛡️", "shield_gold", 149),
+            Protection("serpens_ward", "Змеиный заслон", "Окружает заклинателя изумрудным защитным узором.", "🐍", "shield_green", 150),
+            Protection("pufenduy_guard", "Щит верного барсука", "Поднимает стойкий янтарный барьер перед заклинателем.", "🦡", "shield_amber", 151),
+            Protection("hufflpaf_ward", "Воздушный купол", "Собирает синюю воздушную стену вокруг заклинателя.", "🌬️", "shield_blue", 152),
         ]);
 
         return spells;
@@ -338,6 +344,15 @@ public static class MagicCatalog
         uint manaCost,
         uint maxManaBonus) =>
         new(id, name, description, icon, effect, teacherId, biome, priceGalleons, cooldownMs, durationSeconds, power, manaCost, maxManaBonus, CategoryHealing);
+
+    private static SpellDefinition Protection(
+        string id,
+        string name,
+        string description,
+        string icon,
+        string effect,
+        uint maxManaBonus) =>
+        new(id, name, description, icon, effect, string.Empty, "village", 12, 2200, 6f, 1f, 8, maxManaBonus, CategoryProtection);
 
     private static IReadOnlyList<ShopItemDto> BuildShopItems()
     {

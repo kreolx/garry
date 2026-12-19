@@ -1,0 +1,50 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a ghost of a ruined tower, a floating medieval spirit in a tattered hooded robe. Use a desaturated blue-gray silhouette, a dark empty hood, two pale eye pixels and a torn tapering lower body instead of legs. Add one broken stone chain link motif on the chest, without ornate fabric detail. Attack reaches forward with both spectral hands; death dissolves the robe from bottom to top into a few square wisps. Keep the hood and body size stable in all directions.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "b93babd0-9db7-4395-a2a1-8d61d7f7070a",
+  "create_job_id": "2cd1d83c-58e3-4c8b-96bd-bf420e1acf6e",
+  "actions": {
+    "idle": {
+      "group_id": "93f849d8-9029-4319-9a8f-8669908c3bdf",
+      "job_ids": [
+        "2d58834d-d17c-4546-acd7-ed12c40d5fd2",
+        "38e7c2f5-1321-4b1a-ab0e-71ed67f2515a",
+        "ab7c19f3-4890-4a64-960e-a137f5df7495",
+        "dbbf9815-5646-4f95-88d1-38d5f3c2deb4",
+        "add0c7d0-fe7b-488f-b858-3576f5fd3060",
+        "971beeb3-bf4d-462a-a92d-0eb7ac6189ba"
+      ],
+      "group_ids": [
+        "951ae15e-a979-4dde-a4db-b478a4a42426",
+        "93f849d8-9029-4319-9a8f-8669908c3bdf"
+      ]
+    },
+    "walk": {
+      "group_id": "4289c681-0b80-4472-846a-801f3860fb27",
+      "job_ids": [
+        "be105124-12e4-4d70-beed-e3efb5d162cc",
+        "e403e311-05c2-48e2-b10e-781e62b47908",
+        "a13e5a91-199a-49e5-8540-444d2a4d81a0",
+        "b2d384d2-c44a-4e67-8f66-d51f0f597ebf"
+      ]
+    },
+    "attack": {
+      "group_id": "e87b4f23-c6d8-42e9-9baf-b91dabf2cc47",
+      "job_ids": [
+        "89e359ee-553c-4ea7-a81f-3debd0f13aa0",
+        "3aae9817-256c-4fda-b009-fbb40189d07e",
+        "85de6629-5522-4f68-9bf9-e0a51ad3cbc8",
+        "c7b9855d-5379-4c52-a4d9-8359a0b2981f"
+      ]
+    },
+    "death": {
+      "group_id": "733a5df6-dec1-4fb2-9a67-ff3d687ff268",
+      "job_ids": [
+        "5a624463-ede2-44a1-a20f-8648b65de968",
+        "f3d00ae2-35e8-4115-a220-4061d40488b4",
+        "b45527cb-8b6e-499e-ae4b-5792e9e033a1",
+        "046d3f1d-6c16-4d36-9706-e077472f5343"
+      ]
+    }
+  },
+  "completed": true
+}

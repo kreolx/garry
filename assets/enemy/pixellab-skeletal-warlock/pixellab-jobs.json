@@ -1,0 +1,45 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a skeletal warlock in a ragged dark plum robe. Give it a large readable skull, simple ivory bone hands, a black staff topped by one small glowing green skull and no exposed intricate rib detail. Attack raises the staff and releases one angular green bolt; death drops the staff and leaves a separate skull beside a collapsed robe. Preserve the skull size, robe length and staff position across all four views.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "7b5c95c7-f575-469d-97a8-e76132b12c24",
+  "create_job_id": "0b87144b-9214-42a0-84cc-8eb69d90f4cd",
+  "actions": {
+    "idle": {
+      "group_id": "f828c564-4960-4130-b6d2-12a947f7d0cc",
+      "job_ids": [
+        "c2f94cee-687c-4707-8fe5-4d126833b337",
+        "cff443b1-3d97-4379-8b36-3a9e6baedc71",
+        "d7ee282f-c173-45e3-9528-aba7244bb69d",
+        "48915332-2e66-4d1e-8aba-d21bf53106d6"
+      ]
+    },
+    "walk": {
+      "group_id": "1d558719-0714-4178-bf51-bdab50a97960",
+      "job_ids": [
+        "d2c4aeb4-71ac-4d2c-ad5b-17df71a2b491",
+        "d10996f1-26ac-454d-9d42-4316a1768e8f",
+        "6afb4c0e-420d-46cc-82b8-9e04c07db707",
+        "61dde4a7-61af-43aa-ae42-6a1532216abf"
+      ]
+    },
+    "attack": {
+      "group_id": "8deb41e5-a957-455e-86dd-3a73ea7919cb",
+      "job_ids": [
+        "5bf6921c-ceb4-4973-a76a-3c515e262e0b",
+        "9dfb47dd-8d84-4f21-b145-b1e21d5bcee4",
+        "d3220f0e-db60-478c-a332-ca4c1992a434",
+        "5bff0395-0e0d-4c91-9869-7fe5e7837a06"
+      ]
+    },
+    "death": {
+      "group_id": "25f18981-767c-4601-8477-0f31cce84f82",
+      "job_ids": [
+        "21624a54-26cc-4e12-84c7-6f26d5bcc55a",
+        "3019e303-2693-4187-a3be-c8bcfb329ca5",
+        "5b6de3d8-60f0-42aa-89a3-d94ce285472d",
+        "ca157cfc-7273-414e-bda0-7704bcdf93be"
+      ]
+    }
+  },
+  "completed": true,
+  "postprocess": "single-character-crop"
+}

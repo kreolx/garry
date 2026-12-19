@@ -28,13 +28,14 @@ public sealed class WardrobeCosmeticsTests
     {
         var catalog = new ServerShopCatalog();
 
-        Assert.Equal(5UL, catalog.CatalogVersion);
+        Assert.Equal(6UL, catalog.CatalogVersion);
         Assert.Contains("robe_color", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("scarf_color", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("hat_color", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("skin_id", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("accessory_id", ServerShopCatalog.CosmeticSlots);
         Assert.Contains("wand_trail", ServerShopCatalog.CosmeticSlots);
+        Assert.Contains("broom_id", ServerShopCatalog.CosmeticSlots);
     }
 
     [Theory]
@@ -48,6 +49,7 @@ public sealed class WardrobeCosmeticsTests
     [InlineData("hat_forest", "hat_color", "forest", 30L)]
     [InlineData("hat_plum", "hat_color", "plum", 35L)]
     [InlineData("hat_snow", "hat_color", "snow", 40L)]
+    [InlineData("broom_oak", "broom_id", "oak", 40L)]
     public void Catalog_ContainsNewWardrobeCosmetic_WithExpectedMetadata(
         string itemId,
         string expectedSlot,

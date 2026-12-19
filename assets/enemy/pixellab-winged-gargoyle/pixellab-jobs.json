@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a stone gargoyle with a crouched four-limbed body, two large bat wings, small horns and a short tail. Use cold gray clusters and three darker crack marks, avoiding intricate masonry texture. Its claws remain on the ground during idle and movement; only the attack shows a short forward pounce with wings spread. Death folds the wings and breaks off one horn beside the collapsed body. Keep both wings and all four limbs visible and consistent in every projection.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "acb716e0-60a8-4072-9666-da376809efcf",
+  "create_job_id": "f6deef14-a5d3-44f1-ad3b-963df76f6fa1",
+  "actions": {
+    "idle": {
+      "group_id": "4008c861-b1fe-48bb-8cca-a6ff5380ca6c",
+      "job_ids": [
+        "586751c0-e721-42b5-be21-562362e7b174",
+        "d2b5b441-ac2d-40d1-a09b-0de264df0f0b",
+        "123a05d2-2576-4c05-a3ed-9ecd04e2ecb7",
+        "dea8513e-f461-4952-b1c7-e40627b2fff8"
+      ]
+    },
+    "walk": {
+      "group_id": "9acf2454-d940-4c96-8b74-3877c6c922ee",
+      "job_ids": [
+        "c7c121aa-276e-4e33-bbde-97b0c3cae46a",
+        "3036e022-98bb-4ab6-824c-c66487e0f927",
+        "ab943db0-ba5b-43ed-b8c0-1b66b397afee",
+        "88c071c8-f260-4dec-ba46-c5f84be85bef"
+      ]
+    },
+    "attack": {
+      "group_id": "d611d624-a5fd-4ab4-92c1-4cdd5435553f",
+      "job_ids": [
+        "fd510b3c-6bd9-4221-a2f7-a141ae096a60",
+        "ce937397-920b-4759-9755-920ef07a8219",
+        "1b610e46-970e-44ef-b89d-0c53c0d8e79e",
+        "d42a7783-7324-448e-87d2-5cc779f64d19"
+      ]
+    },
+    "death": {
+      "group_id": "bbf797cc-f80d-405d-ba4d-0d7b4129dd45",
+      "job_ids": [
+        "ebf430b3-723d-472a-a35d-710e47e82021",
+        "c2498fc9-7601-43ec-8514-f335772deceb",
+        "10efb079-34ae-4c63-ac4e-d05dbb2f757b",
+        "765c4a17-1670-4505-841e-07cc6c01989e"
+      ]
+    }
+  },
+  "completed": true
+}

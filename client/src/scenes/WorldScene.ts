@@ -3,6 +3,7 @@ import {
   BuildingStyle,
   Direction,
   DoorDescriptor,
+  EnemyAnimation,
   InteractionKind,
   NpcDescriptor,
   SeatDescriptor,
@@ -20,6 +21,8 @@ import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
 import { FootstepController, footstepSurfaceAt } from '../game/footsteps';
 import { estimateMana } from '../game/mana';
+import { enemyTextureKey, resolveEnemyDefinition } from '../game/enemies';
+import { heroTextureKey, normalizeHeroBroom, normalizeHeroGender, normalizeHeroWand, resolveHeroAction, type HeroGender, type HeroLayer } from '../game/hero';
 import {
   createBrowserProbeHost,
   parseRendererOverride,
@@ -74,9 +77,13 @@ interface DesiredOutdoorNpc {
 
 interface PlayerView {
   container: Phaser.GameObjects.Container;
-  sprite: Phaser.GameObjects.Sprite;
-  scarfLayer: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Graphics;
+  gender: HeroGender;
+  baseLayer: Phaser.GameObjects.Sprite;
+  robeLayer: Phaser.GameObjects.Sprite;
   hatLayer: Phaser.GameObjects.Sprite;
+  wandLayer: Phaser.GameObjects.Sprite;
+  broomLayer: Phaser.GameObjects.Sprite;
   nameText: Phaser.GameObjects.Text;
   hitsText: Phaser.GameObjects.Text;
   foam: Phaser.GameObjects.Image;
@@ -87,6 +94,17 @@ interface PlayerView {
   currentAnim: string;
   lastX: number;
   lastY: number;
+}
+
+interface EnemyView {
+  container: Phaser.GameObjects.Container;
+  shadow: Phaser.GameObjects.Graphics;
+  sprite: Phaser.GameObjects.Sprite;
+  healthGraphics: Phaser.GameObjects.Graphics;
+  animationSignature: string;
+  healthSignature: string;
+  targetX: number;
+  targetY: number;
 }
 
 interface SpellEffectView {
@@ -132,6 +150,9 @@ export class WorldScene extends Phaser.Scene {
   private readonly footsteps = new FootstepController();
 
   private readonly playerViews = new Map<string, PlayerView>();
+  private readonly enemyViews = new Map<string, EnemyView>();
+  private readonly heroAttackUntil = new Map<string, number>();
+  private localBroomActive = false;
   private readonly outdoorNpcs = new Map<string, NpcView>();
   private readonly outdoorNpcLastUsedAt = new Map<string, number>();
   private readonly desiredOutdoorNpcs = new Map<string, DesiredOutdoorNpc>();
@@ -226,8 +247,23 @@ export class WorldScene extends Phaser.Scene {
       onToggleMenu: () => this.hooks.onToggleMenu(),
       onToggleInventory: () => this.hooks.onToggleInventory(),
       onToggleSpellbook: () => this.hooks.onToggleSpellbook(),
+      onToggleBroom: () => {
+        const broomId = worldStore.selfState?.appearance?.broomId || worldStore.equippedCosmetics.broom_id;
+        if (!normalizeHeroBroom(broomId)) {
+          worldStore.emit('notice', { message: 'Сначала купите и наденьте метлу из магазина.', tone: 'warning' });
+          return;
+        }
+        this.localBroomActive = !this.localBroomActive;
+        worldStore.emit('notice', {
+          message: this.localBroomActive ? 'Метла включена: анимация полёта.' : 'Полёт на метле завершён.',
+          tone: 'info',
+        });
+      },
       onInteract: () => this.performInteraction(),
-      onSpellCast: () => this.audio.play('spell'),
+      onSpellCast: () => {
+        this.heroAttackUntil.set(worldStore.playerId, performance.now() + 800);
+        this.audio.play('spell');
+      },
     });
 
     this.unsubscribers.push(
@@ -278,6 +314,7 @@ export class WorldScene extends Phaser.Scene {
         void hits;
       }),
       worldStore.on('spell-effect', (effect) => {
+        this.heroAttackUntil.set(effect.ownerPlayerId, performance.now() + 800);
         const pos = vec2OrZero(effect.position);
         const frame = effect.effectKey.startsWith('damage_') || effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
           : effect.effectKey.startsWith('heal_') ? 'fx_sparkle'
@@ -339,6 +376,7 @@ export class WorldScene extends Phaser.Scene {
     this.interpolatorSample(now);
     this.syncOutdoorNpcsProgress(now);
     this.renderPlayers(dt, now);
+    this.renderEnemies(dt);
     this.renderSnowballs();
     this.renderSpellEffects();
     this.updateParticles(dt);
@@ -408,6 +446,19 @@ export class WorldScene extends Phaser.Scene {
         text: view.manaText.text,
         visible: view.manaText.visible,
       })),
+      heroPlayers: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
+        playerId,
+        baseTexture: view.baseLayer.texture.key,
+        robeTexture: view.robeLayer.texture.key,
+        hatTexture: view.hatLayer.texture.key,
+        wandTexture: view.wandLayer.texture.key,
+        broomTexture: view.broomLayer.texture.key,
+        broomVisible: view.broomLayer.visible,
+        shadowVisible: view.shadow.visible,
+        shadowAlpha: view.shadow.alpha,
+        animation: view.baseLayer.anims.currentAnim?.key ?? '',
+      })),
+      broomActive: this.localBroomActive,
     };
   }
 
@@ -711,11 +762,17 @@ export class WorldScene extends Phaser.Scene {
         facing,
         moving && !worldStore.seatId,
         appearance,
+        worldStore.magic?.activeWandId ?? selfState?.appearance?.wandId,
+        normalizeHeroGender(selfState?.appearance?.modelId),
+        selfState?.appearance?.broomId || worldStore.equippedCosmetics.broom_id,
         worldStore.seatId,
         Number(selfState?.snowballHits ?? 0n),
         localInterior,
         manaView?.currentMana ?? 0,
         manaView?.maxMana ?? 0,
+        selfState?.healthCurrent ?? 100,
+        this.localBroomActive,
+        now,
       );
       const stepSurface = this.footsteps.update(
         selfPos,
@@ -752,11 +809,17 @@ export class WorldScene extends Phaser.Scene {
         player.direction,
         player.moving && !player.seatId,
         appearance,
+        player.wandId,
+        normalizeHeroGender(player.modelId),
+        player.broomId,
         player.seatId,
         Number(player.snowballHits),
         player.interiorId,
         currentMana,
         player.manaMax,
+        player.healthCurrent,
+        false,
+        now,
       );
     }
 
@@ -776,36 +839,53 @@ export class WorldScene extends Phaser.Scene {
     direction: Direction,
     moving: boolean,
     appearance: ResolvedAppearance,
+    wandId: string | undefined,
+    gender: HeroGender,
+    broomId: string | undefined,
     seatId: string,
     hits: number,
     interiorId: string,
     manaCurrent: number,
     manaMax: number,
+    healthCurrent: number,
+    broomActive: boolean,
+    nowMs: number,
   ): void {
     let view = this.playerViews.get(id);
+    if (view && view.gender !== gender) {
+      view.container.destroy();
+      this.playerViews.delete(id);
+      view = undefined;
+    }
     if (!view) {
-      const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'char_body_navy_down_idle').setOrigin(0.5, 0.92);
-      const scarfLayer = this.add.sprite(0, 0, ATLAS_KEY, 'char_scarf_ember_down_idle').setOrigin(0.5, 0.92);
-      const hatLayer = this.add.sprite(0, 0, ATLAS_KEY, 'char_hat_midnight_down_idle').setOrigin(0.5, 0.92);
+      const shadow = createGroundShadow(this, 52, 15);
+      const createLayer = (key: string) => this.add.sprite(0, 0, key, 0)
+        .setOrigin(0.5, 0.82)
+        .setScale(0.75);
+      const baseLayer = createLayer(heroTextureKey(gender, 'base', 'base', 'down', 'idle'));
+      const robeLayer = createLayer(heroTextureKey(gender, 'robe', 'navy', 'down', 'idle'));
+      const hatLayer = createLayer(heroTextureKey(gender, 'hat', 'midnight', 'down', 'idle'));
+      const wandLayer = createLayer(heroTextureKey(gender, 'wand', 'rowan', 'down', 'idle'));
+      const broomLayer = createLayer(heroTextureKey(gender, 'broom', 'oak', 'down', 'broom')).setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
-      const nameText = this.add.text(0, -50, name, {
+      const nameText = this.add.text(0, -66, name, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: id === worldStore.playerId ? '11px' : '10px',
         color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const hitsText = this.add.text(0, -88, '', {
+      const hitsText = this.add.text(0, -100, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         color: '#93c5fd',
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const foam = this.add.image(2, -27, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
-      const scarf = this.add.image(0, -21, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
+      const foam = this.add.image(2, -38, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
+      const scarf = this.add.image(0, -32, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
       const manaGraphics = this.add.graphics();
-      const manaText = this.add.text(0, -74, '', {
+      const manaText = this.add.text(0, -86, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         fontStyle: 'bold',
@@ -813,12 +893,16 @@ export class WorldScene extends Phaser.Scene {
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const container = this.add.container(x, y, [sprite, scarfLayer, hatLayer, scarf, foam, nameText, hitsText, manaGraphics, manaText]);
+      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, manaText]);
       view = {
         container,
-        sprite,
-        scarfLayer,
+        shadow,
+        gender,
+        baseLayer,
+        robeLayer,
         hatLayer,
+        wandLayer,
+        broomLayer,
         nameText,
         hitsText,
         foam,
@@ -853,48 +937,50 @@ export class WorldScene extends Phaser.Scene {
         const g = view.manaGraphics;
         g.clear();
         g.fillStyle(0x0f172a, 0.82);
-        g.fillRoundedRect(-28, -72, 56, 7, 3.5);
+        g.fillRoundedRect(-28, -84, 56, 7, 3.5);
         g.lineStyle(1, 0x93c5fd, 0.55);
-        g.strokeRoundedRect(-28, -72, 56, 7, 3.5);
+        g.strokeRoundedRect(-28, -84, 56, 7, 3.5);
         const fillWidth = 54 * (percent / 100);
         if (fillWidth > 0.5) {
           g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
-          g.fillRoundedRect(-27, -71, fillWidth, 5, 2.5);
+          g.fillRoundedRect(-27, -83, fillWidth, 5, 2.5);
         }
       }
     }
 
-    const { robeColor, scarfColor, hatColor } = appearance;
+    const { robeColor, hatColor } = appearance;
     const dirName = directionToName(direction);
-    const layers = [
-      { sprite: view.sprite, prefix: 'body', colorKey: robeColor },
-      { sprite: view.scarfLayer, prefix: 'scarf', colorKey: scarfColor },
-      { sprite: view.hatLayer, prefix: 'hat', colorKey: hatColor },
+    const wand = normalizeHeroWand(wandId);
+    const broom = normalizeHeroBroom(broomId);
+    const action = resolveHeroAction(
+      healthCurrent,
+      broomActive && Boolean(broom),
+      (this.heroAttackUntil.get(id) ?? 0) > nowMs,
+      moving && !seatId,
+    );
+    const layers: Array<{ sprite: Phaser.GameObjects.Sprite; layer: HeroLayer; variant: string }> = [
+      { sprite: view.baseLayer, layer: 'base', variant: 'base' },
+      { sprite: view.robeLayer, layer: 'robe', variant: robeColor },
+      { sprite: view.hatLayer, layer: 'hat', variant: hatColor },
+      { sprite: view.wandLayer, layer: 'wand', variant: wand },
     ];
-    if (seatId) {
-      if (view.currentAnim !== '') {
-        for (const layer of layers) layer.sprite.stop();
-        view.currentAnim = '';
-      }
+    if (action === 'broom' && broom) {
+      layers.push({ sprite: view.broomLayer, layer: 'broom', variant: broom });
+    }
+    const animKey = `${dirName}:${action}:${robeColor}:${hatColor}:${wand}:${broom}`;
+    if (view.currentAnim !== animKey) {
       for (const layer of layers) {
-        layer.sprite.setFrame(`char_${layer.prefix}_${layer.colorKey}_${dirName}_sit`);
+        layer.sprite.play(heroTextureKey(gender, layer.layer, layer.variant, dirName, action));
       }
-    } else if (moving) {
-      const animKey = `${robeColor}:${scarfColor}:${hatColor}:${dirName}`;
-      if (view.currentAnim !== animKey) {
-        for (const layer of layers) {
-          layer.sprite.play(`walk_${layer.prefix}_${layer.colorKey}_${dirName}`);
-        }
-        view.currentAnim = animKey;
-      }
+      view.currentAnim = animKey;
+    }
+    view.broomLayer.setVisible(action === 'broom' && Boolean(broom));
+    if (action === 'broom') {
+      view.shadow.setAlpha(0.38).setScale(1.15, 0.78).setPosition(0, 7);
+    } else if (action === 'death') {
+      view.shadow.setAlpha(0.45).setScale(1.3, 0.82).setPosition(0, 4);
     } else {
-      if (view.currentAnim !== '') {
-        for (const layer of layers) layer.sprite.stop();
-        view.currentAnim = '';
-      }
-      for (const layer of layers) {
-        layer.sprite.setFrame(`char_${layer.prefix}_${layer.colorKey}_${dirName}_idle`);
-      }
+      view.shadow.setAlpha(1).setScale(1).setPosition(0, 4);
     }
 
     const hasFoam = id === worldStore.playerId && this.foamUntil > performance.now();
@@ -902,6 +988,91 @@ export class WorldScene extends Phaser.Scene {
     const hasFrostScarf = appearance.accessoryId === 'scarf_frost_knit';
     view.scarf.setVisible(hasFrostScarf && !seatId);
     void interiorId;
+  }
+
+  private renderEnemies(dt: number): void {
+    const activeIds = new Set<string>();
+    const blend = 1 - Math.exp(-dt * 14);
+    for (const [id, enemy] of worldStore.enemies) {
+      if ((enemy.interiorId || '') !== worldStore.interiorId) continue;
+      activeIds.add(id);
+      const position = vec2OrZero(enemy.position);
+      const definition = resolveEnemyDefinition(enemy.enemyKind);
+      const textureKind = this.anims.exists(enemyTextureKey(enemy.enemyKind, 'left', 'idle'))
+        ? enemy.enemyKind
+        : 'thorn_wolf';
+      let view = this.enemyViews.get(id);
+      if (!view) {
+        const shadow = createGroundShadow(this, definition.boss ? 76 : 50, definition.boss ? 20 : 15);
+        const sprite = this.add.sprite(0, 0, enemyTextureKey(textureKind, 'left', 'idle'), 0)
+          .setOrigin(0.5, 0.82)
+          .setScale(definition.scale);
+        const nameText = this.add.text(0, definition.boss ? -82 : -66, definition.displayName, {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '10px',
+          color: '#fecaca',
+          stroke: '#0f172a',
+          strokeThickness: 3,
+        }).setOrigin(0.5, 1).setResolution(Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality)));
+        const healthGraphics = this.add.graphics();
+        const container = this.add.container(position.x, position.y, [shadow, sprite, nameText, healthGraphics]);
+        view = {
+          container,
+          shadow,
+          sprite,
+          healthGraphics,
+          animationSignature: '',
+          healthSignature: '',
+          targetX: position.x,
+          targetY: position.y,
+        };
+        this.enemyViews.set(id, view);
+      }
+
+      view.targetX = position.x;
+      view.targetY = position.y;
+      const x = Phaser.Math.Linear(view.container.x, view.targetX, blend);
+      const y = Phaser.Math.Linear(view.container.y, view.targetY, blend);
+      view.container.setPosition(x, y).setDepth(worldDepth(y));
+      const animation = enemy.animation === EnemyAnimation.ATTACK ? 'attack'
+        : enemy.animation === EnemyAnimation.DEATH ? 'death'
+          : enemy.animation === EnemyAnimation.WALK ? 'walk' : 'idle';
+      const textureDirection = enemy.direction === Direction.UP ? 'up'
+        : enemy.direction === Direction.DOWN ? 'down'
+          : enemy.direction === Direction.RIGHT ? 'right' : 'left';
+      const signature = `${textureKind}:${textureDirection}:${animation}:${enemy.animationStartedServerTick}`;
+      if (view.animationSignature !== signature) {
+        view.sprite.play(enemyTextureKey(textureKind, textureDirection, animation));
+        view.animationSignature = signature;
+      }
+
+      if (animation === 'death') {
+        view.shadow.setAlpha(0.4).setScale(1.3, 0.82);
+      } else {
+        view.shadow.setAlpha(1).setScale(1);
+      }
+
+      const current = Math.max(0, enemy.healthCurrent);
+      const maximum = Math.max(1, enemy.healthMax);
+      const percent = Math.min(1, current / maximum);
+      const healthSignature = `${current}/${maximum}`;
+      if (view.healthSignature !== healthSignature) {
+        view.healthSignature = healthSignature;
+        view.healthGraphics.clear();
+        const healthY = definition.boss ? -74 : -58;
+        view.healthGraphics.fillStyle(0x0f172a, 0.85);
+        view.healthGraphics.fillRoundedRect(-27, healthY, 54, 7, 3);
+        view.healthGraphics.fillStyle(percent > 0.3 ? 0xef4444 : 0xfbbf24, 1);
+        if (percent > 0) view.healthGraphics.fillRoundedRect(-26, healthY + 1, 52 * percent, 5, 2);
+      }
+    }
+
+    for (const [id, view] of this.enemyViews) {
+      if (!activeIds.has(id)) {
+        view.container.destroy();
+        this.enemyViews.delete(id);
+      }
+    }
   }
 
   private renderSnowballs(): void {
@@ -1448,6 +1619,8 @@ export class WorldScene extends Phaser.Scene {
     this.interiorRenderer?.destroy();
     for (const view of this.playerViews.values()) view.container.destroy();
     this.playerViews.clear();
+    for (const view of this.enemyViews.values()) view.container.destroy();
+    this.enemyViews.clear();
     for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
     this.outdoorNpcs.clear();
     this.outdoorNpcLastUsedAt.clear();
@@ -1456,6 +1629,18 @@ export class WorldScene extends Phaser.Scene {
     for (const view of this.spellEffectViews.values()) view.container.destroy();
     this.spellEffectViews.clear();
   }
+}
+
+function createGroundShadow(scene: Phaser.Scene, width: number, height: number): Phaser.GameObjects.Graphics {
+  const shadow = scene.add.graphics();
+  shadow.setPosition(0, 4);
+  shadow.fillStyle(0x0f172a, 0.045);
+  shadow.fillEllipse(0, 0, width, height);
+  shadow.fillStyle(0x0f172a, 0.065);
+  shadow.fillEllipse(0, 0, width * 0.78, height * 0.72);
+  shadow.fillStyle(0x0f172a, 0.09);
+  shadow.fillEllipse(0, 0, width * 0.52, height * 0.44);
+  return shadow;
 }
 
 function isSameNpcDescriptor(current: NpcDescriptor, next: NpcDescriptor): boolean {

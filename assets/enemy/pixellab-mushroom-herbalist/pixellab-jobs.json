@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a squat mushroom herbalist creature. Give it a broad ochre cap with three large cream spots, a short moss-green body, two stubby arms and two root-like feet. Add one simple wooden staff with a single mushroom at its tip and no small accessories. Attack releases two blocky spore clouds from the cap; death droops the cap over a collapsed body. Keep the cap circular and equally large in all views and never add extra limbs.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "6a21d302-e109-437d-87a4-639d8cef1173",
+  "create_job_id": "abc51685-c9cd-4c0b-bc7b-b82733b25c52",
+  "actions": {
+    "idle": {
+      "group_id": "21c05151-f3c6-4a72-8f84-9fa3ac6edb60",
+      "job_ids": [
+        "d39ebe7d-e1cf-4fe6-8ef9-dc80863c0ec4",
+        "cc9212a6-78e6-4dd6-877a-6bffc7f6ed0a",
+        "a41ef7fb-8e2d-4f02-9ca9-5359ea0d0d8e",
+        "ba442a04-5de2-43b6-a66f-e56f6965e903"
+      ]
+    },
+    "walk": {
+      "group_id": "ddf9bcf0-4f9d-411f-b44b-e80bc6dd2294",
+      "job_ids": [
+        "5f205f37-ea85-47f5-a2ab-eb182aa2a139",
+        "005a3789-d14a-44d9-8d68-00a593115979",
+        "546ac9de-482d-4463-b9d6-1912c0c0a611",
+        "a2e2f33d-3efb-4bda-bf75-6e169233ce7b"
+      ]
+    },
+    "attack": {
+      "group_id": "2c2b43a9-2210-4a98-84ba-2894b84bc46a",
+      "job_ids": [
+        "f3c6085f-350d-44d2-8c1c-aee69eb07434",
+        "0eea9ec3-410d-4e43-8935-f1cce2a6ca8d",
+        "61b33dc8-31b8-48f8-a389-9609869ed9de",
+        "1f3aa258-e08e-4bf5-95a8-5864421ed2d0"
+      ]
+    },
+    "death": {
+      "group_id": "ff6d1936-5b5c-4903-ba1a-b2a949fb0569",
+      "job_ids": [
+        "a79d1b7f-4144-457c-89c6-0ae64b067a12",
+        "d26f538e-dcd6-4221-bf9f-840aaec73feb",
+        "7ee5d905-034a-4f3d-ab48-ded497ec2cfd",
+        "1e74d644-94b5-4cd2-8d23-a3880d8b5a6f"
+      ]
+    }
+  },
+  "completed": true
+}

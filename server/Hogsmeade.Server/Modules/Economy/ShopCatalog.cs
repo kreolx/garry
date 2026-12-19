@@ -215,6 +215,12 @@ public sealed class ServerShopCatalog : IShopCatalog
             "hat_snow",
             """{"slot":"hat_color","value":"snow"}""",
             MaxManaBonus: 53),
+
+        new ShopItemDto("broom_oak", "Дубовый странник", "Надёжная метла из тёплого дуба с широким золотым веником.", ShopItemKind.Cosmetic, 40, "broom_oak", """{"slot":"broom_id","value":"oak"}"""),
+        new ShopItemDto("broom_frost", "Морозная стрела", "Серебристая метла с ледяными кристаллическими прутьями.", ShopItemKind.Cosmetic, 75, "broom_frost", """{"slot":"broom_id","value":"frost"}"""),
+        new ShopItemDto("broom_emerald", "Изумрудный вихрь", "Полированная метла с изумрудными листьями и золотой оправой.", ShopItemKind.Cosmetic, 100, "broom_emerald", """{"slot":"broom_id","value":"emerald"}"""),
+        new ShopItemDto("broom_nocturne", "Полуночная комета", "Чёрно-фиолетовая метла с индиговым веником и серебряным полумесяцем.", ShopItemKind.Cosmetic, 140, "broom_nocturne", """{"slot":"broom_id","value":"nocturne"}"""),
+        new ShopItemDto("broom_phoenix", "Огненный хвост", "Алая метла с золотыми перьевыми прутьями и медной оправой.", ShopItemKind.Cosmetic, 200, "broom_phoenix", """{"slot":"broom_id","value":"phoenix"}"""),
     }.Concat(MagicCatalog.ShopItems).ToArray();
 
     private static readonly Dictionary<string, ShopItemDto> ById =
@@ -222,10 +228,10 @@ public sealed class ServerShopCatalog : IShopCatalog
 
     public static readonly IReadOnlySet<string> CosmeticSlots =
         new HashSet<string>(
-            ["skin_id", "robe_color", "accessory_id", "wand_trail", "scarf_color", "hat_color"],
+            ["skin_id", "robe_color", "accessory_id", "wand_trail", "scarf_color", "hat_color", "broom_id"],
             StringComparer.Ordinal);
 
-    public ulong CatalogVersion => 5;
+    public ulong CatalogVersion => 6;
 
     public IReadOnlyList<ShopItemDto> Items => CatalogItems;
 

@@ -1,0 +1,45 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a webweaver spider with exactly eight long jointed legs, a low wide cephalothorax and a large oval abdomen. Use charcoal-purple pixels, two dull green markings and tiny pale fangs, keeping the anatomy easy to read at small size. Attack is a quick forward mandible strike with one pixel strand of web; death folds all eight legs inward around the body. Keep leg thickness and abdomen size consistent in all four views.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "f7cf015f-d005-481a-8ce9-71b575a3535c",
+  "create_job_id": "c58f077d-c9c9-4cdd-858e-49b07d7b8391",
+  "actions": {
+    "idle": {
+      "group_id": "8566752e-f0a5-48f8-9f01-214a025a9ccb",
+      "job_ids": [
+        "28eb4f91-5588-44ca-8c84-f4d12ed79105",
+        "d0988779-4d7c-4472-aa95-df9a6324594f",
+        "ca881f90-d901-4a37-a857-82f04bd19d3f",
+        "c0e4a710-2fc1-4a0f-89d5-c81848288495"
+      ]
+    },
+    "walk": {
+      "group_id": "963ec337-48fb-4b48-acab-968a8d0816c1",
+      "job_ids": [
+        "23c75f71-2943-4a21-bdb0-592d07f570f5",
+        "8ed32a5c-8c2f-4c77-bdcc-ef03dfd8b90d",
+        "0cccfa04-389d-4108-8412-22eb174535e5",
+        "bec56a1d-3516-4896-a5c1-648adfb023c4"
+      ]
+    },
+    "attack": {
+      "group_id": "7dce354f-faf3-49fc-861c-3dfcc9933b94",
+      "job_ids": [
+        "c2322652-01d9-4160-8386-d4a1e06bba61",
+        "9ef89392-1b90-49f8-b4d5-880fc86aa02c",
+        "3018d855-f52c-45aa-ae03-aeb353803930",
+        "6bb2335d-100c-408e-be92-83cb123c2ef4"
+      ]
+    },
+    "death": {
+      "group_id": "9a4abfc1-f147-4490-9ce0-3b04df654cf2",
+      "job_ids": [
+        "e1df6455-a6ce-494e-8eef-013ed6b6d222",
+        "597b2dfe-3808-4b7e-abc0-1d173645b05b",
+        "57062796-8e0a-4f3c-911d-8eb1c99e7430",
+        "8c8bd855-541f-491f-9d17-188d6ee7bfca"
+      ]
+    }
+  },
+  "completed": true,
+  "postprocess": "single-character-crop"
+}

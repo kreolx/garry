@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a human marauder crossbowman in a patched brown cloak and simple iron shoulder plates. Give him a low hood, a compact crossbow, one short belt knife and no tiny straps or decorative equipment. Attack clearly raises and fires the crossbow with a brief pale bolt; death drops the crossbow beside the fallen cloaked body. Keep the same hood, weapon length and body proportions in front, back and both side views.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "16012607-b40b-4d0b-821a-81b747f8e25d",
+  "create_job_id": "4201c1e3-9fa7-4bb6-910b-3165aceb67a7",
+  "actions": {
+    "idle": {
+      "group_id": "b8992d96-379b-4da5-9cec-5bb3e7f5373b",
+      "job_ids": [
+        "04a13234-d5d8-453c-acaa-3c9903621808",
+        "3ea63796-2082-4ca8-a5e9-31939f8cd430",
+        "f337282f-e43f-4dc6-a7c9-c9c9c511ceda",
+        "170aca5a-6e56-4a52-a322-1fa74d4264c9"
+      ]
+    },
+    "walk": {
+      "group_id": "b9ccb1a8-0738-464c-847a-4e4cf8390915",
+      "job_ids": [
+        "034fce73-5e47-4a30-9e22-026efc7edfae",
+        "eb2be2d9-2a63-44be-923c-b01e04b597f7",
+        "1a0cc297-23e0-4d27-9b7d-47552846e029",
+        "c558cb78-83e7-4308-a976-de5f69ab1107"
+      ]
+    },
+    "attack": {
+      "group_id": "8d8ed2ae-c414-4730-8dca-5061241f8c60",
+      "job_ids": [
+        "b463d588-caea-4442-b21d-496ed9c19be9",
+        "57f882fc-2956-45cc-8b9e-1379cddf7f16",
+        "98ab018a-2002-4855-b570-6bed61042a14",
+        "51bf3db8-2037-4b5d-a94d-28ab800bfe24"
+      ]
+    },
+    "death": {
+      "group_id": "f066d539-87d8-490e-83ac-cb7af5801579",
+      "job_ids": [
+        "eef87fd1-13d2-4571-8dca-3b78ab07a472",
+        "63a72823-81c4-4129-aee8-f53c9ef4cc1e",
+        "07742aff-b703-4be7-8229-06c8701b6350",
+        "1045ad4d-bda2-422b-89a4-231feafefcc2"
+      ]
+    }
+  },
+  "completed": true
+}

@@ -10,6 +10,9 @@ public static class PlayerAppearanceResolver
     public const string DefaultAccessoryId = "none";
     public const string DefaultScarfColor = "ember";
     public const string DefaultHatColor = "midnight";
+    public const string DefaultWandId = "wand_rowan";
+    public const string DefaultModelId = "female";
+    public const string DefaultBroomId = "";
 
     public static PlayerAppearance Resolve(IReadOnlyDictionary<string, string>? equippedCosmetics, IShopCatalog? catalog)
     {
@@ -20,6 +23,9 @@ public static class PlayerAppearanceResolver
             AccessoryId = DefaultAccessoryId,
             ScarfColor = DefaultScarfColor,
             HatColor = DefaultHatColor,
+            WandId = DefaultWandId,
+            ModelId = DefaultModelId,
+            BroomId = DefaultBroomId,
         };
 
         if (TryGetEquippedItemId(equippedCosmetics, "skin_id", out var skinId))
@@ -30,6 +36,11 @@ public static class PlayerAppearanceResolver
         if (TryGetEquippedItemId(equippedCosmetics, "accessory_id", out var accessoryId))
         {
             appearance.AccessoryId = accessoryId;
+        }
+
+        if (TryGetEquippedItemId(equippedCosmetics, "broom_id", out var broomId))
+        {
+            appearance.BroomId = broomId;
         }
 
         if (TryResolveColor(equippedCosmetics, "robe_color", catalog, out var robeColor))

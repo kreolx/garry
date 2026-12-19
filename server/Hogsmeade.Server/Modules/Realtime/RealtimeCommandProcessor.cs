@@ -9,6 +9,7 @@ using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.MiniGames;
+using Hogsmeade.Server.Modules.Profile;
 using Hogsmeade.Server.Modules.World;
 using Microsoft.Extensions.Options;
 
@@ -31,7 +32,8 @@ public sealed class RealtimeCommandProcessor(
     ILogger<RealtimeCommandProcessor> logger,
     IAccountSettingsService? accountSettings = null,
     IShopCatalog? catalog = null,
-    DuelService? duels = null)
+    DuelService? duels = null,
+    IPlayerProfileService? profiles = null)
 {
     private const int MiniGameEntryLockStripes = 64;
     private const float DefaultSnowballMaxTargetDistancePx = 512f;
@@ -592,6 +594,7 @@ public sealed class RealtimeCommandProcessor(
             player.KnownPlayers.Clear();
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
+            player.KnownEnemies.Clear();
             player.SeenSnowChunks.Clear();
         }
 
@@ -619,25 +622,33 @@ public sealed class RealtimeCommandProcessor(
 
     private async Task<PlayerAppearance> ResolveAppearanceAsync(Guid accountId, CancellationToken ct)
     {
-        if (accountSettings is null || catalog is null)
+        var appearance = PlayerAppearanceResolver.Resolve(null, catalog);
+        if (accountSettings is not null && catalog is not null)
         {
-            return PlayerAppearanceResolver.Resolve(null, catalog);
-        }
-
-        try
-        {
-            var result = await accountSettings.GetAsync(accountId, ct).ConfigureAwait(false);
-            if (result.Success && result.Settings is not null)
+            try
             {
-                return PlayerAppearanceResolver.Resolve(result.Settings.EquippedCosmetics, catalog);
+                var result = await accountSettings.GetAsync(accountId, ct).ConfigureAwait(false);
+                if (result.Success && result.Settings is not null)
+                {
+                    appearance = PlayerAppearanceResolver.Resolve(result.Settings.EquippedCosmetics, catalog);
+                }
+            }
+            catch
+            {
+                // Fall back to defaults; do not break join.
             }
         }
-        catch
+
+        if (profiles is not null)
         {
-            // Fall back to defaults; do not break join.
+            var profile = await profiles.GetAsync(accountId, ct).ConfigureAwait(false);
+            if (profile?.ProfileCompleted == true)
+            {
+                appearance.ModelId = profile.Gender!;
+            }
         }
 
-        return PlayerAppearanceResolver.Resolve(null, catalog);
+        return appearance;
     }
 
     private async Task SendJoinPayloadAsync(RealtimeSession session, PlayerRuntimeState player, InstanceAssigned assigned, string requestId, CancellationToken ct)
@@ -647,7 +658,17 @@ public sealed class RealtimeCommandProcessor(
         simulation.BroadcastFullSnapshotNow(player);
         var wallet = await economy.EnsureWalletAsync(session.AccountId, session.DisplayName, ct).ConfigureAwait(false);
         session.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
-        await economy.EnsureMagicItemsAsync(session.AccountId, MagicCatalog.StarterItemIds, ct).ConfigureAwait(false);
+        var starterItems = MagicCatalog.StarterItemIds;
+        var profile = profiles is null ? null : await profiles.GetAsync(session.AccountId, ct).ConfigureAwait(false);
+        if (profile is not null)
+        {
+            var house = PlayerProfileCatalog.GetHouse(profile.Faculty);
+            if (profile.ProfileCompleted && house is not null)
+            {
+                starterItems = PlayerProfileCatalog.StarterItemIds(house);
+            }
+        }
+        await economy.EnsureMagicItemsAsync(session.AccountId, starterItems, ct).ConfigureAwait(false);
         await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
         var catalog = await economy.GetCatalogAsync(ct).ConfigureAwait(false);
         session.Enqueue(MessageType.ShopCatalog, catalog.ToProto(), maxBytes: _options.ChunkMaxEnvelopeBytes);
@@ -1949,72 +1970,93 @@ public sealed class RealtimeCommandProcessor(
             }
             else if (spell.Category == MagicCatalog.CategoryDamage)
             {
-                PlayerRuntimeState? damageTarget = null;
+                EnemyRuntimeState? enemyTarget = null;
                 var bestDistance = 96f * 96f;
-                foreach (var candidate in instance.Members.Values)
+                if (casterDuel is null && interiorId.Length == 0)
                 {
-                    if (candidate.PlayerId == player.PlayerId)
-                    {
-                        continue;
-                    }
-
-                    if (casterDuel is not null)
-                    {
-                        var opponentId = casterDuel.OpponentOf(player.PlayerId);
-                        if (!string.Equals(candidate.PlayerId, opponentId, StringComparison.Ordinal))
-                        {
-                            continue;
-                        }
-                    }
-                    else if (_duels.TryGetDuelForPlayer(candidate.PlayerId, out _))
-                    {
-                        continue;
-                    }
-
-                    using (LockOrderGuard.EnterPlayer(candidate.Gate))
+                    foreach (var candidate in instance.Enemies.Values)
                     {
                         var distance = Vector2.DistanceSquared(candidate.Position, target);
-                        if (candidate.JoinedWorld
-                            && candidate.InteriorId == interiorId
-                            && string.IsNullOrEmpty(candidate.SeatId)
-                            && distance <= bestDistance)
+                        if (candidate.Animation != EnemyAnimation.Death && distance <= bestDistance)
                         {
-                            damageTarget = candidate;
+                            enemyTarget = candidate;
                             bestDistance = distance;
                         }
                     }
                 }
 
-                if (damageTarget is not null)
+                if (enemyTarget is not null)
                 {
-                    using (LockOrderGuard.EnterPlayer(damageTarget.Gate))
+                    EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                }
+                else
+                {
+                    PlayerRuntimeState? damageTarget = null;
+                    foreach (var candidate in instance.Members.Values)
                     {
-                        var amount = Math.Max(1.0, spell.Power * wand.Power);
+                        if (candidate.PlayerId == player.PlayerId)
+                        {
+                            continue;
+                        }
+
                         if (casterDuel is not null)
                         {
-                            var next = damageTarget.HealthCurrent - amount;
-                            if (next <= 1.0)
+                            var opponentId = casterDuel.OpponentOf(player.PlayerId);
+                            if (!string.Equals(candidate.PlayerId, opponentId, StringComparison.Ordinal))
                             {
-                                damageTarget.HealthCurrent = 1.0;
-                                duelVictory = casterDuel;
-                                duelWinner = player;
-                                duelLoser = damageTarget;
+                                continue;
+                            }
+                        }
+                        else if (_duels.TryGetDuelForPlayer(candidate.PlayerId, out _))
+                        {
+                            continue;
+                        }
+
+                        using (LockOrderGuard.EnterPlayer(candidate.Gate))
+                        {
+                            var distance = Vector2.DistanceSquared(candidate.Position, target);
+                            if (candidate.JoinedWorld
+                                && candidate.InteriorId == interiorId
+                                && string.IsNullOrEmpty(candidate.SeatId)
+                                && distance <= bestDistance)
+                            {
+                                damageTarget = candidate;
+                                bestDistance = distance;
+                            }
+                        }
+                    }
+
+                    if (damageTarget is not null)
+                    {
+                        using (LockOrderGuard.EnterPlayer(damageTarget.Gate))
+                        {
+                            var amount = Math.Max(1.0, spell.Power * wand.Power);
+                            if (casterDuel is not null)
+                            {
+                                var next = damageTarget.HealthCurrent - amount;
+                                if (next <= 1.0)
+                                {
+                                    damageTarget.HealthCurrent = 1.0;
+                                    duelVictory = casterDuel;
+                                    duelWinner = player;
+                                    duelLoser = damageTarget;
+                                }
+                                else
+                                {
+                                    damageTarget.HealthCurrent = next;
+                                }
                             }
                             else
                             {
-                                damageTarget.HealthCurrent = next;
+                                damageTarget.HealthCurrent = Math.Max(0.0, damageTarget.HealthCurrent - amount);
                             }
-                        }
-                        else
-                        {
-                            damageTarget.HealthCurrent = Math.Max(0.0, damageTarget.HealthCurrent - amount);
+
+                            damageTarget.NeedsWorldSync = true;
+                            damageTarget.CheckpointDirty = true;
                         }
 
-                        damageTarget.NeedsWorldSync = true;
-                        damageTarget.CheckpointDirty = true;
+                        effect.TargetPlayerId = damageTarget.PlayerId;
                     }
-
-                    effect.TargetPlayerId = damageTarget.PlayerId;
                 }
             }
             else if (spell.Category == MagicCatalog.CategoryHealing)
@@ -2233,6 +2275,8 @@ public sealed class RealtimeCommandProcessor(
             player.MagicItems.Clear();
             player.MagicItems.UnionWith(inventory.Where(x => x.Quantity > 0).Select(x => x.ItemId));
             player.ActiveWandId = state.ActiveWandId;
+            player.Appearance.WandId = state.ActiveWandId;
+            player.NeedsWorldSync = true;
             ApplyPlayerMana(player, mana);
         }
 

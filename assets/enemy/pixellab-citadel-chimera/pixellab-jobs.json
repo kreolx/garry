@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a huge three-headed citadel chimera boss with one shared quadruped lion-like body. Place a lion head at center, a wyvern head on a long neck to its left and a demonic goat head to its right, plus one broad pair of bat wings and a heavy tail. Use tawny brown, dark teal and muted crimson in large clusters, with no fine scales or fur. Attack gives each head a short synchronized strike; death collapses all four legs and lays the three necks on the ground. Never add heads, remove legs or rear the body upright, and keep every head readable in all four projections.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "5e4d46c2-ef1b-46cf-ada7-6bfc70f891e6",
+  "create_job_id": "eccabaaf-e6e9-4b20-a03c-f9b7fe2b3b5e",
+  "actions": {
+    "idle": {
+      "group_id": "3db1d500-72bf-4950-ae38-a003a83dc0b3",
+      "job_ids": [
+        "aa1ba20c-c345-4f81-83e2-7d1d0e215177",
+        "9344a7dd-8cd7-4688-a521-6f51e6c71fd8",
+        "e8ee4b01-9956-43ed-beb8-4cd916f7393b",
+        "3a1e1d5a-ecce-4045-9ef8-a98556f6dfa3"
+      ]
+    },
+    "walk": {
+      "group_id": "ce263425-97b4-478c-adf6-b0ca3dce477f",
+      "job_ids": [
+        "84a0fc30-7393-423c-b2b7-e3994f3287d3",
+        "e4135844-f7fe-48b8-9d68-90fa821e18cd",
+        "d7542ebd-54a0-447f-9007-80a2a8dc481a",
+        "a68013a4-7ac1-426e-b48a-e91b8c499de6"
+      ]
+    },
+    "attack": {
+      "group_id": "5f5f6ea5-7c3c-48ac-b680-fad306bb515a",
+      "job_ids": [
+        "9f67a5a5-e9c4-41cf-ac4b-fd95ca95c69f",
+        "0d51e649-8444-495c-962c-f93f45f4accf",
+        "7abf7226-231c-4ad2-aacf-fcd7be1d896f",
+        "f01a5b16-da19-4a53-a77a-c27bb76e1541"
+      ]
+    },
+    "death": {
+      "group_id": "54b84a4f-6334-4300-9c0d-275f4ff34ff1",
+      "job_ids": [
+        "70c2a944-0420-47e0-a0b7-b3bb1a39e1b4",
+        "e6373a0d-d735-476d-b8ce-1d0a7bcbce0c",
+        "06018794-ae69-4f4e-9956-c61debd410be",
+        "f2ce367f-3339-478b-bc67-78e280217649"
+      ]
+    }
+  },
+  "completed": true
+}

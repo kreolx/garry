@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a stocky forest troll boulder-thrower. Give it moss-gray skin, a heavy jaw, long arms, a simple dark loincloth and one oversized rounded boulder held in one hand. Use a massive silhouette with very few facial pixels and no detailed muscles or jewelry. Attack is an overhead boulder throw with both feet planted; death drops the boulder beside the fallen troll. Keep equipment, proportions and ground contact identical across views and frames.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "455dea45-e098-4d16-9c33-3b23b28df40c",
+  "create_job_id": "85a78a96-5f83-48ad-ab65-89ff76e929f0",
+  "actions": {
+    "idle": {
+      "group_id": "a5f5668f-07a1-4b99-975e-6b72dd5f57f7",
+      "job_ids": [
+        "d5a0cf1b-f603-4c51-a2e1-360a08c78954",
+        "5cbac309-2b11-4a03-adf3-8921fc2cf20b",
+        "88d31036-cf7e-4584-8523-5e9dfd450da9",
+        "e83cc23c-8c7c-4d86-8193-70060bf77264"
+      ]
+    },
+    "walk": {
+      "group_id": "012f4ae4-7443-44ee-86b6-3d209afffa72",
+      "job_ids": [
+        "8f97be21-db2c-43e4-a43c-8d4f2233c075",
+        "75bc3841-845b-4f12-b115-3dca5e860321",
+        "70946e24-d4cd-47d0-a5fc-28689973bac6",
+        "801865b1-ce4f-42c9-ab60-ac4bcecf8e54"
+      ]
+    },
+    "attack": {
+      "group_id": "bea296e9-31e1-4877-a853-698d7e48147d",
+      "job_ids": [
+        "79f4bda3-6e4b-4317-9a88-727445fee15a",
+        "420e6e7a-336b-4c21-9c91-69d954e3a24c",
+        "af429e97-620d-440c-8b4f-24807c9e012e",
+        "625919df-0f73-4392-b1fb-5ad33249ecc7"
+      ]
+    },
+    "death": {
+      "group_id": "f45dd5b7-ae57-454f-8fcc-fa6bc3b90a86",
+      "job_ids": [
+        "07f59fb5-e5d1-4a65-bb0f-773b7022eb5d",
+        "f6df7dea-fba6-4296-890f-7092a2471d04",
+        "76c78742-7a45-422f-8cd3-39c9bd0c7970",
+        "730fdcdf-5582-4b49-b458-daf9fc346d74"
+      ]
+    }
+  },
+  "completed": true
+}

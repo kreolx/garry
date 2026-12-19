@@ -72,6 +72,17 @@ export function getDiagnostics() {
       healthCurrent: p.healthCurrent ?? 0,
       healthMax: p.healthMax ?? 0,
     })),
+    enemies: Array.from(worldStore.enemies.values()).map((enemy) => ({
+      enemyId: enemy.enemyId,
+      kind: enemy.enemyKind,
+      x: enemy.position?.x ?? 0,
+      y: enemy.position?.y ?? 0,
+      healthCurrent: enemy.healthCurrent,
+      healthMax: enemy.healthMax,
+      direction: enemy.direction,
+      animation: enemy.animation,
+      animationStartedServerTick: enemy.animationStartedServerTick.toString(),
+    })),
     latestPlayers: latestFrame
       ? Array.from(latestFrame.players.values()).map((p) => ({
           playerId: p.playerId,

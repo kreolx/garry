@@ -5,7 +5,7 @@ import { worldStore } from './game/worldStore';
 import { getDiagnostics, registerSceneDiagnosticsProvider } from './game/diagnostics';
 import { realtimeClient } from './net/connection';
 import { api } from './net/http';
-import type { AuthConfigDto, SessionInfo } from './net/http';
+import type { AuthConfigDto, PlayerProfileDto, SessionInfo } from './net/http';
 import { SettingsSync } from './net/settingsSync';
 import { hasVkLaunchParams, initVkMiniApp } from './net/vkMiniApp';
 import { BootScene } from './scenes/BootScene';
@@ -28,6 +28,7 @@ import { WinterAtlas } from './art/atlas';
 import { NpcDialogue } from './ui/dialogue';
 import { MagicModal } from './ui/magicModal';
 import { DuelPanel } from './ui/duelPanel';
+import { ProfileSetupScreen } from './ui/profileSetupScreen';
 
 class HogsmeadeApp {
   private readonly gameContainer: HTMLElement;
@@ -123,6 +124,25 @@ class HogsmeadeApp {
   }
 
   private async enterGame(auth: AuthResult): Promise<void> {
+    clear(this.uiRoot);
+    let profile: PlayerProfileDto;
+    try {
+      profile = await api.getPlayerProfile();
+    } catch {
+      this.showAuth('Не удалось загрузить профиль игрока. Проверьте соединение и попробуйте ещё раз.');
+      return;
+    }
+    if (!profile.profileCompleted) {
+      this.hideBootSplash();
+      profile = await new Promise<PlayerProfileDto>((resolve) => {
+        const profileRoot = document.createElement('div');
+        this.uiRoot.append(profileRoot);
+        new ProfileSetupScreen(profileRoot, this.audio, profile, resolve).show();
+      });
+    }
+    auth.displayName = profile.displayName;
+    if (this.activeSession) this.activeSession.displayName = profile.displayName;
+    localStorage.setItem('hogsmeade.displayName', profile.displayName);
     clear(this.uiRoot);
     worldStore.preferredInstanceId = auth.preferredInstanceId;
     worldStore.displayName = auth.displayName;

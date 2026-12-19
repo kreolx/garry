@@ -29,7 +29,7 @@ const TEACHER_NAMES: Record<string, string> = {
   castle_healing: 'Мадам Милосердие',
 };
 
-const categoryOf = (spell: SpellDescriptor) => spell.category === 'damage' || spell.category === 'healing' ? spell.category : 'joke';
+const categoryOf = (spell: SpellDescriptor) => spell.category === 'damage' || spell.category === 'healing' || spell.category === 'protection' ? spell.category : 'joke';
 
 export class MagicModal {
   private readonly root: HTMLElement;
@@ -39,7 +39,7 @@ export class MagicModal {
   private readonly unsubscribeSelection: () => void;
   private readonly unsubscribeMana: () => void;
   private manaRefreshTimer = 0;
-  private activeFilter: 'joke' | 'damage' | 'healing' = 'joke';
+  private activeFilter: 'joke' | 'damage' | 'healing' | 'protection' = 'joke';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -132,6 +132,7 @@ export class MagicModal {
       { category: 'joke', label: 'Шуточные заклинания', testid: 'spell-filter-joke' },
       { category: 'damage', label: 'Заклинания урона', testid: 'spell-filter-damage' },
       { category: 'healing', label: 'Заклинания лечения', testid: 'spell-filter-healing' },
+      { category: 'protection', label: 'Заклинания защиты', testid: 'spell-filter-protection' },
     ] as const;
     const filterBar = el('div', 'magic-filters');
     for (const filter of filters) {

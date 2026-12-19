@@ -65,10 +65,11 @@ public sealed class ManaTests
         var catalog = await service.GetCatalogAsync();
 
         var purchasable = catalog.Items
-            .Where(x => x.PriceGalleons > 0 || x.PriceTickets > 0)
+            .Where(x => (x.PriceGalleons > 0 || x.PriceTickets > 0) && !x.ItemId.StartsWith("broom_", StringComparison.Ordinal))
             .ToArray();
         Assert.All(purchasable, x => Assert.True(x.MaxManaBonus > 0, x.ItemId));
         Assert.Equal(purchasable.Length, purchasable.Select(x => x.MaxManaBonus).Distinct().Count());
+        Assert.All(catalog.Items.Where(x => x.ItemId.StartsWith("broom_", StringComparison.Ordinal)), x => Assert.Equal(0, x.MaxManaBonus));
         Assert.All(MagicCatalog.StarterItemIds, starterId =>
         {
             var starter = Assert.Single(catalog.Items, x => x.ItemId == starterId);

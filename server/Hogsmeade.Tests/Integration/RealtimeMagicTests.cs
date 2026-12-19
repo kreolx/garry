@@ -20,7 +20,7 @@ public sealed class RealtimeMagicTests
 
         Assert.NotNull(alice.Magic);
         Assert.Equal(MagicCatalog.StarterWandId, alice.Magic.ActiveWandId);
-        Assert.Equal(71, alice.Magic.Spells.Count);
+        Assert.Equal(75, alice.Magic.Spells.Count);
         Assert.Equal(2, alice.Magic.Spells.Count(spell => spell.Learned));
         Assert.All(alice.Magic.Spells, descriptor =>
         {
@@ -199,7 +199,7 @@ public sealed class RealtimeMagicTests
         Assert.True(learnedHealing.Success, $"{learnedHealing.ErrorCode}: {learnedHealing.Message}");
 
         var magic = await WaitForMagicStateAsync(alice, state => state.Spells.Any(spell => spell.SpellId == "episkey" && spell.Learned));
-        Assert.Equal(71, magic.Spells.Count);
+        Assert.Equal(75, magic.Spells.Count);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "stupefy" && spell.Learned && spell.Category == MagicCatalog.CategoryDamage);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "episkey" && spell.Learned && spell.Category == MagicCatalog.CategoryHealing);
         Assert.All(magic.Spells, descriptor =>

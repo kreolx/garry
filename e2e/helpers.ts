@@ -93,6 +93,17 @@ export interface Diagnostics {
     healthMax?: number;
   }>;
   snowballs: Array<{ snowballId: string; ownerPlayerId: string; x: number; y: number }>;
+  enemies: Array<{
+    enemyId: string;
+    kind: string;
+    x: number;
+    y: number;
+    healthCurrent: number;
+    healthMax: number;
+    direction: number;
+    animation: number;
+    animationStartedServerTick: string;
+  }>;
   chunks: {
     cached: number;
     pending: number;
@@ -282,6 +293,18 @@ export async function loginPlayer(page: Page, name: string, instanceId?: string,
   await expect(page.getByTestId('auth-name')).toBeVisible();
   await page.getByTestId('auth-name').fill(name);
   await page.getByTestId('auth-login').click();
+  await page.waitForFunction(() => {
+    if (document.querySelector('[data-testid="profile-submit"]')) return true;
+    const h = window.__hogsmeade;
+    return h?.getDiagnostics().status === 'connected';
+  }, undefined, { timeout: 30_000 });
+  const profileSubmit = page.getByTestId('profile-submit');
+  if (await profileSubmit.isVisible()) {
+    await page.getByTestId('profile-name').fill(name);
+    await page.getByTestId('profile-gender-female').click();
+    await page.getByTestId('profile-faculty-gryffindor').click();
+    await profileSubmit.click();
+  }
   await page.waitForFunction(() => {
     const h = window.__hogsmeade;
     if (!h) return false;
