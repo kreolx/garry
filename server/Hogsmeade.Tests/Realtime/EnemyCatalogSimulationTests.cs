@@ -64,7 +64,19 @@ public sealed class EnemyCatalogSimulationTests
         Assert.Equal(ThornWolfSimulation.AttackHitRangePx, wolf.AttackHitRangePx);
         Assert.Equal(ThornWolfSimulation.ChaseSpeedPxPerSecond, wolf.ChaseSpeedPxPerSecond);
         Assert.Equal(ThornWolfSimulation.PatrolSpeedPxPerSecond, wolf.PatrolSpeedPxPerSecond);
-        Assert.Equal(ThornWolfSimulation.RespawnMs, wolf.RespawnMs);
+        Assert.Equal(SimulationBackgroundService.RegularEnemyRespawnMs, wolf.RespawnMs);
+    }
+
+    [Fact]
+    public void Catalog_RegularEnemiesRespawnAfter15Minutes_BossesAfter10Minutes()
+    {
+        Assert.Equal(900_000, SimulationBackgroundService.RegularEnemyRespawnMs);
+        Assert.All(
+            EnemyCatalog.AllDefinitions.Where(definition => !definition.IsBoss),
+            definition => Assert.Equal(900_000, definition.RespawnMs));
+        Assert.All(
+            EnemyCatalog.AllDefinitions.Where(definition => definition.IsBoss),
+            definition => Assert.Equal(600_000, definition.RespawnMs));
     }
 
     [Fact]

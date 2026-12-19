@@ -68,7 +68,12 @@ public sealed class ThornWolfSimulationTests
         ThornWolfSimulation.Step(enemy, targets, Move, 0.05f, 20_000, 400);
         Assert.Equal(EnemyAnimation.Death, enemy.Animation);
 
-        ThornWolfSimulation.Step(enemy, targets, Move, 0.05f, 31_100, 622);
+        // Regular enemies respawn after 15 minutes of real time.
+        ThornWolfSimulation.Step(enemy, targets, Move, 0.05f, 1100 + SimulationBackgroundService.RegularEnemyRespawnMs - 1, 621);
+        Assert.Equal(EnemyAnimation.Death, enemy.Animation);
+
+        var respawnAt = 1100 + SimulationBackgroundService.RegularEnemyRespawnMs;
+        ThornWolfSimulation.Step(enemy, targets, Move, 0.05f, respawnAt, 622);
         Assert.Equal(EnemyAnimation.Idle, enemy.Animation);
         Assert.Equal(220.0, enemy.HealthCurrent);
         Assert.Equal(spawn, enemy.Position);

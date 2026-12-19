@@ -36,6 +36,8 @@ function snapshot(tick: bigint, players: PlayerState[], removed: string[] = []):
     snowUpdates: [],
     enemies: [],
     removedEnemyIds: [],
+    loot: [],
+    removedLootIds: [],
   };
 }
 

@@ -208,6 +208,7 @@ export class RealtimeClient {
     this.chunkCache.clear();
     this.interpolator.reset();
     worldStore.enemies.clear();
+    worldStore.loot.clear();
     this.resetDuelState();
     worldStore.setStatus('idle', 'Отключено');
   }
@@ -562,6 +563,7 @@ export class RealtimeClient {
       worldStore.players.clear();
       worldStore.snowballs.clear();
       worldStore.enemies.clear();
+      worldStore.loot.clear();
       worldStore.spellEffects.clear();
     }
 
@@ -662,6 +664,18 @@ export class RealtimeClient {
     }
     for (const id of snapshot.removedEnemyIds) {
       worldStore.enemies.delete(id);
+    }
+    if (snapshot.isFull) {
+      const present = new Set(snapshot.loot.map((loot) => loot.lootId));
+      for (const id of worldStore.loot.keys()) {
+        if (!present.has(id)) worldStore.loot.delete(id);
+      }
+    }
+    for (const loot of snapshot.loot) {
+      worldStore.loot.set(loot.lootId, loot);
+    }
+    for (const id of snapshot.removedLootIds) {
+      worldStore.loot.delete(id);
     }
     for (const id of snapshot.removedSnowballIds) {
       worldStore.snowballs.delete(id);

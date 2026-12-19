@@ -33,6 +33,8 @@ public interface IEconomyService
 
     Task<AwardTicketsResultDto> GrantAsync(Guid playerId, GrantRequestDto request, CancellationToken cancellationToken = default);
 
+    Task<bool> GrantItemAsync(Guid playerId, string itemId, int quantity, string idempotencyKey, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit = 50, CancellationToken cancellationToken = default);
@@ -288,6 +290,26 @@ public sealed class EconomyService(
         }
 
         return await store.GrantAsync(playerId, request, cancellationToken);
+    }
+
+    public Task<bool> GrantItemAsync(Guid playerId, string itemId, int quantity, string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            throw new ArgumentException("Player id must not be empty.", nameof(playerId));
+        }
+
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+        }
+
+        if (!EconomyValidation.IsValidIdempotencyKey(idempotencyKey))
+        {
+            throw new ArgumentException("Idempotency key is invalid.", nameof(idempotencyKey));
+        }
+
+        return store.GrantItemAsync(playerId, itemId, quantity, idempotencyKey, cancellationToken);
     }
 
     public Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)

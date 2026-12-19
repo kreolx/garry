@@ -1,8 +1,8 @@
 namespace Hogsmeade.Server.Modules.Realtime;
 
 // Base stats come from docs/enemies.md; movement speeds and ranges follow the
-// described role (melee vs ranged, slow vs very fast). Bosses respawn slower
-// than regular enemies.
+// described role (melee vs ranged, slow vs very fast). Regular enemies respawn
+// after 15 minutes of real time, while bosses respawn after 10 minutes.
 public sealed record EnemyDefinition
 {
     public required string Kind { get; init; }
@@ -13,7 +13,7 @@ public sealed record EnemyDefinition
     public float AttackHitRangePx { get; init; } = 70f;
     public float ChaseSpeedPxPerSecond { get; init; } = 120f;
     public float PatrolSpeedPxPerSecond { get; init; } = 45f;
-    public long RespawnMs { get; init; } = 30_000;
+    public long RespawnMs { get; init; } = SimulationBackgroundService.RegularEnemyRespawnMs;
     public bool IsBoss { get; init; }
 }
 

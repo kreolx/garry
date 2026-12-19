@@ -269,6 +269,7 @@ public sealed class RealtimeDeadlockStressTests
         public Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default) => inner.SpendAsync(playerId, request, cancellationToken);
         public Task<AwardTicketsResultDto> AwardTicketsAsync(Guid playerId, AwardTicketsRequestDto request, CancellationToken cancellationToken = default) => inner.AwardTicketsAsync(playerId, request, cancellationToken);
         public Task<AwardTicketsResultDto> GrantAsync(Guid playerId, GrantRequestDto request, CancellationToken cancellationToken = default) => inner.GrantAsync(playerId, request, cancellationToken);
+        public Task<bool> GrantItemAsync(Guid playerId, string itemId, int quantity, string idempotencyKey, CancellationToken cancellationToken = default) => inner.GrantItemAsync(playerId, itemId, quantity, idempotencyKey, cancellationToken);
         public Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default) => inner.GetInventoryAsync(playerId, cancellationToken);
         public Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit = 50, CancellationToken cancellationToken = default) => inner.GetLedgerAsync(playerId, limit, cancellationToken);
         public Task<LedgerOperationDto?> GetLedgerEntryByKeyAsync(Guid playerId, string idempotencyKey, CancellationToken cancellationToken = default) => inner.GetLedgerEntryByKeyAsync(playerId, idempotencyKey, cancellationToken);

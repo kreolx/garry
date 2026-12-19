@@ -6,6 +6,7 @@ import {
   EnemyState,
   ErrorCode,
   InteriorDescriptor,
+  LootDropState,
   MagicState,
   ManaState,
   SpellDescriptor,
@@ -140,6 +141,7 @@ export class WorldStore {
   readonly players = new Map<string, InterpolatedPlayer>();
   readonly snowballs = new Map<string, InterpolatedSnowball>();
   readonly enemies = new Map<string, EnemyState>();
+  readonly loot = new Map<string, LootDropState>();
   readonly interiors = new Map<string, InteriorDescriptor>();
   readonly activeEffects: ActiveEffect[] = [];
   minigame: MiniGameSession | null = null;

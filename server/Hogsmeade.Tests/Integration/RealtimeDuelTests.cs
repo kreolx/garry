@@ -3,6 +3,7 @@ using Google.Protobuf;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Realtime;
+using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Tests.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -62,6 +63,9 @@ public sealed class RealtimeDuelTests
         Assert.Equal(100L, alice.Wallet!.Galleons);
         Assert.Equal(50L, bob.Wallet!.Galleons);
 
+        await LearnStupefyAsync(server, alice, "learn-stupefy-decline-alice");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-decline-bob");
+
         PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
         PlacePlayer(server, bob.PlayerId, new Vector2(950f, 1040f));
 
@@ -117,9 +121,25 @@ public sealed class RealtimeDuelTests
     public async Task Challenge_RejectsSelfTooFarDuplicateAndBusyTargets()
     {
         using var server = new RealtimeServerFixture();
-        await using var alice = await server.ConnectAndJoinAsync("Alice");
-        await using var bob = await server.ConnectAndJoinAsync("Bob");
-        await using var carol = await server.ConnectAndJoinAsync("Carol");
+        var (aliceCookie, _, _) = await server.LoginAsync("Alice");
+        await server.GrantAsync(aliceCookie, 100);
+        await using var alice = await server.ConnectAsync(aliceCookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
+        var (carolCookie, _, _) = await server.LoginAsync("Carol");
+        await server.GrantAsync(carolCookie, 100);
+        await using var carol = await server.ConnectAsync(carolCookie);
+        await carol.HelloAsync();
+        await carol.JoinAsync();
+
+        await LearnStupefyAsync(server, alice, "learn-stupefy-busy-alice");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-busy-bob");
+        await LearnStupefyAsync(server, carol, "learn-stupefy-busy-carol");
 
         PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
         PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
@@ -224,7 +244,11 @@ public sealed class RealtimeDuelTests
         await using var alice = await server.ConnectAsync(aliceCookie);
         await alice.HelloAsync();
         await alice.JoinAsync();
-        await using var bob = await server.ConnectAndJoinAsync("Bob");
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
         await server.GrantAsync(aliceCookie, 100);
 
         await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
@@ -245,6 +269,9 @@ public sealed class RealtimeDuelTests
         var learned = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "learn-avada");
         Assert.True(learned.Success, $"{learned.ErrorCode}: {learned.Message}");
         Assert.Equal(36L, learned.Wallet.Galleons);
+
+        // Both duelists need a learned attack spell to participate in duels.
+        await LearnStupefyAsync(server, bob, "learn-stupefy-bob");
 
         await alice.SendAsync(MessageType.DuelLeaderboardRequest, new DuelLeaderboardRequest(), requestId: "board-before-duel");
         var beforeBoard = await WaitForMessageAsync(alice, MessageType.DuelLeaderboard, DuelLeaderboard.Parser, b => b.Top.Count >= 2);
@@ -404,10 +431,15 @@ public sealed class RealtimeDuelTests
         await using var carol = await server.ConnectAsync(carolCookie);
         await carol.HelloAsync();
         await carol.JoinAsync();
-        await using var bob = await server.ConnectAndJoinAsync("Bob");
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
 
         await LearnStupefyAsync(server, alice, "learn-stupefy-alice");
         await LearnStupefyAsync(server, carol, "learn-stupefy-carol");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-bob");
 
         PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
         PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
@@ -463,9 +495,14 @@ public sealed class RealtimeDuelTests
         await using var alice = await server.ConnectAsync(aliceCookie);
         await alice.HelloAsync();
         await alice.JoinAsync();
-        var bob = await server.ConnectAndJoinAsync("Bob");
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
 
         await LearnStupefyAsync(server, alice, "learn-stupefy-disconnect");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-disconnect-bob");
 
         PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
         PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
@@ -515,8 +552,19 @@ public sealed class RealtimeDuelTests
     public async Task DisconnectWithPendingChallenge_NotifiesTargetWithCancelledEvent()
     {
         using var server = new RealtimeServerFixture();
-        var alice = await server.ConnectAndJoinAsync("Alice");
-        await using var bob = await server.ConnectAndJoinAsync("Bob");
+        var (aliceCookie, _, _) = await server.LoginAsync("Alice");
+        await server.GrantAsync(aliceCookie, 100);
+        var alice = await server.ConnectAsync(aliceCookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
+
+        await LearnStupefyAsync(server, alice, "learn-stupefy-pending-alice");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-pending-bob");
 
         PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
         PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
@@ -537,24 +585,205 @@ public sealed class RealtimeDuelTests
         Assert.Equal("Alice", cancelled.OpponentDisplayName);
     }
 
-    private static async Task LearnStupefyAsync(RealtimeServerFixture server, WsTestClient client, string requestId)
+    [Fact]
+    public async Task Challenge_Rejected_WhenParticipantHealthNotFull()
+    {
+        using var server = new RealtimeServerFixture();
+        var (aliceCookie, _, _) = await server.LoginAsync("Alice");
+        await server.GrantAsync(aliceCookie, 100);
+        await using var alice = await server.ConnectAsync(aliceCookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
+
+        await LearnStupefyAsync(server, alice, "learn-stupefy-health-alice");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-health-bob");
+
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
+
+        SetHealth(server, bob.PlayerId, 50.0);
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "duel-target-hurt");
+        var targetHurt = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "duel-target-hurt");
+        Assert.False(targetHurt.Success);
+        Assert.Equal(ErrorCode.Conflict, targetHurt.ErrorCode);
+        Assert.Equal("Нельзя вызвать на дуэль игрока с неполным здоровьем.", targetHurt.Message);
+
+        SetHealth(server, bob.PlayerId, 100.0);
+        SetHealth(server, alice.PlayerId, 50.0);
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "duel-challenger-hurt");
+        var challengerHurt = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "duel-challenger-hurt");
+        Assert.False(challengerHurt.Success);
+        Assert.Equal(ErrorCode.Conflict, challengerHurt.ErrorCode);
+        Assert.Equal("Нельзя вызвать на дуэль игрока с неполным здоровьем.", challengerHurt.Message);
+    }
+
+    [Fact]
+    public async Task Challenge_Rejected_WhenParticipantHasNoAttackSpell()
+    {
+        using var server = new RealtimeServerFixture();
+        var (aliceCookie, _, _) = await server.LoginAsync("Alice");
+        await server.GrantAsync(aliceCookie, 100);
+        await using var alice = await server.ConnectAsync(aliceCookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
+
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
+
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "duel-no-spells");
+        var noSpells = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "duel-no-spells");
+        Assert.False(noSpells.Success);
+        Assert.Equal(ErrorCode.Conflict, noSpells.ErrorCode);
+        Assert.Equal("У игрока нет изученных атакующих заклинаний.", noSpells.Message);
+
+        // Target learns an attack spell, but the challenger still has none.
+        await LearnStupefyAsync(server, bob, "learn-stupefy-no-spells-bob");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "duel-challenger-no-spells");
+        var challengerNoSpells = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "duel-challenger-no-spells");
+        Assert.False(challengerNoSpells.Success);
+        Assert.Equal(ErrorCode.Conflict, challengerNoSpells.ErrorCode);
+        Assert.Equal("У игрока нет изученных атакующих заклинаний.", challengerNoSpells.Message);
+
+        // Once the challenger learns an attack spell the challenge is accepted.
+        await LearnStupefyAsync(server, alice, "learn-stupefy-no-spells-alice");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        PlacePlayer(server, bob.PlayerId, new Vector2(956f, 1040f));
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "duel-with-spells");
+        var withSpells = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "duel-with-spells");
+        Assert.True(withSpells.Success, $"{withSpells.ErrorCode}: {withSpells.Message}");
+    }
+
+    [Fact]
+    public async Task DuelLoser_OutdoorsInNonVillageChunk_IsTeleportedToVillage()
+    {
+        using var server = new RealtimeServerFixture();
+        var (aliceCookie, _, _) = await server.LoginAsync("Alice");
+        await server.GrantAsync(aliceCookie, 100);
+        await using var alice = await server.ConnectAsync(aliceCookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        var (bobCookie, _, _) = await server.LoginAsync("Bob");
+        await server.GrantAsync(bobCookie, 100);
+        await using var bob = await server.ConnectAsync(bobCookie);
+        await bob.HelloAsync();
+        await bob.JoinAsync();
+
+        await LearnSpellAsync(server, alice, "avada_kedavra", "lake_dark", "learn-avada-teleport");
+        await LearnStupefyAsync(server, bob, "learn-stupefy-teleport-bob");
+
+        // Chunk (-2, 0) is a Forest chunk; keep both duelists away from spawn points.
+        var alicePos = new Vector2(-8128f, 64f);
+        var bobPos = new Vector2(-8072f, 64f);
+        PlacePlayer(server, alice.PlayerId, alicePos);
+        PlacePlayer(server, bob.PlayerId, bobPos);
+
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = bob.PlayerId,
+            Kind = InteractionKind.DuelChallenge,
+        }, requestId: "teleport-duel-challenge");
+        Assert.True((await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "teleport-duel-challenge")).Success);
+        var challenge = await WaitForMessageAsync(bob, MessageType.DuelChallenge, DuelChallenge.Parser);
+        await bob.SendAsync(MessageType.DuelResponse, new DuelResponse { ChallengeId = challenge.ChallengeId, Accept = true }, requestId: "teleport-duel-accept");
+        Assert.True((await bob.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "teleport-duel-accept")).Success);
+        await WaitForMessageAsync(alice, MessageType.DuelEvent, DuelEvent.Parser, e => e.Kind == DuelEventKind.Started);
+        await WaitForMessageAsync(bob, MessageType.DuelEvent, DuelEvent.Parser, e => e.Kind == DuelEventKind.Started);
+
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = "avada_kedavra",
+            TargetPosition = new Vec2 { X = bobPos.X, Y = bobPos.Y },
+            Direction = Direction.Right,
+        }, requestId: "teleport-avada-1");
+        Assert.True((await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "teleport-avada-1")).Success);
+        await Task.Delay(3600);
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 2,
+            SpellId = "avada_kedavra",
+            TargetPosition = new Vec2 { X = bobPos.X, Y = bobPos.Y },
+            Direction = Direction.Right,
+        }, requestId: "teleport-avada-2");
+        Assert.True((await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "teleport-avada-2")).Success);
+
+        await WaitForMessageAsync(alice, MessageType.DuelEvent, DuelEvent.Parser, e => e.Kind == DuelEventKind.Ended);
+        await WaitForMessageAsync(bob, MessageType.DuelEvent, DuelEvent.Parser, e => e.Kind == DuelEventKind.Ended);
+
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var loser = simulation.GetPlayer(bob.PlayerId)!;
+        var expectedSpawn = WorldTopology.GetVillageSpawnPoint();
+        lock (loser.Gate)
+        {
+            Assert.Equal(string.Empty, loser.InteriorId);
+            Assert.True(Vector2.Distance(loser.Position, expectedSpawn) < 1f, $"Expected loser at village spawn {expectedSpawn}, got {loser.Position}.");
+            Assert.Equal(loser.HealthMax, loser.HealthCurrent, 6);
+        }
+    }
+
+    private static async Task LearnStupefyAsync(RealtimeServerFixture server, WsTestClient client, string requestId) =>
+        await LearnSpellAsync(server, client, "stupefy", "village_dueling", requestId);
+
+    private static async Task LearnSpellAsync(RealtimeServerFixture server, WsTestClient client, string spellId, string teacherDialogue, string requestId)
     {
         await client.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
         var chunk = await client.WaitForAsync(
             MessageType.ChunkDescriptor,
             ChunkDescriptor.Parser,
             c => c.ChunkX == 0 && c.ChunkY == 0);
-        var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == "village_dueling");
+        var teacher = Assert.Single(chunk.Npcs, npc => npc.Role == "spell_teacher" && npc.DialogueId == teacherDialogue);
         PlacePlayer(server, client.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
 
         await client.SendAsync(MessageType.InteractionRequest, new InteractionRequest
         {
             TargetId = teacher.NpcId,
             Kind = InteractionKind.LearnSpell,
-            OptionId = "stupefy",
+            OptionId = spellId,
         }, requestId: requestId);
         var learned = await client.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == requestId);
         Assert.True(learned.Success, $"{learned.ErrorCode}: {learned.Message}");
+    }
+
+    private static void SetHealth(RealtimeServerFixture server, string playerId, double health)
+    {
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(playerId) ?? throw new InvalidOperationException("Player not found.");
+        lock (player.Gate)
+        {
+            player.HealthCurrent = health;
+        }
     }
 
     private static async Task<Snapshot> RequestFullSnapshotAsync(WsTestClient client, ulong afterSequence = 0)

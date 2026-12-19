@@ -255,6 +255,56 @@ public sealed class InMemoryEconomyStore(
         return decision.Result;
     }
 
+    public async Task<bool> GrantItemAsync(
+        Guid playerId,
+        string itemId,
+        int quantity,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = Now();
+        GetOrCreateWallet(playerId, null, now);
+        if (database.LedgerByKey.ContainsKey((playerId, idempotencyKey)))
+        {
+            return true;
+        }
+
+        var key = (playerId, itemId);
+        if (database.Inventory.TryGetValue(key, out var existing))
+        {
+            existing.Quantity = checked(existing.Quantity + quantity);
+            existing.UpdatedAtUtc = now;
+        }
+        else
+        {
+            database.Inventory[key] = new InventoryItem
+            {
+                Id = Guid.NewGuid(),
+                PlayerId = playerId,
+                ItemId = itemId,
+                Quantity = quantity,
+                AcquiredAtUtc = now,
+                UpdatedAtUtc = now,
+            };
+        }
+
+        var entry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            PlayerId = playerId,
+            IdempotencyKey = idempotencyKey,
+            GalleonsDelta = 0,
+            TicketsDelta = 0,
+            Reason = "grant_item",
+            ReferenceId = itemId,
+            CreatedAtUtc = now,
+        };
+        database.LedgerByKey[(playerId, idempotencyKey)] = entry;
+        database.LedgerEntries.Add(entry);
+        return true;
+    }
+
     public async Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);

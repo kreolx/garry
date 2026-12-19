@@ -40,7 +40,7 @@ import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
 export interface InteractionTarget {
-  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player';
+  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player' | 'loot';
   id: string;
   label: string;
   x: number;
@@ -90,8 +90,9 @@ interface PlayerView {
   foam: Phaser.GameObjects.Image;
   scarf: Phaser.GameObjects.Image;
   manaGraphics: Phaser.GameObjects.Graphics;
-  manaText: Phaser.GameObjects.Text;
   lastManaSignature: string;
+  healthGraphics: Phaser.GameObjects.Graphics;
+  lastHealthSignature: string;
   currentAnim: string;
   lastX: number;
   lastY: number;
@@ -110,6 +111,11 @@ interface EnemyView {
 
 interface SpellEffectView {
   container: Phaser.GameObjects.Container;
+}
+
+interface LootView {
+  sprite: Phaser.GameObjects.Text;
+  shadow: Phaser.GameObjects.Graphics;
 }
 
 interface Particle {
@@ -165,6 +171,7 @@ export class WorldScene extends Phaser.Scene {
   private readonly snowballSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly previousSnowballPositions = new Map<string, { x: number; y: number }>();
   private readonly spellEffectViews = new Map<string, SpellEffectView>();
+  private readonly lootViews = new Map<string, LootView>();
 
   private snowballPool!: ObjectPool<Phaser.GameObjects.Sprite>;
   private particles!: ObjectPool<Particle>;
@@ -385,6 +392,7 @@ export class WorldScene extends Phaser.Scene {
     this.syncOutdoorNpcsProgress(now);
     this.renderPlayers(dt, now);
     this.renderEnemies(dt);
+    this.renderLoot();
     this.renderSnowballs();
     this.renderSpellEffects();
     this.updateParticles(dt);
@@ -454,8 +462,7 @@ export class WorldScene extends Phaser.Scene {
       visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
       manaBars: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
         playerId,
-        text: view.manaText.text,
-        visible: view.manaText.visible,
+        visible: view.manaGraphics.visible,
       })),
       heroPlayers: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
         playerId,
@@ -486,7 +493,6 @@ export class WorldScene extends Phaser.Scene {
     for (const view of this.playerViews.values()) {
       view.nameText.setResolution(Math.min(MAX_DPR, dpr));
       view.hitsText.setResolution(Math.min(MAX_DPR, dpr));
-      view.manaText.setResolution(Math.min(MAX_DPR, dpr));
     }
   }
 
@@ -524,6 +530,9 @@ export class WorldScene extends Phaser.Scene {
         break;
       case 'player':
         realtimeClient.sendInteraction(target.id, InteractionKind.DUEL_CHALLENGE);
+        break;
+      case 'loot':
+        realtimeClient.sendInteraction(target.id, InteractionKind.PICKUP_LOOT);
         break;
     }
   }
@@ -783,6 +792,7 @@ export class WorldScene extends Phaser.Scene {
         manaView?.currentMana ?? 0,
         manaView?.maxMana ?? 0,
         selfState?.healthCurrent ?? 100,
+        selfState?.healthMax ?? 100,
         this.localBroomActive,
         now,
       );
@@ -830,6 +840,7 @@ export class WorldScene extends Phaser.Scene {
         currentMana,
         player.manaMax,
         player.healthCurrent,
+        player.healthMax,
         false,
         now,
       );
@@ -860,6 +871,7 @@ export class WorldScene extends Phaser.Scene {
     manaCurrent: number,
     manaMax: number,
     healthCurrent: number,
+    healthMax: number,
     broomActive: boolean,
     nowMs: number,
   ): void {
@@ -897,15 +909,8 @@ export class WorldScene extends Phaser.Scene {
       const foam = this.add.image(2, -38, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
       const scarf = this.add.image(0, -32, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
       const manaGraphics = this.add.graphics();
-      const manaText = this.add.text(0, -86, '', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#bfdbfe',
-        stroke: '#0f172a',
-        strokeThickness: 3,
-      }).setOrigin(0.5, 1).setResolution(resolution);
-      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, manaText]);
+      const healthGraphics = this.add.graphics();
+      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, healthGraphics]);
       view = {
         container,
         shadow,
@@ -920,8 +925,9 @@ export class WorldScene extends Phaser.Scene {
         foam,
         scarf,
         manaGraphics,
-        manaText,
         lastManaSignature: '',
+        healthGraphics,
+        lastHealthSignature: '',
         currentAnim: '',
         lastX: x,
         lastY: y,
@@ -936,14 +942,11 @@ export class WorldScene extends Phaser.Scene {
 
     const hasMana = Number.isFinite(manaMax) && manaMax > 0;
     view.manaGraphics.setVisible(hasMana);
-    view.manaText.setVisible(hasMana);
     if (hasMana) {
       const clamped = Math.min(manaMax, Math.max(0, Number.isFinite(manaCurrent) ? manaCurrent : 0));
-      const manaLabel = `⚡ ${Math.floor(clamped)}/${Math.round(manaMax)}`;
-      if (view.manaText.text !== manaLabel) view.manaText.setText(manaLabel);
       const percent = (clamped / manaMax) * 100;
       const low = percent > 0 && percent < 25;
-      const signature = `${percent.toFixed(1)}:${manaLabel}`;
+      const signature = percent.toFixed(1);
       if (view.lastManaSignature !== signature) {
         view.lastManaSignature = signature;
         const g = view.manaGraphics;
@@ -956,6 +959,28 @@ export class WorldScene extends Phaser.Scene {
         if (fillWidth > 0.5) {
           g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
           g.fillRoundedRect(-27, -83, fillWidth, 5, 2.5);
+        }
+      }
+    }
+
+    const hasHealth = Number.isFinite(healthMax) && healthMax > 0;
+    view.healthGraphics.setVisible(hasHealth);
+    if (hasHealth) {
+      const clamped = Math.min(healthMax, Math.max(0, Number.isFinite(healthCurrent) ? healthCurrent : 0));
+      const percent = clamped / healthMax;
+      const healthSignature = percent.toFixed(3);
+      if (view.lastHealthSignature !== healthSignature) {
+        view.lastHealthSignature = healthSignature;
+        const g = view.healthGraphics;
+        g.clear();
+        g.fillStyle(0x0f172a, 0.82);
+        g.fillRoundedRect(-28, -76, 56, 7, 3.5);
+        g.lineStyle(1, 0x86efac, 0.45);
+        g.strokeRoundedRect(-28, -76, 56, 7, 3.5);
+        const fillWidth = 54 * percent;
+        if (fillWidth > 0.5) {
+          g.fillStyle(percent > 0.3 ? 0x22c55e : 0xfbbf24, 1);
+          g.fillRoundedRect(-27, -75, fillWidth, 5, 2.5);
         }
       }
     }
@@ -1083,6 +1108,50 @@ export class WorldScene extends Phaser.Scene {
       if (!activeIds.has(id)) {
         view.container.destroy();
         this.enemyViews.delete(id);
+      }
+    }
+  }
+
+  private renderLoot(): void {
+    if (worldStore.interiorId) {
+      for (const view of this.lootViews.values()) {
+        view.sprite.destroy();
+        view.shadow.destroy();
+      }
+      this.lootViews.clear();
+      return;
+    }
+
+    const nowMs = performance.now();
+    const activeIds = new Set<string>();
+    for (const [lootId, loot] of worldStore.loot) {
+      activeIds.add(lootId);
+      const position = vec2OrZero(loot.position);
+      let view = this.lootViews.get(lootId);
+      if (!view) {
+        const shadow = createGroundShadow(this, 28, 9);
+        const sprite = this.add.text(position.x, position.y - 14, '', {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '12px',
+          stroke: '#0f172a',
+          strokeThickness: 2,
+        }).setOrigin(0.5, 1);
+        view = { sprite, shadow };
+        this.lootViews.set(lootId, view);
+      }
+
+      const icon = loot.lootKind === 'galleon' ? '🪙' : '🧪';
+      if (view.sprite.text !== icon) view.sprite.setText(icon);
+      const bob = this.settings.reducedMotion ? 0 : Math.sin(nowMs / 320 + lootId.length) * 2;
+      view.shadow.setPosition(position.x, position.y).setDepth(worldDepth(position.y));
+      view.sprite.setPosition(position.x, position.y - 14 + bob).setDepth(worldDepth(position.y, 1));
+    }
+
+    for (const [lootId, view] of this.lootViews) {
+      if (!activeIds.has(lootId)) {
+        view.sprite.destroy();
+        view.shadow.destroy();
+        this.lootViews.delete(lootId);
       }
     }
   }
@@ -1477,10 +1546,22 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
+    let bestLoot: InteractionTarget | null = null;
+    let bestLootDist = INTERACTION_RADIUS;
+    for (const loot of worldStore.loot.values()) {
+      const lp = vec2OrZero(loot.position);
+      const dist = Math.hypot(lp.x - pos.x, lp.y - pos.y);
+      if (dist <= INTERACTION_RADIUS && dist < bestLootDist) {
+        bestLootDist = dist;
+        bestLoot = { type: 'loot', id: loot.lootId, label: 'Подобрать добычу (E)', x: lp.x, y: lp.y };
+      }
+    }
+
     const candidates: Array<{ target: InteractionTarget; dist: number }> = [];
     if (bestDoor) candidates.push({ target: bestDoor, dist: bestDoorDist });
     if (bestNpc) candidates.push({ target: bestNpc, dist: bestNpcDist });
     if (bestPlayer) candidates.push({ target: bestPlayer, dist: bestPlayerDist });
+    if (bestLoot) candidates.push({ target: bestLoot, dist: bestLootDist });
     let best: { target: InteractionTarget; dist: number } | null = null;
     for (const candidate of candidates) {
       if (!best || candidate.dist < best.dist) best = candidate;
@@ -1788,6 +1869,11 @@ export class WorldScene extends Phaser.Scene {
     this.pendingOutdoorNpcs.clear();
     for (const view of this.spellEffectViews.values()) view.container.destroy();
     this.spellEffectViews.clear();
+    for (const view of this.lootViews.values()) {
+      view.sprite.destroy();
+      view.shadow.destroy();
+    }
+    this.lootViews.clear();
   }
 }
 

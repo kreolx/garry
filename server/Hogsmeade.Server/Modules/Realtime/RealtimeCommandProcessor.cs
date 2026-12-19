@@ -595,6 +595,7 @@ public sealed class RealtimeCommandProcessor(
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
             player.KnownEnemies.Clear();
+            player.KnownLoot.Clear();
             player.SeenSnowChunks.Clear();
         }
 
@@ -955,10 +956,134 @@ public sealed class RealtimeCommandProcessor(
             case InteractionKind.DuelChallenge:
                 HandleDuelChallenge(session, player, request, requestId);
                 break;
+            case InteractionKind.PickupLoot:
+                await HandlePickupLootAsync(session, player, request, requestId, ct).ConfigureAwait(false);
+                break;
             default:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Неподдерживаемый тип взаимодействия.");
                 break;
         }
+    }
+
+    private async Task HandlePickupLootAsync(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        InteractionRequest request,
+        string requestId,
+        CancellationToken ct)
+    {
+        Vector2 playerPosition;
+        string instanceId;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            playerPosition = player.Position;
+            instanceId = player.InstanceId;
+        }
+
+        if (!simulation.TryGetInstance(instanceId, out var instance))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Добыча не найдена.");
+            return;
+        }
+
+        LootRuntimeState? loot;
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            if (!instance.Loot.TryGetValue(request.TargetId, out loot))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Добыча не найдена.");
+                return;
+            }
+
+            if (Vector2.Distance(playerPosition, loot.Position) > _options.InteractionRangePx + 16f)
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к добыче.");
+                return;
+            }
+
+            instance.Loot.Remove(request.TargetId);
+        }
+
+        var idempotencyKey = $"loot:{loot.LootId}";
+        if (string.Equals(loot.LootKind, "galleon", StringComparison.Ordinal))
+        {
+            var grant = await economy.GrantAsync(
+                player.AccountId,
+                new GrantRequestDto(1, 0, "loot", idempotencyKey),
+                ct).ConfigureAwait(false);
+            if (!grant.Success)
+            {
+                SendActionResult(session, player, requestId, 0, false, grant.ErrorCode, grant.Message ?? "Не удалось подобрать добычу.");
+                return;
+            }
+
+            session.Enqueue(MessageType.WalletBalance, grant.Wallet.ToProto(clock.CurrentTick));
+            SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Добыча подобрана.");
+            return;
+        }
+
+        if (string.Equals(loot.LootKind, "mana_potion", StringComparison.Ordinal))
+        {
+            var granted = false;
+            try
+            {
+                granted = await economy.GrantItemAsync(player.AccountId, "mana_potion", 1, idempotencyKey, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to grant loot item {LootId} to player {PlayerId}", loot.LootId, player.PlayerId);
+            }
+
+            if (!granted)
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Internal, "Не удалось подобрать добычу.");
+                return;
+            }
+
+            SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Добыча подобрана.");
+            return;
+        }
+
+        SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Неизвестный вид добычи.");
+    }
+
+    private void TrySpawnLoot(InstanceSimulation instance, EnemyRuntimeState enemy, long nowMs, ulong serverTick)
+    {
+        var lootKind = ResolveLootDrop(Random.Shared.Next(0, 100), Random.Shared.Next(0, 100));
+        if (lootKind is null)
+        {
+            return;
+        }
+
+        var loot = new LootRuntimeState
+        {
+            LootId = $"loot-{Guid.NewGuid():N}",
+            LootKind = lootKind,
+            Position = enemy.Position,
+            SpawnedServerTick = serverTick,
+            ExpiresAtMs = nowMs + SimulationBackgroundService.LootLifetimeMs,
+        };
+        instance.Loot[loot.LootId] = loot;
+    }
+
+    internal static string? ResolveLootDrop(int dropRoll, int kindRoll)
+    {
+        if (dropRoll < 0 || dropRoll >= 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dropRoll));
+        }
+
+        if (dropRoll >= SimulationBackgroundService.LootDropChancePercent)
+        {
+            return null;
+        }
+
+        if (kindRoll < 0 || kindRoll >= 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kindRoll));
+        }
+
+        return kindRoll < SimulationBackgroundService.LootPotionChancePercent ? "mana_potion" : "galleon";
     }
 
     private void HandleDuelChallenge(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId)
@@ -984,6 +1109,8 @@ public sealed class RealtimeCommandProcessor(
         string playerSeatId;
         bool playerJoinedWorld;
         string playerDisplayName;
+        bool playerHasFullHealth;
+        bool playerHasAttackSpell;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             playerPosition = player.Position;
@@ -992,6 +1119,8 @@ public sealed class RealtimeCommandProcessor(
             playerSeatId = player.SeatId;
             playerJoinedWorld = player.JoinedWorld;
             playerDisplayName = player.DisplayName;
+            playerHasFullHealth = player.HealthCurrent >= player.HealthMax;
+            playerHasAttackSpell = MagicCatalog.Spells.Any(s => s.Category == MagicCatalog.CategoryDamage && player.MagicItems.Contains(s.ItemId));
         }
 
         Vector2 targetPosition;
@@ -1000,6 +1129,8 @@ public sealed class RealtimeCommandProcessor(
         string targetSeatId;
         bool targetJoinedWorld;
         string targetDisplayName;
+        bool targetHasFullHealth;
+        bool targetHasAttackSpell;
         RealtimeSession? targetSession;
         using (LockOrderGuard.EnterPlayer(target.Gate))
         {
@@ -1009,6 +1140,8 @@ public sealed class RealtimeCommandProcessor(
             targetSeatId = target.SeatId;
             targetJoinedWorld = target.JoinedWorld;
             targetDisplayName = target.DisplayName;
+            targetHasFullHealth = target.HealthCurrent >= target.HealthMax;
+            targetHasAttackSpell = MagicCatalog.Spells.Any(s => s.Category == MagicCatalog.CategoryDamage && target.MagicItems.Contains(s.ItemId));
             targetSession = target.ActiveSession;
         }
 
@@ -1037,6 +1170,30 @@ public sealed class RealtimeCommandProcessor(
         if (Vector2.DistanceSquared(playerPosition, targetPosition) > range * range)
         {
             SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к игроку, чтобы начать дуэль.");
+            return;
+        }
+
+        if (!targetHasFullHealth)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Нельзя вызвать на дуэль игрока с неполным здоровьем.");
+            return;
+        }
+
+        if (!targetHasAttackSpell)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "У игрока нет изученных атакующих заклинаний.");
+            return;
+        }
+
+        if (!playerHasFullHealth)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Нельзя вызвать на дуэль игрока с неполным здоровьем.");
+            return;
+        }
+
+        if (!playerHasAttackSpell)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "У игрока нет изученных атакующих заклинаний.");
             return;
         }
 
@@ -1987,7 +2144,11 @@ public sealed class RealtimeCommandProcessor(
 
                 if (enemyTarget is not null)
                 {
-                    EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                    var killed = EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                    if (killed)
+                    {
+                        TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
+                    }
                 }
                 else
                 {
@@ -2095,6 +2256,16 @@ public sealed class RealtimeCommandProcessor(
 
                 effect.TargetPlayerId = healTarget.PlayerId;
             }
+            else if (spell.Category == MagicCatalog.CategoryProtection)
+            {
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    player.ShieldUntilMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.NeedsWorldSync = true;
+                }
+
+                effect.TargetPlayerId = player.PlayerId;
+            }
 
             foreach (var member in instance.Members.Values)
             {
@@ -2144,6 +2315,35 @@ public sealed class RealtimeCommandProcessor(
         if (completion is null)
         {
             return;
+        }
+
+        var teleportLoser = false;
+        using (LockOrderGuard.EnterPlayer(loser.Gate))
+        {
+            if (string.IsNullOrEmpty(loser.InteriorId))
+            {
+                var (loserChunkX, loserChunkY) = WorldMath.ChunkFromWorld(loser.Position.X, loser.Position.Y);
+                if (WorldTopology.GetChunkKind(loserChunkX, loserChunkY) != WorldChunkKind.Village)
+                {
+                    loser.Position = WorldTopology.GetVillageSpawnPoint();
+                    loser.InteriorId = string.Empty;
+                    loser.SeatId = string.Empty;
+                    loser.Velocity = Vector2.Zero;
+                    loser.Moving = false;
+                    loser.NeedsWorldSync = true;
+                    loser.CheckpointDirty = true;
+                    loser.ForceFullSnapshot = true;
+                    teleportLoser = true;
+                }
+            }
+        }
+
+        if (teleportLoser)
+        {
+            simulation.ReleaseSeat(loser);
+            simulation.MarkPlayerSpaceChanged(loser);
+            simulation.SyncWorldState(loser, updateSafeState: true);
+            simulation.BroadcastFullSnapshotNow(loser);
         }
 
         WalletDto? wallet = null;

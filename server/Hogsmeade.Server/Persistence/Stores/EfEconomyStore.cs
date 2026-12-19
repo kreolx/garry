@@ -292,6 +292,62 @@ public sealed class EfEconomyStore(
             cancellationToken: cancellationToken);
     }
 
+    public Task<bool> GrantItemAsync(
+        Guid playerId,
+        string itemId,
+        int quantity,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            await LockWalletForUpdateAsync(db, playerId, ct);
+            var existingEntry = await db.LedgerEntries
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.PlayerId == playerId && x.IdempotencyKey == idempotencyKey, ct);
+            if (existingEntry is not null)
+            {
+                return true;
+            }
+
+            await EnsureAccountAsync(db, playerId, null, now, ct);
+            var inventory = await db.InventoryItems
+                .SingleOrDefaultAsync(x => x.PlayerId == playerId && x.ItemId == itemId, ct);
+            if (inventory is null)
+            {
+                db.InventoryItems.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    PlayerId = playerId,
+                    ItemId = itemId,
+                    Quantity = quantity,
+                    AcquiredAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+            }
+            else
+            {
+                inventory.Quantity = checked(inventory.Quantity + quantity);
+                inventory.UpdatedAtUtc = now;
+            }
+
+            db.LedgerEntries.Add(new LedgerEntry
+            {
+                Id = Guid.NewGuid(),
+                PlayerId = playerId,
+                IdempotencyKey = idempotencyKey,
+                GalleonsDelta = 0,
+                TicketsDelta = 0,
+                Reason = "grant_item",
+                ReferenceId = itemId,
+                CreatedAtUtc = now,
+            });
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, logger, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)
     {
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
