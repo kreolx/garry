@@ -239,6 +239,15 @@ export function isSnowEligibleTile(chunk: ChunkDescriptor, localTileX: number, l
   if (!isInsideChunkLocal(localTileX, localTileY) || isRoadLocalTile(localTileX, localTileY)) {
     return false;
   }
+  for (let i = 0; i < chunk.decor.length; i += 1) {
+    const decor = chunk.decor[i];
+    if (decor.templateId !== 'path' || !decor.position) continue;
+    const pathTileX = Math.floor(decor.position.x / TILE_SIZE_PX) - chunk.chunkX * CHUNK_SIZE_TILES;
+    const pathTileY = Math.floor(decor.position.y / TILE_SIZE_PX) - chunk.chunkY * CHUNK_SIZE_TILES;
+    if (pathTileX === localTileX && pathTileY === localTileY) {
+      return false;
+    }
+  }
   const originTileX = chunk.chunkX * CHUNK_SIZE_TILES;
   const originTileY = chunk.chunkY * CHUNK_SIZE_TILES;
   const globalX = originTileX + localTileX;

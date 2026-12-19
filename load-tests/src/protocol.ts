@@ -5,6 +5,11 @@ import {
   ChunkRequest,
   ClearSnow,
   ClientHello,
+  DuelChallenge,
+  DuelEvent,
+  DuelLeaderboard,
+  DuelLeaderboardRequest,
+  DuelResponse,
   Envelope,
   EnterDoor,
   Error as ProtocolErrorMessage,
@@ -15,6 +20,7 @@ import {
   InteractionRequest,
   JoinWorld,
   MagicState,
+  ManaState,
   MessageType,
   MiniGameCommand,
   MiniGameEnd,
@@ -37,6 +43,16 @@ import {
 } from './generated/game.js';
 
 export const PROTOCOL_VERSION = 1;
+
+export const TILE_SIZE_PX = 32;
+export const CHUNK_SIZE_TILES = 128;
+export const CHUNK_SIZE_PX = CHUNK_SIZE_TILES * TILE_SIZE_PX;
+export const DISTRICT_SIZE_CHUNKS = 4;
+export const DISTRICT_SIZE_PX = CHUNK_SIZE_PX * DISTRICT_SIZE_CHUNKS;
+export const ROAD_WIDTH_TILES = 4;
+export const ROAD_START_TILE = (CHUNK_SIZE_TILES - ROAD_WIDTH_TILES) / 2;
+export const ROAD_END_TILE_EXCLUSIVE = ROAD_START_TILE + ROAD_WIDTH_TILES;
+export const ROAD_CENTER_TILE = CHUNK_SIZE_TILES / 2 - 1;
 
 interface MessageCodec<T> {
   toBinary(message: T): Uint8Array;
@@ -75,6 +91,12 @@ const codecs = new Map<MessageType, MessageCodec<unknown>>([
   [MessageType.MAGIC_STATE, MagicState],
   [MessageType.CAST_SPELL, CastSpell],
   [MessageType.SPELL_EFFECT, SpellEffect],
+  [MessageType.MANA_STATE, ManaState],
+  [MessageType.DUEL_CHALLENGE, DuelChallenge],
+  [MessageType.DUEL_RESPONSE, DuelResponse],
+  [MessageType.DUEL_EVENT, DuelEvent],
+  [MessageType.DUEL_LEADERBOARD_REQUEST, DuelLeaderboardRequest],
+  [MessageType.DUEL_LEADERBOARD, DuelLeaderboard],
   [MessageType.ERROR, ProtocolErrorMessage],
 ]);
 
@@ -156,15 +178,18 @@ export function uuid(): string {
 }
 
 export function chunkFromWorld(x: number, y: number): { chunkX: number; chunkY: number } {
-  const tileX = Math.floor(x / 32);
-  const tileY = Math.floor(y / 32);
-  return { chunkX: Math.floor(tileX / 64), chunkY: Math.floor(tileY / 64) };
+  const tileX = Math.floor(x / TILE_SIZE_PX);
+  const tileY = Math.floor(y / TILE_SIZE_PX);
+  return {
+    chunkX: Math.floor(tileX / CHUNK_SIZE_TILES),
+    chunkY: Math.floor(tileY / CHUNK_SIZE_TILES),
+  };
 }
 
 export function tileCenterWorld(chunkX: number, chunkY: number, localX: number, localY: number): { x: number; y: number } {
   return {
-    x: (chunkX * 64 + localX) * 32 + 16,
-    y: (chunkY * 64 + localY) * 32 + 16,
+    x: (chunkX * CHUNK_SIZE_TILES + localX) * TILE_SIZE_PX + TILE_SIZE_PX / 2,
+    y: (chunkY * CHUNK_SIZE_TILES + localY) * TILE_SIZE_PX + TILE_SIZE_PX / 2,
   };
 }
 
@@ -173,8 +198,8 @@ export function floorMod(value: number, divisor: number): number {
 }
 
 export function isRoadLocalTile(localX: number, localY: number): boolean {
-  const xRoad = localX >= 30 && localX < 34;
-  const yRoad = localY >= 30 && localY < 34;
+  const xRoad = localX >= ROAD_START_TILE && localX < ROAD_END_TILE_EXCLUSIVE;
+  const yRoad = localY >= ROAD_START_TILE && localY < ROAD_END_TILE_EXCLUSIVE;
   return xRoad || yRoad;
 }
 

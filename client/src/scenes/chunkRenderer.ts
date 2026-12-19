@@ -53,6 +53,43 @@ interface DecorTask {
   index: number;
 }
 
+export interface AnimatedDecor {
+  kind: 'carousel' | 'ferris_wheel';
+  sprite: Phaser.GameObjects.Image;
+  rotor?: Phaser.GameObjects.Image;
+  baseAngle: number;
+  phase: number;
+  baseScale: number;
+  baseAlpha: number;
+}
+
+export interface GlowAnimation {
+  image: Phaser.GameObjects.Image;
+  baseAlpha: number;
+  baseScale: number;
+  phase: number;
+  /** Angular speed in radians per millisecond. */
+  speed: number;
+  minAlpha: number;
+  /** Relative scale variation applied around midpoint (e.g. 0.15 = ±7.5%). */
+  pulseScale: number;
+}
+
+export interface FestiveEmitter {
+  x: number;
+  y: number;
+  kind: 'fountain' | 'tree' | 'ride' | 'rink' | 'stall' | 'lamp';
+  phase: number;
+}
+
+interface BuildingLightLike {
+  x: number;
+  y: number;
+  scale: number;
+  phase: number;
+  frame?: string;
+}
+
 export interface OutdoorChunkView {
   key: string;
   chunkX: number;
@@ -67,9 +104,13 @@ export interface OutdoorChunkView {
   placeholderObjects: Phaser.GameObjects.GameObject[];
   objects: Phaser.GameObjects.GameObject[];
   glows: Phaser.GameObjects.Image[];
+  glowAnimations: GlowAnimation[];
+  animatedDecor: AnimatedDecor[];
+  festiveEmitters: FestiveEmitter[];
   chimneys: Array<{ x: number; y: number }>;
   decorTasks: DecorTask[];
   decorCursor: number;
+  pathTiles: Set<number>;
   snowVersion: number;
   lastUsedAt: number;
   nowUnixMs: number;
@@ -165,15 +206,17 @@ export class OutdoorRenderer {
   }
 
   update(nowMs: number, focusX: number, focusY: number): void {
-    void nowMs;
     const deadline = performance.now() + FRAME_BUDGET_MS;
     this.processDisposals(deadline);
 
-    // Never bake canvases or spawn decor while indoors/hidden; resume on setVisible(true).
-    if (!this.visible) return;
-
     const safeFocusX = Number.isFinite(focusX) ? focusX : 0;
     const safeFocusY = Number.isFinite(focusY) ? focusY : 0;
+
+    // Animate active visible views every frame, even when no baking/decor work is pending.
+    this.animateViews(nowMs, safeFocusX, safeFocusY);
+
+    // Never bake canvases or spawn decor while indoors/hidden; resume on setVisible(true).
+    if (!this.visible) return;
 
     this.workViews.length = 0;
     for (const view of this.views.values()) {
@@ -212,6 +255,41 @@ export class OutdoorRenderer {
       }
 
       if (didWork && performance.now() >= deadline) return;
+    }
+  }
+
+  private animateViews(nowMs: number, focusX: number, focusY: number): void {
+    if (!this.visible) return;
+    const time = Number.isFinite(nowMs) ? nowMs : 0;
+    const reduced = this.settings.reducedMotion;
+    const range = CHUNK_SIZE_PX * 2;
+
+    for (const view of this.views.values()) {
+      if (!view.active) continue;
+      if (view.animatedDecor.length === 0 && view.glowAnimations.length === 0) continue;
+      const centerX = view.chunkX * CHUNK_SIZE_PX + CHUNK_SIZE_PX / 2;
+      const centerY = view.chunkY * CHUNK_SIZE_PX + CHUNK_SIZE_PX / 2;
+      if (Math.abs(centerX - focusX) > range || Math.abs(centerY - focusY) > range) continue;
+
+      for (const anim of view.animatedDecor) {
+        if (reduced) {
+          anim.sprite.setAngle(anim.baseAngle).setScale(anim.baseScale).setAlpha(anim.baseAlpha);
+          continue;
+        }
+        const speed = anim.kind === 'carousel' ? 0.012 : 0.0143;
+        const angle = ((anim.baseAngle + anim.phase + time * speed) % 360 + 360) % 360;
+        anim.sprite.setAngle(angle);
+      }
+
+      for (const glow of view.glowAnimations) {
+        if (reduced) {
+          glow.image.setAlpha(glow.baseAlpha).setScale(glow.baseScale);
+          continue;
+        }
+        const wave = 0.5 + 0.5 * Math.sin(time * glow.speed + glow.phase);
+        glow.image.setAlpha(glow.minAlpha + (glow.baseAlpha - glow.minAlpha) * wave);
+        glow.image.setScale(glow.baseScale * (1 + glow.pulseScale * (wave - 0.5)));
+      }
     }
   }
 
@@ -310,6 +388,7 @@ export class OutdoorRenderer {
         nowUnixMs,
         sx * SUBTILE_TILES,
         sy * SUBTILE_TILES,
+        view.pathTiles,
       );
       if (subtile.ready) {
         touchedMask |= (1 << index);
@@ -357,9 +436,13 @@ export class OutdoorRenderer {
       placeholderObjects: this.createPlaceholderObjects(chunkX, chunkY, this.visible),
       objects: [],
       glows: [],
+      glowAnimations: [],
+      animatedDecor: [],
+      festiveEmitters: [],
       chimneys: [],
       decorTasks: [],
       decorCursor: 0,
+      pathTiles: new Set<number>(),
       snowVersion: -1,
       lastUsedAt: ++this.lruCounter,
       nowUnixMs,
@@ -430,6 +513,19 @@ export class OutdoorRenderer {
       this.buildDecorTasks(view);
     }
 
+    view.pathTiles.clear();
+    const originTileX = descriptor.chunkX * CHUNK_SIZE_TILES;
+    const originTileY = descriptor.chunkY * CHUNK_SIZE_TILES;
+    for (let i = 0; i < descriptor.decor.length; i += 1) {
+      const decor = descriptor.decor[i];
+      if (decor.templateId !== 'path' || !decor.position) continue;
+      const localX = Math.floor(decor.position.x / TILE_SIZE_PX) - originTileX;
+      const localY = Math.floor(decor.position.y / TILE_SIZE_PX) - originTileY;
+      if (localX >= 0 && localX < CHUNK_SIZE_TILES && localY >= 0 && localY < CHUNK_SIZE_TILES) {
+        view.pathTiles.add(localY * CHUNK_SIZE_TILES + localX);
+      }
+    }
+
     view.entry = entry;
     view.descriptor = descriptor;
     view.nowUnixMs = nowUnixMs;
@@ -469,6 +565,7 @@ export class OutdoorRenderer {
       view.decorTasks.push({ kind: 'door', index: i });
     }
     for (let i = 0; i < chunk.decor.length; i += 1) {
+      if (chunk.decor[i].templateId === 'path') continue;
       view.decorTasks.push({ kind: 'decor', index: i });
     }
   }
@@ -491,14 +588,49 @@ export class OutdoorRenderer {
         view.chimneys.push(chimney);
       }
       if (this.settings.quality === 'high') {
-        const fp = rectOrZero(building.footprint);
-        const glow = this.scene.add.image(fp.x + fp.width / 2, fp.y + fp.height - 18, ATLAS_KEY, 'fx_glow_warm')
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.45)
-          .setScale(Math.max(1.2, fp.width / 110))
-          .setDepth(visual.depth + 2)
-          .setVisible(showGlow);
-        view.glows.push(glow);
+        const lights = getBuildingLights(visual);
+        if (lights.length > 0) {
+          for (let i = 0; i < lights.length; i += 1) {
+            const light = lights[i];
+            const frame = typeof light.frame === 'string' && light.frame.length > 0 ? light.frame : 'fx_glow_warm';
+            const scale = Number.isFinite(light.scale) ? Math.max(0.15, light.scale) : 0.8;
+            const baseAlpha = frame === 'fx_glow_cool' ? 0.4 : 0.42;
+            const glow = this.createGlow(light.x, light.y, frame, scale, baseAlpha, visual.depth + 2, showGlow);
+            const phase = Number.isFinite(light.phase) ? light.phase : i * 1.3;
+            view.glows.push(glow);
+            view.glowAnimations.push({
+              image: glow,
+              baseAlpha,
+              baseScale: scale,
+              phase,
+              speed: 0.0028 + (i % 4) * 0.0006,
+              minAlpha: baseAlpha * 0.55,
+              pulseScale: 0.14,
+            });
+          }
+        } else {
+          const fp = rectOrZero(building.footprint);
+          const scale = Math.max(1.2, fp.width / 110);
+          const glow = this.createGlow(
+            fp.x + fp.width / 2,
+            fp.y + fp.height - 18,
+            'fx_glow_warm',
+            scale,
+            0.45,
+            visual.depth + 2,
+            showGlow,
+          );
+          view.glows.push(glow);
+          view.glowAnimations.push({
+            image: glow,
+            baseAlpha: 0.45,
+            baseScale: scale,
+            phase: task.index * 1.17,
+            speed: 0.003,
+            minAlpha: 0.34,
+            pulseScale: 0.06,
+          });
+        }
       }
       return;
     }
@@ -513,18 +645,179 @@ export class OutdoorRenderer {
     }
 
     const decor = chunk.decor[task.index];
+    const decorPos = vec2OrZero(decor.position);
     const img = this.createDecorImage(decor, view.chunkX, view.chunkY).setVisible(visible);
     view.objects.push(img);
-    if (decor.templateId === 'lamp' && this.settings.quality === 'high') {
-      const pos = vec2OrZero(decor.position);
-      const glow = this.scene.add.image(pos.x, pos.y - 36, ATLAS_KEY, 'fx_glow_warm')
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setAlpha(0.8)
-        .setScale(0.85)
-        .setDepth(worldDepth(pos.y, 2))
-        .setVisible(showGlow);
+    const phaseSeed = hash2D(view.chunkX * 53 + view.chunkY * 29, decor.decorId.length, decor.templateId.length) * Math.PI * 2;
+    const pushGlow = (
+      x: number,
+      y: number,
+      frame: string,
+      scale: number,
+      baseAlpha: number,
+      depth: number,
+      speed: number,
+      minAlpha: number,
+      pulseScale: number,
+      phase = phaseSeed,
+      tint?: number,
+    ): void => {
+      const glow = this.createGlow(x, y, frame, scale, baseAlpha, depth, showGlow);
+      if (tint !== undefined) glow.setTint(tint);
       view.glows.push(glow);
+      view.glowAnimations.push({
+        image: glow,
+        baseAlpha,
+        baseScale: scale,
+        phase,
+        speed,
+        minAlpha,
+        pulseScale,
+      });
+    };
+
+    switch (decor.templateId) {
+      case 'lamp': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 36, 'fx_glow_warm', 0.85, 0.8, worldDepth(decorPos.y, 2), 0.009, 0.55, 0.08);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 44, kind: 'lamp', phase: phaseSeed });
+        break;
+      }
+      case 'festive_lamp': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 46, 'fx_glow_warm', 0.95, 0.82, worldDepth(decorPos.y, 2), 0.008, 0.5, 0.12);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 50, kind: 'lamp', phase: phaseSeed });
+        break;
+      }
+      case 'fountain': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 34, 'fx_glow_cool', 1.15, 0.42, worldDepth(decorPos.y, 2), 0.0028, 0.26, 0.16);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 34, kind: 'fountain', phase: phaseSeed });
+        break;
+      }
+      case 'carousel': {
+        view.animatedDecor.push({
+          kind: 'carousel',
+          sprite: img,
+          baseAngle: 0,
+          phase: (phaseSeed / (Math.PI * 2)) * 360,
+          baseScale: 1,
+          baseAlpha: 1,
+        });
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 38, 'fx_glow_warm', 1.35, 0.45, worldDepth(decorPos.y, 2), 0.0034, 0.26, 0.14);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 44, kind: 'ride', phase: phaseSeed });
+        break;
+      }
+      case 'ferris_wheel': {
+        const hubWorldX = decorPos.x;
+        const hubWorldY = decorPos.y - 81;
+        const rotor = this.scene.add.image(hubWorldX, hubWorldY, ATLAS_KEY, 'decor_ferris_wheel_rotor')
+          .setOrigin(0.5, 0.5)
+          .setDepth(worldDepth(decorPos.y, 1))
+          .setVisible(visible);
+        view.objects.push(rotor);
+        view.animatedDecor.push({
+          kind: 'ferris_wheel',
+          sprite: rotor,
+          rotor,
+          baseAngle: 0,
+          phase: (phaseSeed / (Math.PI * 2)) * 360,
+          baseScale: 1,
+          baseAlpha: 1,
+        });
+        if (this.settings.quality === 'high') {
+          pushGlow(hubWorldX, hubWorldY, 'fx_glow_warm', 1.5, 0.42, worldDepth(decorPos.y, 2), 0.003, 0.26, 0.12);
+        }
+        view.festiveEmitters.push({ x: hubWorldX, y: hubWorldY, kind: 'ride', phase: phaseSeed });
+        break;
+      }
+      case 'christmas_tree': {
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 72, kind: 'tree', phase: phaseSeed });
+        if (this.settings.quality === 'high') {
+          const twinkles = [
+            { dx: 0, dy: -102, scale: 0.55, tint: 0xfde68a },
+            { dx: -16, dy: -78, scale: 0.42, tint: 0xfca5a5 },
+            { dx: 15, dy: -64, scale: 0.42, tint: 0x86efac },
+            { dx: -11, dy: -46, scale: 0.4, tint: 0xfbbf24 },
+            { dx: 10, dy: -32, scale: 0.38, tint: 0xfef3c7 },
+          ];
+          for (let i = 0; i < twinkles.length; i += 1) {
+            const sparkle = twinkles[i];
+            pushGlow(
+              decorPos.x + sparkle.dx,
+              decorPos.y + sparkle.dy,
+              'fx_glow_warm',
+              sparkle.scale,
+              0.55,
+              worldDepth(decorPos.y, 2),
+              0.005 + i * 0.0013,
+              0.15,
+              0.3,
+              phaseSeed + i * 1.7,
+              sparkle.tint,
+            );
+          }
+        }
+        break;
+      }
+      case 'ice_rink': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 24, 'fx_glow_cool', 1.9, 0.32, worldDepth(decorPos.y, 2), 0.004, 0.16, 0.12);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 24, kind: 'rink', phase: phaseSeed });
+        break;
+      }
+      case 'gazebo': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 42, 'fx_glow_warm', 1.2, 0.42, worldDepth(decorPos.y, 2), 0.0032, 0.24, 0.1);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 42, kind: 'stall', phase: phaseSeed });
+        break;
+      }
+      case 'market_stall': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 38, 'fx_glow_warm', 1.0, 0.4, worldDepth(decorPos.y, 2), 0.0036, 0.24, 0.1);
+        }
+        view.festiveEmitters.push({ x: decorPos.x, y: decorPos.y - 38, kind: 'stall', phase: phaseSeed });
+        break;
+      }
+      case 'gift_stack': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 14, 'fx_glow_warm', 0.5, 0.35, worldDepth(decorPos.y, 1), 0.0045, 0.15, 0.22);
+        }
+        break;
+      }
+      case 'candy_cane': {
+        if (this.settings.quality === 'high') {
+          pushGlow(decorPos.x, decorPos.y - 24, 'fx_glow_warm', 0.38, 0.32, worldDepth(decorPos.y, 1), 0.005, 0.12, 0.2);
+        }
+        break;
+      }
+      default:
+        break;
     }
+  }
+
+  private createGlow(
+    x: number,
+    y: number,
+    frame: string,
+    scale: number,
+    alpha: number,
+    depth: number,
+    visible: boolean,
+  ): Phaser.GameObjects.Image {
+    return this.scene.add.image(x, y, ATLAS_KEY, frame)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(alpha)
+      .setScale(scale)
+      .setDepth(depth)
+      .setVisible(visible);
   }
 
   private createDoorStoop(door: DoorDescriptor, chunk: ChunkDescriptor): Phaser.GameObjects.Container | null {
@@ -570,6 +863,42 @@ export class OutdoorRenderer {
         break;
       case 'snowman':
         img.setOrigin(0.5, 0.92).setDepth(worldDepth(pos.y));
+        break;
+      case 'fountain':
+        img.setOrigin(0.5, 0.85).setDepth(worldDepth(pos.y));
+        break;
+      case 'carousel':
+        img.setOrigin(0.5, 0.86).setDepth(worldDepth(pos.y));
+        break;
+      case 'ferris_wheel':
+        img.setOrigin(0.5, 0.95).setDepth(worldDepth(pos.y));
+        break;
+      case 'christmas_tree':
+        img.setOrigin(0.5, 0.96).setDepth(worldDepth(pos.y));
+        break;
+      case 'ice_rink':
+        img.setOrigin(0.5, 0.8).setDepth(worldDepth(pos.y));
+        break;
+      case 'gazebo':
+        img.setOrigin(0.5, 0.88).setDepth(worldDepth(pos.y));
+        break;
+      case 'market_stall':
+        img.setOrigin(0.5, 0.9).setDepth(worldDepth(pos.y));
+        break;
+      case 'gift_stack':
+        img.setOrigin(0.5, 0.9).setDepth(worldDepth(pos.y));
+        break;
+      case 'candy_cane':
+        img.setOrigin(0.5, 0.95).setDepth(worldDepth(pos.y));
+        break;
+      case 'snow_fort':
+        img.setOrigin(0.5, 0.86).setDepth(worldDepth(pos.y));
+        break;
+      case 'festive_lamp':
+        img.setOrigin(0.5, 0.94).setDepth(worldDepth(pos.y));
+        break;
+      case 'sled':
+        img.setOrigin(0.5, 0.86).setDepth(worldDepth(pos.y));
         break;
       default:
         img.setOrigin(0.5, 0.85).setDepth(worldDepth(pos.y));
@@ -630,7 +959,7 @@ export class OutdoorRenderer {
 
       for (let ly = minTileY + startRow; ly < minTileY + endRow; ly += 1) {
         for (let lx = minTileX; lx < minTileX + SUBTILE_TILES; lx += 1) {
-          this.drawGroundTile(ctx, atlasCanvas, frames, entry, lx, ly, seed, view.nowUnixMs, minTileX, minTileY);
+          this.drawGroundTile(ctx, atlasCanvas, frames, entry, lx, ly, seed, view.nowUnixMs, minTileX, minTileY, view.pathTiles);
         }
       }
       subtile.paintedRows = endRow;
@@ -709,6 +1038,7 @@ export class OutdoorRenderer {
     nowUnixMs: number,
     offsetTileX = 0,
     offsetTileY = 0,
+    pathTiles?: ReadonlySet<number>,
   ): void {
     const dx = (lx - offsetTileX) * TILE_SIZE_PX;
     const dy = (ly - offsetTileY) * TILE_SIZE_PX;
@@ -718,6 +1048,13 @@ export class OutdoorRenderer {
     if (road.isRoad) {
       const variant = Math.floor(hash2D(seed + 13, lx, ly) * 4) % 4;
       frameName = `tile_road_${variant}`;
+    } else if (pathTiles?.has(ly * CHUNK_SIZE_TILES + lx)) {
+      const variant = Math.floor(hash2D(seed + 21, lx, ly) * 2) % 2;
+      const pathFrame = frames.get(`tile_path_${variant}`) ?? frames.get('tile_path_0');
+      if (pathFrame) {
+        ctx.drawImage(atlasCanvas, pathFrame.x, pathFrame.y, 32, 32, dx, dy, 32, 32);
+      }
+      return;
     } else {
       const delta = entry.snowByTile.get(ly * CHUNK_SIZE_TILES + lx);
       let state = delta?.state;
@@ -807,9 +1144,13 @@ export class OutdoorRenderer {
       this.retiredObjects.push(glow);
     }
     view.glows.length = 0;
+    view.glowAnimations.length = 0;
+    view.animatedDecor.length = 0;
+    view.festiveEmitters.length = 0;
     view.chimneys.length = 0;
     view.decorTasks.length = 0;
     view.decorCursor = 0;
+    view.pathTiles.clear();
   }
 
   private retireTexture(key: string): void {
@@ -924,6 +1265,9 @@ export class OutdoorRenderer {
     view.objects.length = 0;
     for (const glow of view.glows) glow.destroy();
     view.glows.length = 0;
+    view.glowAnimations.length = 0;
+    view.animatedDecor.length = 0;
+    view.festiveEmitters.length = 0;
     view.chimneys.length = 0;
     view.pendingSubtiles.clear();
     view.decorTasks.length = 0;
@@ -980,8 +1324,43 @@ export function decorFrame(templateId: string, decorId: string, chunkX: number, 
     case 'castle_tower': return 'decor_castle_tower';
     case 'castle_wall': return 'decor_castle_wall';
     case 'rubble': return 'decor_rubble';
+    case 'fountain': return 'decor_fountain';
+    case 'carousel': return 'decor_carousel';
+    case 'ferris_wheel': return 'decor_ferris_wheel_base';
+    case 'christmas_tree': return 'decor_christmas_tree';
+    case 'ice_rink': return 'decor_ice_rink';
+    case 'gazebo': return 'decor_gazebo';
+    case 'market_stall': return 'decor_market_stall';
+    case 'gift_stack': return 'decor_gift_stack';
+    case 'candy_cane': return 'decor_candy_cane';
+    case 'snow_fort': return 'decor_snow_fort';
+    case 'festive_lamp': return 'decor_festive_lamp';
+    case 'sled': return 'decor_sled';
+    case 'path': return 'tile_path_0';
     default: return 'decor_snowdrift_0';
   }
+}
+
+interface BuildingVisualWithLights {
+  lights?: ReadonlyArray<Partial<BuildingLightLike>> | null;
+}
+
+function getBuildingLights(visual: unknown): BuildingLightLike[] {
+  const lights = (visual as unknown as BuildingVisualWithLights | null | undefined)?.lights;
+  if (!Array.isArray(lights)) return [];
+  const result: BuildingLightLike[] = [];
+  for (const light of lights) {
+    if (!light || typeof light !== 'object') continue;
+    if (typeof light.x !== 'number' || typeof light.y !== 'number') continue;
+    result.push({
+      x: light.x,
+      y: light.y,
+      scale: typeof light.scale === 'number' && Number.isFinite(light.scale) ? light.scale : 0.8,
+      phase: typeof light.phase === 'number' && Number.isFinite(light.phase) ? light.phase : 0,
+      frame: typeof light.frame === 'string' ? light.frame : 'fx_glow_warm',
+    });
+  }
+  return result;
 }
 
 export function buildingStyleLabel(style: BuildingStyle): string {

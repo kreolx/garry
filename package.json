@@ -11,6 +11,11 @@
   },
   "scripts": {
     "proto:generate": "node scripts/generate-proto.mjs",
+    "map:editor": "node scripts/map-editor-server.mjs",
+    "map:export": "node scripts/export-current-map.mjs",
+    "map:style-city": "node scripts/style-city-chunks.mjs",
+    "map:style-hub": "node scripts/style-hub-quadrants.mjs",
+    "map:distribute-teachers": "node scripts/distribute-teachers.mjs",
     "build": "npm run build --workspace client",
     "dev": "npm run dev --workspace client",
     "typecheck": "npm run typecheck --workspace client",

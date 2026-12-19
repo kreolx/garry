@@ -559,6 +559,12 @@ public sealed class RealtimeDuelTests
 
     private static async Task<Snapshot> RequestFullSnapshotAsync(WsTestClient client, ulong afterSequence = 0)
     {
+        var baseline = afterSequence;
+        if (baseline == 0 && client.Skipped.Count > 0)
+        {
+            baseline = client.Skipped.Max(e => e.Sequence);
+        }
+
         await client.SendAsync(MessageType.ResyncRequest, new ResyncRequest());
         var (snapshot, _) = await WaitForSequencedAsync(
             client,
@@ -566,7 +572,7 @@ public sealed class RealtimeDuelTests
             Snapshot.Parser,
             s => s.IsFull,
             TimeSpan.FromSeconds(5),
-            afterSequence);
+            baseline);
         return snapshot;
     }
 

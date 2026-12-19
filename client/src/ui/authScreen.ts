@@ -28,7 +28,10 @@ export class AuthScreen {
   private readonly audio: AudioManager;
   private readonly onLogin: (result: AuthResult) => void;
   private session: SessionInfo | null = null;
+  private knownSession: SessionInfo | null | undefined;
+  private knownConfig: AuthConfigDto | null = null;
   private busy = false;
+  private generation = 0;
 
   constructor(root: HTMLElement, audio: AudioManager, onLogin: (result: AuthResult) => void) {
     this.root = root;
@@ -36,7 +39,20 @@ export class AuthScreen {
     this.onLogin = onLogin;
   }
 
-  async show(initialError = '', knownSession?: SessionInfo | null, serverReachable = true): Promise<void> {
+  async show(
+    initialError = '',
+    knownSession?: SessionInfo | null,
+    serverReachable = true,
+    knownConfig?: AuthConfigDto,
+    bootstrapFailed = false,
+  ): Promise<void> {
+    this.knownSession = knownSession;
+    this.knownConfig = knownConfig ?? null;
+    await this.render(initialError, true, bootstrapFailed || !serverReachable);
+  }
+
+  private async render(initialError: string, handleUrlError: boolean, bootstrapFailed = false): Promise<void> {
+    const generation = ++this.generation;
     clear(this.root);
     const screen = el('div', 'auth-screen');
     const card = el('div', 'auth-card');
@@ -71,39 +87,71 @@ export class AuthScreen {
     screen.append(card);
     this.root.append(screen);
 
-    const urlError = new URLSearchParams(window.location.search).get('authError');
-    if (urlError) {
-      errorBox.hidden = false;
-      errorBox.textContent = AUTH_ERROR_MESSAGES[urlError] ?? 'Не удалось войти.';
-      const cleanUrl = new URL(window.location.href);
-      cleanUrl.searchParams.delete('authError');
-      window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    if (handleUrlError) {
+      const urlError = new URLSearchParams(window.location.search).get('authError');
+      if (urlError) {
+        errorBox.hidden = false;
+        errorBox.textContent = AUTH_ERROR_MESSAGES[urlError] ?? 'Не удалось войти.';
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('authError');
+        window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      }
     }
 
-    let config: AuthConfigDto = {
-      yandexIdEnabled: false,
-      vkIdEnabled: false,
-      vkMiniAppEnabled: false,
-      devAuthEnabled: false,
-      phoneAuthEnabled: false,
-      passwordAuthEnabled: false,
-      captchaRequired: false,
-    };
-    try {
-      this.session = knownSession !== undefined ? knownSession : await api.getSession();
-      config = await api.getAuthConfig();
-      if (!serverReachable && knownSession === null) {
-        throw new ApiError(0, 'network error');
-      }
-    } catch (error) {
+    const showBootstrapFailure = (error?: unknown): void => {
       statusDot.className = 'status-dot status-dot--err';
       statusText.textContent = 'Сервер недоступен';
       errorBox.hidden = false;
       errorBox.textContent = error instanceof ApiError
-        ? `Не удалось связаться с сервером: ${error.message}. Запустите backend (порт 8080) и обновите страницу.`
-        : 'Не удалось проверить сессию.';
+        ? `Не удалось связаться с сервером: ${error.message}. Проверьте подключение к интернету и попробуйте ещё раз.`
+        : 'Не удалось связаться с сервером. Проверьте подключение к интернету и попробуйте ещё раз.';
+      const retryBtn = button('Повторить', 'btn btn--primary', () => {
+        if (this.busy || generation !== this.generation) return;
+        this.audio.unlock();
+        void this.render('', false, false);
+      });
+      retryBtn.dataset.testid = 'auth-retry';
+      retryBtn.style.width = '100%';
+      retryBtn.style.marginTop = '8px';
+      card.insertBefore(retryBtn, disclaimer);
+    };
+
+    // main.start already exhausted the automatic bootstrap attempt. Do not repeat
+    // failed config/session requests until the user explicitly asks to retry.
+    if (bootstrapFailed) {
+      showBootstrapFailure();
       return;
     }
+
+    const knownSession = this.knownSession;
+    const knownConfig = this.knownConfig;
+    const sessionPromise: Promise<{ ok: true; value: SessionInfo | null } | { ok: false; error: unknown }> =
+      knownSession !== undefined
+        ? Promise.resolve({ ok: true as const, value: knownSession })
+        : api.getSession().then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+    const configPromise: Promise<{ ok: true; value: AuthConfigDto } | { ok: false; error: unknown }> =
+      knownConfig
+        ? Promise.resolve({ ok: true as const, value: knownConfig })
+        : api.getAuthConfig().then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+          );
+    const [sessionResult, configResult] = await Promise.all([sessionPromise, configPromise]);
+    if (generation !== this.generation) return;
+    if (sessionResult.ok) this.knownSession = sessionResult.value;
+    if (configResult.ok) this.knownConfig = configResult.value;
+    this.session = sessionResult.ok ? sessionResult.value : null;
+
+    if (!sessionResult.ok || !configResult.ok) {
+      const error = !sessionResult.ok ? sessionResult.error : !configResult.ok ? configResult.error : undefined;
+      showBootstrapFailure(error);
+      return;
+    }
+
+    const config = configResult.value;
 
     const launchParams = getVkLaunchParams();
 
@@ -424,6 +472,7 @@ export class AuthScreen {
   }
 
   destroy(): void {
+    this.generation += 1;
     clear(this.root);
   }
 }

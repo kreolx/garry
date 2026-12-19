@@ -917,6 +917,94 @@ describe('RealtimeClient lifecycle', () => {
     await expect(chess).rejects.toMatchObject({ code: ErrorCode.UNAUTHENTICATED });
   });
 
+  it('closes a socket stuck in CONNECTING after SOCKET_HANDSHAKE_TIMEOUT_MS and resumes reconnect flow', async () => {
+    const { RealtimeClient, SOCKET_HANDSHAKE_TIMEOUT_MS } = await import('./connection');
+    const client = new RealtimeClient();
+    const sessionProbe = vi.fn(async () => 'ok' as const);
+    client.connect({ endpointUrl: 'ws://localhost/ws', sessionProbe });
+    const socket = MockWebSocket.instances[0];
+    expect(socket.readyState).toBe(0);
+
+    vi.advanceTimersByTime(SOCKET_HANDSHAKE_TIMEOUT_MS - 1);
+    expect(socket.readyState).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(socket.readyState).toBe(MockWebSocket.CLOSED);
+    expect(sessionProbe).toHaveBeenCalledTimes(1);
+    expect(client.reconnectAttempts).toBe(1);
+    client.disconnect();
+  });
+
+  it('closes an opened socket that never sends WELCOME after SOCKET_HANDSHAKE_TIMEOUT_MS', async () => {
+    const { RealtimeClient, SOCKET_HANDSHAKE_TIMEOUT_MS } = await import('./connection');
+    const client = new RealtimeClient();
+    const sessionProbe = vi.fn(async () => 'ok' as const);
+    client.connect({ endpointUrl: 'ws://localhost/ws', sessionProbe });
+    const socket = MockWebSocket.instances[0];
+    socket.serverOpen();
+    expect(socket.readyState).toBe(MockWebSocket.OPEN);
+
+    await vi.advanceTimersByTimeAsync(SOCKET_HANDSHAKE_TIMEOUT_MS);
+    expect(socket.readyState).toBe(MockWebSocket.CLOSED);
+    expect(sessionProbe).toHaveBeenCalledTimes(1);
+    expect(client.reconnectAttempts).toBe(1);
+    client.disconnect();
+  });
+
+  it('clears the handshake timeout after WELCOME and on disconnect', async () => {
+    const { RealtimeClient, SOCKET_HANDSHAKE_TIMEOUT_MS } = await import('./connection');
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const socket = MockWebSocket.instances[0];
+    socket.serverOpen();
+    sendWelcome(socket);
+
+    await vi.advanceTimersByTimeAsync(SOCKET_HANDSHAKE_TIMEOUT_MS + 100);
+    expect(socket.readyState).toBe(MockWebSocket.OPEN);
+    expect(MockWebSocket.instances.length).toBe(1);
+
+    client.disconnect();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('immediately reconnects on online/visible when closed or waiting for reconnect, and preserves ping-on-visible', async () => {
+    const { RealtimeClient } = await import('./connection');
+    const windowTarget = new EventTarget();
+    const documentTarget = new EventTarget() as EventTarget & { hidden: boolean };
+    documentTarget.hidden = false;
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', documentTarget);
+
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const first = MockWebSocket.instances[0];
+    first.serverOpen();
+    sendWelcome(first);
+    sendInstanceAssigned(first);
+    first.close(1006);
+    expect(client.reconnectAttempts).toBe(1);
+
+    windowTarget.dispatchEvent(new Event('online'));
+    expect(MockWebSocket.instances.length).toBe(2);
+    // A pending reconnect was replaced by the immediate attempt, not duplicated.
+    windowTarget.dispatchEvent(new Event('online'));
+    expect(MockWebSocket.instances.length).toBe(2);
+
+    const second = MockWebSocket.instances[1];
+    second.serverOpen();
+    sendWelcome(second);
+    second.sent = [];
+    documentTarget.hidden = false;
+    documentTarget.dispatchEvent(new Event('visibilitychange'));
+    expect(MockWebSocket.instances.length).toBe(2);
+    expect(second.sent.map((b) => decodeEnvelope(b)).some((f) => f.type === MessageType.PING)).toBe(true);
+
+    client.disconnect();
+    windowTarget.dispatchEvent(new Event('online'));
+    documentTarget.dispatchEvent(new Event('visibilitychange'));
+    expect(MockWebSocket.instances.length).toBe(2);
+  });
+
   it('detaches and closes previous socket when connect is called while a socket exists', async () => {
     const { RealtimeClient } = await import('./connection');
     const client = new RealtimeClient();

@@ -24,6 +24,7 @@ export interface LoadConfig {
   maxEnvelopeBytes: number;
   expectedSnapshotRateHz: number;
   districtGridColumns: number;
+  districtIdOverride?: string;
 
   enableMovement: boolean;
   enableChunks: boolean;
@@ -43,6 +44,24 @@ export interface LoadConfig {
   purchaseIntervalSec: RangeSec;
   miniGameIntervalSec: RangeSec;
   chunkRefreshSec: number;
+
+  enableDuels: boolean;
+  /** Allows bots to initiate outgoing duel challenges. Response-only bots keep this false. */
+  enableOutgoingDuels: boolean;
+  duelChallengeIntervalSec: RangeSec;
+  duelAcceptDelaySec: RangeSec;
+  botDisplayNames: string[];
+
+  /** Enables following visible human players (resident/presence feature). */
+  enablePlayerFollow: boolean;
+  /** Probability of starting a follow after considering visible humans, clamped to [0, 1]. */
+  playerFollowChance: number;
+  /** Bounded duration of a single follow episode. */
+  playerFollowDurationSec: RangeSec;
+  /** Preferred personal distance to the followed player, clamped to [10, 1000]. */
+  playerFollowDistancePx: number;
+  /** Time without a target snapshot before the follow is abandoned, clamped to [0.5, 120]. */
+  playerFollowLostTimeoutSec: number;
 
   runCapacityChecks: boolean;
   capacityPlayerLimit: number;
@@ -138,6 +157,7 @@ export function defaultConfig(mode: LoadMode = 'custom'): LoadConfig {
     maxEnvelopeBytes: 16 * 1024,
     expectedSnapshotRateHz: 10,
     districtGridColumns: 5,
+    districtIdOverride: '',
 
     enableMovement: true,
     enableChunks: true,
@@ -157,6 +177,18 @@ export function defaultConfig(mode: LoadMode = 'custom'): LoadConfig {
     purchaseIntervalSec: { min: 25, max: 60 },
     miniGameIntervalSec: { min: 20, max: 50 },
     chunkRefreshSec: 30,
+
+    enableDuels: false,
+    enableOutgoingDuels: false,
+    duelChallengeIntervalSec: { min: 90, max: 180 },
+    duelAcceptDelaySec: { min: 0.4, max: 1.2 },
+    botDisplayNames: [],
+
+    enablePlayerFollow: false,
+    playerFollowChance: 0.25,
+    playerFollowDurationSec: { min: 15, max: 40 },
+    playerFollowDistancePx: 80,
+    playerFollowLostTimeoutSec: 5,
 
     runCapacityChecks: false,
     capacityPlayerLimit: DEFAULT_CAPACITY,
@@ -196,6 +228,10 @@ export function districtIdForIndex(config: LoadConfig, index: number): string {
   return `d_${dx}_${dy}`;
 }
 
+export function isValidDistrictId(value: string | undefined): value is string {
+  return typeof value === 'string' && /^d_(0|[1-9]\d*)_(0|[1-9]\d*)$/.test(value);
+}
+
 export function validateConfig(config: LoadConfig): void {
   if (!Number.isInteger(config.districts) || config.districts < 0) {
     throw new Error('districts must be a non-negative integer');
@@ -220,6 +256,51 @@ export function validateConfig(config: LoadConfig): void {
       `Soak mode requires durationSec >= ${config.soakMinDurationSec}s (got ${config.durationSec}s). ` +
       'Pass --duration 3600 or higher, or --allow-short-soak only for pipeline debugging.',
     );
+  }
+  if (typeof config.enableOutgoingDuels !== 'boolean') {
+    throw new Error('enableOutgoingDuels must be a boolean');
+  }
+  if (config.duelChallengeIntervalSec !== undefined) {
+    validateRangeSec(config.duelChallengeIntervalSec, 'duelChallengeIntervalSec');
+  }
+  if (config.duelAcceptDelaySec !== undefined) {
+    validateRangeSec(config.duelAcceptDelaySec, 'duelAcceptDelaySec');
+  }
+  if (typeof config.enablePlayerFollow !== 'boolean') {
+    throw new Error('enablePlayerFollow must be a boolean');
+  }
+  if (typeof config.playerFollowChance !== 'number'
+    || !Number.isFinite(config.playerFollowChance)
+    || config.playerFollowChance < 0
+    || config.playerFollowChance > 1) {
+    throw new Error('playerFollowChance must be a finite number in [0, 1]');
+  }
+  if (config.playerFollowDurationSec !== undefined) {
+    validateRangeSec(config.playerFollowDurationSec, 'playerFollowDurationSec');
+  }
+  if (typeof config.playerFollowDistancePx !== 'number'
+    || !Number.isFinite(config.playerFollowDistancePx)
+    || config.playerFollowDistancePx <= 0) {
+    throw new Error('playerFollowDistancePx must be a finite number > 0');
+  }
+  if (typeof config.playerFollowLostTimeoutSec !== 'number'
+    || !Number.isFinite(config.playerFollowLostTimeoutSec)
+    || config.playerFollowLostTimeoutSec <= 0) {
+    throw new Error('playerFollowLostTimeoutSec must be a finite number > 0');
+  }
+  if (config.botDisplayNames !== undefined && !Array.isArray(config.botDisplayNames)) {
+    throw new Error('botDisplayNames must be an array of strings');
+  }
+  if (config.districtIdOverride !== undefined
+    && config.districtIdOverride !== ''
+    && !isValidDistrictId(config.districtIdOverride)) {
+    throw new Error('districtIdOverride must match d_<nonnegative int>_<nonnegative int>');
+  }
+}
+
+function validateRangeSec(range: RangeSec, name: string): void {
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min < 0 || range.max < range.min) {
+    throw new Error(`${name} must have finite min >= 0 and max >= min`);
   }
 }
 

@@ -16,8 +16,19 @@ public static class WorldModule
         services.AddSingleton<IWorldModule, WorldModuleMarker>();
 
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IChunkGenerator, ChunkGenerator>();
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<WorldOptions>>().Value;
+            return CustomWorldMapLoader.Load(
+                options.CustomMapPath,
+                sp.GetService<ILogger<CustomWorldMap>>(),
+                AppContext.BaseDirectory);
+        });
+        services.TryAddSingleton<IChunkGenerator>(sp => new ChunkGenerator(
+            sp.GetRequiredService<CustomWorldMap>(),
+            sp.GetService<ILogger<ChunkGenerator>>()));
         services.TryAddSingleton<IInstanceRegistry, InstanceRegistry>();
+        services.TryAddSingleton<WorldMapOverviewService>();
 
         if (configuration.GetValue($"{WorldOptions.SectionName}:EnableRedisCatalog", false))
         {

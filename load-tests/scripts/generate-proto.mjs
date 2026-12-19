@@ -25,10 +25,15 @@ function resolveProtoc() {
 }
 
 function resolveTsPlugin() {
-  const binDir = path.join(rootDir, 'node_modules', '.bin');
-  const candidate = path.join(binDir, process.platform === 'win32' ? 'protoc-gen-ts.cmd' : 'protoc-gen-ts');
-  if (!existsSync(candidate)) {
-    throw new Error(`protoc-gen-ts was not found at ${candidate}. Run \`npm ci\` in the repository root first.`);
+  const executable = process.platform === 'win32' ? 'protoc-gen-ts.cmd' : 'protoc-gen-ts';
+  const candidates = [loadTestsDir, rootDir]
+    .map((dir) => path.join(dir, 'node_modules', '.bin', executable));
+  const candidate = candidates.find((file) => existsSync(file));
+  if (!candidate) {
+    throw new Error(
+      `protoc-gen-ts was not found. Checked: ${candidates.join(', ')}. ` +
+      'Run `npm ci` in load-tests or in the repository root first.',
+    );
   }
   return candidate;
 }

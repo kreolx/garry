@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Редактор карты Хогсмида</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app">
+    <header id="toolbar">
+      <div class="brand"><span class="brand-mark">❄</span><span>Редактор карты</span></div>
+
+      <div class="toolbar-group" role="group" aria-label="Инструменты">
+        <button type="button" class="tool-btn" data-tool="select" title="Выбрать здание и изменить фасад (R — сменить фасад)">Выбрать</button>
+        <button type="button" class="tool-btn" data-tool="building" title="Разместить здание">Здание</button>
+        <button type="button" class="tool-btn" data-tool="decor" title="Разместить декор">Декор</button>
+        <button type="button" class="tool-btn" data-tool="path" title="Рисовать дорожки">Дорожка</button>
+        <button type="button" class="tool-btn" data-tool="eraser" title="Удалять объекты">Ластик</button>
+      </div>
+
+      <label class="toolbar-field" for="facing-select">
+        Фасад
+        <select id="facing-select" title="Направление входа в здание (для нового или выбранного здания, клавиша R)">
+          <option value="down">Вниз</option>
+          <option value="up">Вверх</option>
+          <option value="left">Влево</option>
+          <option value="right">Вправо</option>
+        </select>
+      </label>
+
+      <div class="toolbar-group" role="group" aria-label="История">
+        <button type="button" id="undo-btn" class="toolbar-btn" title="Отменить (Ctrl+Z)">↶ Отменить</button>
+        <button type="button" id="redo-btn" class="toolbar-btn" title="Повторить (Ctrl+Shift+Z / Ctrl+Y)">↷ Повторить</button>
+      </div>
+
+      <div class="toolbar-group" role="group" aria-label="Файл">
+        <button type="button" id="save-btn" class="toolbar-btn primary" title="Сохранить файл карты на диск (Ctrl+S)">Сохранить</button>
+        <button type="button" id="load-btn" class="toolbar-btn" title="Загрузить карту с диска">Загрузить</button>
+        <button type="button" id="export-btn" class="toolbar-btn" title="Скачать JSON-файл карты">Экспорт</button>
+        <button type="button" id="import-btn" class="toolbar-btn" title="Загрузить JSON-файл карты">Импорт</button>
+        <button type="button" id="new-btn" class="toolbar-btn" title="Очистить все ручные чанки">Новая карта</button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+
+      <label class="checkbox-field" for="enabled-checkbox" title="Применять ручные чанки на сервере">
+        <input type="checkbox" id="enabled-checkbox">
+        Включена
+      </label>
+
+      <div class="toolbar-group" role="group" aria-label="Масштаб">
+        <button type="button" id="fit-btn" class="toolbar-btn" title="Показать весь мир">Вписать</button>
+        <button type="button" id="zoom-out-btn" class="toolbar-btn" title="Уменьшить масштаб">−</button>
+        <button type="button" id="zoom-in-btn" class="toolbar-btn" title="Увеличить масштаб">+</button>
+        <span id="zoom-label" class="zoom-label">—</span>
+      </div>
+
+      <div class="toolbar-spacer"></div>
+
+      <div class="toolbar-meta">
+        <span id="disabled-badge" class="badge badge-warn hidden">Карта отключена</span>
+        <span id="dirty-badge" class="badge">Нет изменений</span>
+        <span id="stats" class="stats">—</span>
+      </div>
+    </header>
+
+    <div id="workspace">
+      <aside id="palette" aria-label="Палитра">
+        <div class="panel-heading">Палитра</div>
+        <div id="palette-tabs" class="palette-tabs" role="tablist">
+          <button type="button" class="palette-tab" data-tab="select" role="tab">Выбрать</button>
+          <button type="button" class="palette-tab" data-tab="building" role="tab">Здания</button>
+          <button type="button" class="palette-tab" data-tab="decor" role="tab">Декор</button>
+          <button type="button" class="palette-tab" data-tab="path" role="tab">Дорожка</button>
+          <button type="button" class="palette-tab" data-tab="eraser" role="tab">Ластик</button>
+        </div>
+        <div id="palette-content" class="palette-content"></div>
+      </aside>
+
+      <main id="canvas-wrap">
+        <canvas id="map-canvas" aria-label="Карта мира"></canvas>
+        <div id="error-banner" class="error-banner hidden" role="alert">
+          <span id="error-text"></span>
+          <button type="button" id="error-close" class="error-close" aria-label="Закрыть уведомление">×</button>
+        </div>
+      </main>
+
+      <aside id="inspector" aria-label="Информация о карте">
+        <section class="inspector-section">
+          <div class="panel-heading">Тайл под курсором</div>
+          <dl class="info-list">
+            <div>
+              <dt>Координаты</dt>
+              <dd id="hover-coords">—</dd>
+            </div>
+            <div>
+              <dt>Чанк</dt>
+              <dd id="hover-chunk">—</dd>
+            </div>
+            <div>
+              <dt>Содержимое</dt>
+              <dd id="hover-tile">—</dd>
+            </div>
+          </dl>
+          <div id="preview-info" class="preview-info">Наведите курсор на карту.</div>
+        </section>
+
+        <section class="inspector-section" id="selection-section">
+          <div class="panel-heading">Выбранное здание</div>
+          <div id="selection-empty" class="empty-note">Ничего не выбрано. Включите инструмент «Выбрать» и кликните по зданию на карте, чтобы изменить сторону входа.</div>
+          <div id="selection-details" class="hidden">
+            <dl class="info-list">
+              <div>
+                <dt>Шаблон</dt>
+                <dd id="sel-template">—</dd>
+              </div>
+              <div>
+                <dt>Вариант</dt>
+                <dd id="sel-variant">—</dd>
+              </div>
+              <div id="sel-name-row" class="hidden">
+                <dt>Название</dt>
+                <dd id="sel-name">—</dd>
+              </div>
+              <div>
+                <dt>Размер</dt>
+                <dd id="sel-size">—</dd>
+              </div>
+              <div>
+                <dt>Координаты</dt>
+                <dd id="sel-coords">—</dd>
+              </div>
+              <div>
+                <dt>Чанк</dt>
+                <dd id="sel-chunk">—</dd>
+              </div>
+              <div>
+                <dt>Фасад</dt>
+                <dd id="sel-facing">—</dd>
+              </div>
+              <div>
+                <dt>Подход к двери</dt>
+                <dd id="sel-approach">—</dd>
+              </div>
+              <div id="sel-npcs-row" class="hidden">
+                <dt>NPC внутри</dt>
+                <dd id="sel-npcs">—</dd>
+              </div>
+            </dl>
+            <div class="selection-actions">
+              <button type="button" id="sel-delete-btn" class="btn-small danger-ghost" title="Удалить выбранное здание (с возможностью отмены)">Удалить здание</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="inspector-section">
+          <div class="panel-heading">Карта</div>
+          <dl class="info-list">
+            <div>
+              <dt>Файл</dt>
+              <dd id="map-path">server/Hogsmeade.Server/World/custom-map.json</dd>
+            </div>
+            <div>
+              <dt>Статус</dt>
+              <dd id="map-status">—</dd>
+            </div>
+          </dl>
+          <p class="hint">После сохранения перезапустите сервер, чтобы он прочитал карту.</p>
+        </section>
+
+        <section class="inspector-section chunks-section">
+          <div class="panel-heading">Ручные чанки</div>
+          <div id="custom-chunks" class="custom-chunks"></div>
+        </section>
+      </aside>
+    </div>
+
+    <footer id="statusbar">
+      <div id="status-text" class="status-text">Загрузка карты…</div>
+      <div class="controls-hint">ЛКМ — действие · ПКМ / Space+ЛКМ / СКМ — панорама · Колесо — масштаб · R — сменить фасад · Ctrl+Z / Ctrl+Y — отмена и повтор · Ctrl+S — сохранить</div>
+    </footer>
+  </div>
+
+  <script type="module" src="./editor.js"></script>
+</body>
+</html>

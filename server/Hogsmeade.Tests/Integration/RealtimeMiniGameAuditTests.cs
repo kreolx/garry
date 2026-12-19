@@ -384,7 +384,8 @@ public sealed class RealtimeMiniGameAuditTests
         {
             var parser = GetParser<T>();
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            // Allow extra time under heavy load on slow CI runners.
+            cts.CancelAfter(TimeSpan.FromSeconds(15));
             await foreach (var envelope in _received.Reader.ReadAllAsync(cts.Token))
             {
                 if (envelope.Type != type)

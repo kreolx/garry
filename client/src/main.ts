@@ -62,6 +62,7 @@ class HogsmeadeApp {
   private minigames: MinigamesHub | null = null;
   private mapModal: MapModal | null = null;
   private authScreen: AuthScreen | null = null;
+  private gameGeneration = 0;
   private hudTimer = 0;
   private splashHideTimer = 0;
   private unsubscribeFirstChunk: (() => void) | null = null;
@@ -92,26 +93,38 @@ class HogsmeadeApp {
   }
 
   async start(): Promise<void> {
-    let knownSession: SessionInfo | null = null;
-    let serverReachable = true;
-    try {
-      this.authConfig = await api.getAuthConfig();
-      knownSession = await api.getSession();
-      this.activeSession = knownSession;
-      if (knownSession) {
-        await this.enterGame({
-          displayName: knownSession.displayName,
-          preferredInstanceId: localStorage.getItem('hogsmeade.preferredInstance') ?? '',
-        });
-        return;
-      }
-    } catch {
-      serverReachable = false;
+    const [configResult, sessionResult] = await Promise.allSettled([
+      api.getAuthConfig(),
+      api.getSession(),
+    ]);
+    const configOk = configResult.status === 'fulfilled';
+    const sessionOk = sessionResult.status === 'fulfilled';
+    if (configOk) {
+      this.authConfig = configResult.value;
     }
-    this.showAuth('', knownSession, serverReachable);
+    let knownSession: SessionInfo | null | undefined;
+    if (sessionOk) {
+      knownSession = sessionResult.value;
+      this.activeSession = sessionResult.value;
+    }
+    if (knownSession) {
+      await this.enterGame({
+        displayName: knownSession.displayName,
+        preferredInstanceId: localStorage.getItem('hogsmeade.preferredInstance') ?? '',
+      });
+      return;
+    }
+    const serverReachable = configOk || sessionOk;
+    const bootstrapFailed = !configOk || !sessionOk;
+    this.showAuth('', knownSession, serverReachable, bootstrapFailed);
   }
 
-  private showAuth(initialError = '', knownSession: SessionInfo | null = null, serverReachable?: boolean): void {
+  private showAuth(
+    initialError = '',
+    knownSession?: SessionInfo | null,
+    serverReachable = true,
+    bootstrapFailed = false,
+  ): void {
     this.teardownGame();
     clear(this.uiRoot);
     const authRoot = document.createElement('div');
@@ -120,10 +133,17 @@ class HogsmeadeApp {
     this.authScreen = new AuthScreen(authRoot, this.audio, (result) => {
       void this.enterGame(result);
     });
-    void this.authScreen.show(initialError, knownSession, serverReachable);
+    void this.authScreen.show(
+      initialError,
+      knownSession,
+      serverReachable,
+      this.authConfig ?? undefined,
+      bootstrapFailed,
+    );
   }
 
   private async enterGame(auth: AuthResult): Promise<void> {
+    const generation = ++this.gameGeneration;
     clear(this.uiRoot);
     let profile: PlayerProfileDto;
     try {
@@ -146,7 +166,6 @@ class HogsmeadeApp {
     clear(this.uiRoot);
     worldStore.preferredInstanceId = auth.preferredInstanceId;
     worldStore.displayName = auth.displayName;
-    await this.settingsSync.loadAfterLogin();
 
     const hudRoot = document.createElement('div');
     const touchRoot = document.createElement('div');
@@ -174,41 +193,6 @@ class HogsmeadeApp {
     });
     this.minigames = new MinigamesHub(modalRoot, this.audio);
     this.mapModal = new MapModal(modalRoot);
-    this.authConfig ??= await api.getAuthConfig().catch(() => ({
-      yandexIdEnabled: false,
-      vkIdEnabled: false,
-      vkMiniAppEnabled: false,
-      devAuthEnabled: false,
-      phoneAuthEnabled: false,
-      passwordAuthEnabled: false,
-      captchaRequired: false,
-    }));
-    this.activeSession ??= await api.getSession().catch(() => null);
-
-    let paymentsLabel: string | null = null;
-    let paymentsTestId = 'hud-payments';
-    const launchedInVk = this.activeSession?.vkMiniApp === true || hasVkLaunchParams();
-    if (launchedInVk) {
-      if (this.activeSession?.vkMiniApp && this.authConfig.vkMiniAppEnabled) {
-        const capabilities = await api.getPaymentCapabilities().catch(() => null);
-        if (capabilities?.vkVotesEnabled) {
-          this.vkVotesModal = new VkVotesModal(modalRoot, this.audio);
-          paymentsLabel = '💳 Голоса ВК';
-          paymentsTestId = 'hud-vk-votes';
-        }
-      }
-    } else {
-      const capabilities = await api.getPaymentCapabilities().catch(() => null);
-      if (capabilities?.yookassaEnabled) {
-        this.yooKassaModal = new YooKassaModal(modalRoot, this.audio);
-        paymentsLabel = '💳 Купить галлеоны';
-        paymentsTestId = 'hud-yookassa';
-      } else if (this.authConfig.devAuthEnabled) {
-        this.devMockModal = new DevMockModal(modalRoot, this.audio);
-        paymentsLabel = '💳 DEV MOCK';
-        paymentsTestId = 'hud-devmock';
-      }
-    }
 
     this.worldScene = new WorldScene(this.settings, this.audio, {
       onReady: (scene) => {
@@ -253,7 +237,7 @@ class HogsmeadeApp {
       onToggleSpellbook: () => this.magicModal?.open(),
     });
 
-    this.hud = new Hud(hudRoot, this.audio, {
+    const hud = new Hud(hudRoot, this.audio, {
       onOpenShop: () => this.economyModal?.open('shop'),
       onOpenInventory: () => this.economyModal?.open('inventory'),
       onOpenWardrobe: () => this.wardrobeModal?.open(),
@@ -266,13 +250,14 @@ class HogsmeadeApp {
         this.yooKassaModal?.open();
         this.devMockModal?.open();
       },
-      paymentsLabel,
-      paymentsTestId,
+      paymentsLabel: null,
+      paymentsTestId: 'hud-payments',
       onInteract: () => this.worldScene?.performInteraction(),
       onClearPreferredInstance: () => this.changeInstance(''),
     });
-    this.hud.mount();
-    this.hud.setTouchMode(this.isTouch);
+    this.hud = hud;
+    hud.mount();
+    hud.setTouchMode(this.isTouch);
 
     registerSceneDiagnosticsProvider(() => this.worldScene?.getSceneDiagnostics() ?? {});
     this.phaserGame = new Phaser.Game(createPhaserGameConfig(
@@ -282,21 +267,74 @@ class HogsmeadeApp {
     ));
 
     realtimeClient.connect({ preferredInstanceId: auth.preferredInstanceId });
-    try {
-      const wallet = await api.getWallet();
-      worldStore.updateWallet({
-        galleons: BigInt(wallet.galleons),
-        tickets: BigInt(wallet.tickets),
-        version: BigInt(wallet.version),
-        updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+    this.hudTimer = window.setInterval(() => this.hud?.update(), 250);
+
+    // Noncritical remote calls never block rendering or the realtime connection.
+    void this.settingsSync.loadAfterLogin().catch(() => undefined);
+
+    void api.getWallet()
+      .then((wallet) => {
+        if (this.gameGeneration !== generation || this.hud !== hud) return;
+        worldStore.updateWallet({
+          galleons: BigInt(wallet.galleons),
+          tickets: BigInt(wallet.tickets),
+          version: BigInt(wallet.version),
+          updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
+        });
+      })
+      .catch(() => {
+        // Wallet will also arrive over WebSocket WalletBalance.
       });
-    } catch {
-      // Wallet will also arrive over WebSocket WalletBalance.
+
+    void this.loadPaymentConfiguration(generation, hud, modalRoot).catch(() => {
+      // Payment UI is best-effort; the game remains playable without it.
+    });
+  }
+
+  private async loadPaymentConfiguration(
+    generation: number,
+    hud: Hud,
+    modalRoot: HTMLElement,
+  ): Promise<void> {
+    const configPromise: Promise<AuthConfigDto> = this.authConfig
+      ? Promise.resolve(this.authConfig)
+      : api.getAuthConfig().catch(() => emptyAuthConfig());
+    const sessionPromise: Promise<SessionInfo | null> = this.activeSession
+      ? Promise.resolve(this.activeSession)
+      : api.getSession().catch(() => null);
+    const capabilitiesPromise = api.getPaymentCapabilities().catch(() => null);
+    const [config, session, capabilities] = await Promise.all([
+      configPromise,
+      sessionPromise,
+      capabilitiesPromise,
+    ]);
+    if (this.gameGeneration !== generation || this.hud !== hud) return;
+    this.authConfig = config;
+    if (session) {
+      this.activeSession = session;
     }
 
-    this.yooKassaModal?.resumePendingOrder();
+    let paymentsLabel: string | null = null;
+    let paymentsTestId = 'hud-payments';
+    const launchedInVk = session?.vkMiniApp === true || hasVkLaunchParams();
+    if (launchedInVk) {
+      if (session?.vkMiniApp && config.vkMiniAppEnabled && capabilities?.vkVotesEnabled) {
+        this.vkVotesModal = new VkVotesModal(modalRoot, this.audio);
+        paymentsLabel = '💳 Голоса ВК';
+        paymentsTestId = 'hud-vk-votes';
+      }
+    } else if (capabilities?.yookassaEnabled) {
+      this.yooKassaModal = new YooKassaModal(modalRoot, this.audio);
+      paymentsLabel = '💳 Купить галлеоны';
+      paymentsTestId = 'hud-yookassa';
+    } else if (config.devAuthEnabled) {
+      this.devMockModal = new DevMockModal(modalRoot, this.audio);
+      paymentsLabel = '💳 DEV MOCK';
+      paymentsTestId = 'hud-devmock';
+    }
 
-    this.hudTimer = window.setInterval(() => this.hud?.update(), 250);
+    hud.setPayments(paymentsLabel, paymentsTestId);
+    this.yooKassaModal?.resumePendingOrder();
   }
 
   private enableTouchControls(): void {
@@ -324,7 +362,7 @@ class HogsmeadeApp {
       // Ignore network failure during logout.
     }
     this.settingsSync.reset();
-    this.showAuth();
+    this.showAuth('', null, true);
   }
 
   private handleEscape(): void {
@@ -375,6 +413,7 @@ class HogsmeadeApp {
   }
 
   private teardownGame(): void {
+    this.gameGeneration += 1;
     registerSceneDiagnosticsProvider(null);
     this.clearSplashWait();
     if (this.hudTimer) {
@@ -402,11 +441,24 @@ class HogsmeadeApp {
     this.dialogue?.destroy();
     this.touchControls?.destroy();
     this.hud?.destroy();
+    this.hud = null;
     this.phaserGame?.destroy(true);
     this.phaserGame = null;
     this.worldScene = null;
     clear(this.gameContainer);
   }
+}
+
+function emptyAuthConfig(): AuthConfigDto {
+  return {
+    yandexIdEnabled: false,
+    vkIdEnabled: false,
+    vkMiniAppEnabled: false,
+    devAuthEnabled: false,
+    phoneAuthEnabled: false,
+    passwordAuthEnabled: false,
+    captchaRequired: false,
+  };
 }
 
 (window as unknown as Record<string, unknown>).__hogsmeade = {

@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '../generated/game';
-import { api, ApiError, DEFAULT_REQUEST_TIMEOUT_MS, requestJson } from './http';
+import {
+  api,
+  ApiError,
+  AUTH_BOOTSTRAP_TIMEOUT_MS,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  requestJson,
+  requestJsonWithRetry,
+  RETRY_BASE_DELAY_MS,
+} from './http';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -239,6 +247,124 @@ describe('requestJson', () => {
       expect(fallbackError.status).toBe(503);
       expect(fallbackError.message).toBe('HTTP 503 Service Unavailable');
     }
+  });
+});
+
+describe('requestJsonWithRetry', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('retries a safe GET once after a transient transport failure', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = requestJsonWithRetry<{ ok: boolean }>('/api/retryable');
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS * 2);
+
+    await expect(promise).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('retries a safe GET once after a retryable 503 response', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ message: 'Unavailable' }, 503))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = requestJsonWithRetry<{ ok: boolean }>('/api/retryable');
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS * 2);
+
+    await expect(promise).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry POST requests', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const error = await requestJsonWithRetry('/api/mutate', { method: 'POST', body: '{}' }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry 401 responses', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => jsonResponse({ message: 'Unauthorized' }, 401));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const error = await requestJsonWithRetry('/api/private').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry or leave timers behind when externally aborted during the retry delay', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+    const external = new AbortController();
+
+    const promise = requestJsonWithRetry('/api/safe', { signal: external.signal }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    external.abort();
+    const error = await promise;
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds auth bootstrap requests to 8 seconds per attempt including the retry', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(pendingUntilAbort());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = api.getAuthConfig().catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(AUTH_BOOTSTRAP_TIMEOUT_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(RETRY_BASE_DELAY_MS * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(AUTH_BOOTSTRAP_TIMEOUT_MS);
+    const error = await promise;
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect((error as ApiError).message).toBe('Сервер не ответил вовремя. Попробуйте ещё раз.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not retry when the external signal is already aborted', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(pendingUntilAbort());
+    vi.stubGlobal('fetch', fetchMock);
+    const external = new AbortController();
+    external.abort();
+
+    const error = await requestJsonWithRetry('/api/safe', { signal: external.signal }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

@@ -26,6 +26,7 @@ public sealed class RealtimeServerFixture : IDisposable
             ["MockPayments:Enabled"] = "true",
             ["DevEconomy:GrantEnabled"] = "true",
             ["World:InstancePlayerLimit"] = "50",
+            ["World:CustomMapPath"] = "",
             ["Realtime:HeartbeatIntervalSeconds"] = "10",
             ["Realtime:HeartbeatTimeoutSeconds"] = "30",
             ["Realtime:ReconnectGraceSeconds"] = "30",

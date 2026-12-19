@@ -8,7 +8,22 @@ export interface HttpRequestOptions {
   idempotencyKey?: string;
   timeoutMs?: number;
   correlationId?: string;
+  /**
+   * Extra request headers (for example internal Authorization). Header names
+   * and values are validated; framing/hop-by-hop headers managed by
+   * HttpClient cannot be overridden.
+   */
+  headers?: Record<string, string>;
 }
+
+const RESERVED_REQUEST_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'expect',
+  'upgrade',
+]);
 
 export interface HttpResponse<T = unknown> {
   statusCode: number;
@@ -77,6 +92,24 @@ export class HttpClient {
     }
     if (options.correlationId) {
       headers['X-Correlation-Id'] = options.correlationId;
+    }
+    if (options.headers) {
+      for (const [name, value] of Object.entries(options.headers)) {
+        if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+          throw new Error(`Invalid HTTP header name '${name}'`);
+        }
+        if (typeof value !== 'string' || /[\r\n\0]/.test(value)) {
+          throw new Error(`Invalid HTTP header value for '${name}'`);
+        }
+        const lower = name.toLowerCase();
+        if (RESERVED_REQUEST_HEADERS.has(lower)) {
+          throw new Error(`HTTP header '${name}' is managed by HttpClient`);
+        }
+        for (const existing of Object.keys(headers)) {
+          if (existing.toLowerCase() === lower) delete headers[existing];
+        }
+        headers[name] = value;
+      }
     }
 
     const headerBytes = Buffer.byteLength(

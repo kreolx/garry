@@ -12,6 +12,8 @@
     "build": "npm run proto && tsc -p tsconfig.json",
     "typecheck": "npm run proto && tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test dist/*.test.js",
+    "test:resident": "npm run build && node --test dist/resident/*.test.js",
+    "resident": "node dist/resident-cli.js",
     "start": "node dist/cli.js",
     "self-test": "node dist/cli.js --mode self-test",
     "short": "node dist/cli.js --mode short",

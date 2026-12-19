@@ -14,4 +14,5 @@ public sealed class WorldOptions
     public int InstanceOwnershipTtlSeconds { get; set; } = 30;
     public string RedisKeyPrefix { get; set; } = "hogsmeade:world";
     public bool EnableRedisCatalog { get; set; }
+    public string CustomMapPath { get; set; } = "World/custom-map.json";
 }
