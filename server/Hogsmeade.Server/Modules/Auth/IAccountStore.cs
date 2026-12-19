@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hogsmeade.Server.Persistence;
 using Hogsmeade.Server.Persistence.Entities;
 using Hogsmeade.Server.Persistence.Stores;
@@ -18,6 +19,18 @@ public interface IAccountStore
         string displayName,
         CancellationToken cancellationToken = default);
 
+    Task<Account?> GetAccountAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default);
+
+    Task<AccountProfileSaveResult> SaveProfileAsync(
+        Guid accountId,
+        string displayName,
+        string gender,
+        string faculty,
+        IReadOnlyDictionary<string, string?> initialCosmetics,
+        CancellationToken cancellationToken = default);
+
     Task<PasswordAccountRecord?> FindPasswordAccountAsync(
         string normalizedLogin,
         CancellationToken cancellationToken = default);
@@ -26,6 +39,15 @@ public interface IAccountStore
         Guid accountId,
         CancellationToken cancellationToken = default);
 }
+
+public enum AccountProfileSaveStatus
+{
+    Saved,
+    NotFound,
+    FacultyConflict,
+}
+
+public sealed record AccountProfileSaveResult(AccountProfileSaveStatus Status, Account? Account = null);
 
 public sealed record PasswordAccountRecord(Account Account, string PasswordHash);
 
@@ -50,7 +72,7 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
                     .SingleOrDefaultAsync(x => x.Provider == provider && x.ExternalId == externalId, ct);
                 if (existing is not null)
                 {
-                    if (!string.IsNullOrWhiteSpace(displayName))
+                    if (!string.IsNullOrWhiteSpace(displayName) && string.IsNullOrEmpty(existing.Faculty))
                     {
                         existing.DisplayName = normalizedName;
                     }
@@ -101,6 +123,47 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
         }, logger: null, cancellationToken);
     }
 
+    public async Task<Account?> GetAccountAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId, cancellationToken);
+    }
+
+    public Task<AccountProfileSaveResult> SaveProfileAsync(
+        Guid accountId,
+        string displayName,
+        string gender,
+        string faculty,
+        IReadOnlyDictionary<string, string?> initialCosmetics,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId, ct);
+            if (account is null)
+            {
+                return new AccountProfileSaveResult(AccountProfileSaveStatus.NotFound);
+            }
+
+            if (!string.IsNullOrEmpty(account.Faculty) && account.Faculty != faculty)
+            {
+                return new AccountProfileSaveResult(AccountProfileSaveStatus.FacultyConflict);
+            }
+
+            var firstAssignment = string.IsNullOrEmpty(account.Faculty);
+            account.DisplayName = displayName;
+            account.Gender = gender;
+            account.Faculty = faculty;
+            if (firstAssignment)
+            {
+                ApplyInitialCosmetics(account, initialCosmetics);
+            }
+
+            await db.SaveChangesAsync(ct);
+            return new AccountProfileSaveResult(AccountProfileSaveStatus.Saved, account);
+        }, logger: null, cancellationToken);
+    }
+
     public async Task<PasswordAccountRecord?> FindPasswordAccountAsync(
         string normalizedLogin,
         CancellationToken cancellationToken = default)
@@ -136,6 +199,33 @@ public sealed class EfAccountStore(IDbContextFactory<HogsmeadeDbContext> context
         }, logger: null, cancellationToken);
     }
 
+    internal static void ApplyInitialCosmetics(Account account, IReadOnlyDictionary<string, string?> initialCosmetics)
+    {
+        Dictionary<string, string> equipped;
+        try
+        {
+            equipped = JsonSerializer.Deserialize<Dictionary<string, string>>(account.EquippedCosmeticsJson) ?? new(StringComparer.Ordinal);
+        }
+        catch (JsonException)
+        {
+            equipped = new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        foreach (var (slot, itemId) in initialCosmetics)
+        {
+            if (string.IsNullOrEmpty(itemId))
+            {
+                equipped.Remove(slot);
+            }
+            else
+            {
+                equipped[slot] = itemId;
+            }
+        }
+
+        account.EquippedCosmeticsJson = JsonSerializer.Serialize(equipped);
+    }
+
     internal static string NormalizeDisplayName(string? displayName)
     {
         var trimmed = displayName?.Trim();
@@ -167,7 +257,7 @@ public sealed class InMemoryAccountStore(InMemoryEconomyDatabase database) : IAc
             if (_externalIndex.TryGetValue((provider, externalId), out var existingId)
                 && database.Accounts.TryGetValue(existingId, out var existing))
             {
-                if (!string.IsNullOrWhiteSpace(displayName))
+                if (!string.IsNullOrWhiteSpace(displayName) && string.IsNullOrEmpty(existing.Faculty))
                 {
                     existing.DisplayName = normalizedName;
                 }
@@ -181,7 +271,7 @@ public sealed class InMemoryAccountStore(InMemoryEconomyDatabase database) : IAc
                     && string.Equals(candidate.ExternalId, externalId, StringComparison.Ordinal))
                 {
                     _externalIndex[(provider, externalId)] = candidate.Id;
-                    if (!string.IsNullOrWhiteSpace(displayName))
+                    if (!string.IsNullOrWhiteSpace(displayName) && string.IsNullOrEmpty(candidate.Faculty))
                     {
                         candidate.DisplayName = normalizedName;
                     }
@@ -224,6 +314,57 @@ public sealed class InMemoryAccountStore(InMemoryEconomyDatabase database) : IAc
 
             account.DisplayName = displayName;
             return account;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<Account?> GetAccountAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return database.Accounts.GetValueOrDefault(accountId);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<AccountProfileSaveResult> SaveProfileAsync(
+        Guid accountId,
+        string displayName,
+        string gender,
+        string faculty,
+        IReadOnlyDictionary<string, string?> initialCosmetics,
+        CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!database.Accounts.TryGetValue(accountId, out var account))
+            {
+                return new AccountProfileSaveResult(AccountProfileSaveStatus.NotFound);
+            }
+
+            if (!string.IsNullOrEmpty(account.Faculty) && account.Faculty != faculty)
+            {
+                return new AccountProfileSaveResult(AccountProfileSaveStatus.FacultyConflict);
+            }
+
+            var firstAssignment = string.IsNullOrEmpty(account.Faculty);
+            account.DisplayName = displayName;
+            account.Gender = gender;
+            account.Faculty = faculty;
+            if (firstAssignment)
+            {
+                EfAccountStore.ApplyInitialCosmetics(account, initialCosmetics);
+            }
+
+            return new AccountProfileSaveResult(AccountProfileSaveStatus.Saved, account);
         }
         finally
         {

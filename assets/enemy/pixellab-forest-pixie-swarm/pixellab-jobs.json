@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create one cohesive swarm of exactly five tiny forest pixies treated as a single game character. Each pixie has a simple leaf-green body, a round pale face and two large translucent wings made from flat pixel clusters. Arrange them in a tight readable diamond formation with small gaps, not one merged silhouette. Attack makes the swarm dart forward together; death scatters five fading leaf shapes. Preserve the same five figures and formation scale in every view.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "769f5aba-6400-4ebd-ae0d-447460039376",
+  "create_job_id": "a21eaf91-0804-4109-8d27-ed7ac7570e09",
+  "actions": {
+    "idle": {
+      "group_id": "92d74646-ec5d-4a1f-bd1f-5eb5a14d80a3",
+      "job_ids": [
+        "5d222b2c-821e-4f99-a958-59ca5c90779e",
+        "029643a3-5851-40d0-9932-e81b3f2316c1",
+        "5378b6c6-8325-4be8-963f-7e997c72fd8d",
+        "683c2894-0ee0-4718-a7ea-9f414d3f4091"
+      ]
+    },
+    "walk": {
+      "group_id": "30d6114e-fb19-475b-ad61-5d976053f986",
+      "job_ids": [
+        "694bdf5b-6bf3-466d-8d3f-3e05ea7f5194",
+        "5c2a38b0-69da-4536-aede-ce3f13d521fd",
+        "ef068608-f534-42f5-9dc5-e807ead73743",
+        "94bfe103-d5aa-4e22-a5f2-aaea87a44006"
+      ]
+    },
+    "attack": {
+      "group_id": "e34a20a6-e1da-4891-bd2b-6b8a4a75d72a",
+      "job_ids": [
+        "94278172-de91-43ba-a8c6-3431c57a9a2a",
+        "ef16a97d-23eb-4caf-bb25-34e7767e2dec",
+        "494a3c19-5214-445a-a710-96b876bb9625",
+        "8fff2531-5fb4-4ed9-bb25-2fa8236e02cd"
+      ]
+    },
+    "death": {
+      "group_id": "58d67832-3fd3-4e00-840e-f7046a4fe9f9",
+      "job_ids": [
+        "ca95925a-c222-4576-ab5f-c5ec820aff4f",
+        "f3c080b8-783e-46c7-8d6f-2c7c58d7afab",
+        "adb47f47-5d42-4a28-9680-bbba3ea01a0a",
+        "c0358c8a-c1f2-4180-bd7b-d6867bf83233"
+      ]
+    }
+  },
+  "completed": true
+}

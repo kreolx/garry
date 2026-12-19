@@ -112,7 +112,7 @@ enum Direction {
 }
 
 // ---------------------------------------------------------------------------
-// Players and snowballs
+// Players, snowballs and enemies
 // ---------------------------------------------------------------------------
 
 message PlayerAppearance {
@@ -121,6 +121,9 @@ message PlayerAppearance {
   string accessory_id = 3;
   string scarf_color = 4;
   string hat_color = 5;
+  string wand_id = 6;
+  string model_id = 7;
+  string broom_id = 8;
 }
 
 message PlayerState {
@@ -149,6 +152,27 @@ message SnowballState {
   Vec2 position = 3;
   Vec2 velocity = 4;
   uint64 spawned_server_tick = 5;
+}
+
+enum EnemyAnimation {
+  ENEMY_ANIMATION_UNSPECIFIED = 0;
+  ENEMY_ANIMATION_IDLE = 1;
+  ENEMY_ANIMATION_WALK = 2;
+  ENEMY_ANIMATION_ATTACK = 3;
+  ENEMY_ANIMATION_DEATH = 4;
+}
+
+message EnemyState {
+  string enemy_id = 1;
+  string enemy_kind = 2;
+  Vec2 position = 3;
+  Vec2 velocity = 4;
+  Direction direction = 5;
+  double health_current = 6;
+  double health_max = 7;
+  EnemyAnimation animation = 8;
+  uint64 animation_started_server_tick = 9;
+  string interior_id = 10; // enemies currently spawn outdoors only
 }
 
 // ---------------------------------------------------------------------------
@@ -333,6 +357,8 @@ message Snapshot {
   repeated string removed_player_ids = 6;
   repeated string removed_snowball_ids = 7;
   repeated SnowDelta snow_updates = 8;
+  repeated EnemyState enemies = 9;
+  repeated string removed_enemy_ids = 10;
 }
 
 message SnapshotAck {

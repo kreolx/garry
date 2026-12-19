@@ -6,6 +6,8 @@ public sealed class Account
     public string Provider { get; set; } = string.Empty;
     public string ExternalId { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    public string? Gender { get; set; }
+    public string? Faculty { get; set; }
     public string? PasswordHash { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? LastLoginAtUtc { get; set; }

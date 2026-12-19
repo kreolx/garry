@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a single swarm character made of exactly seven cursed rats. Each rat is a simple dark brown quadruped with a pale curved tail, one violet eye pixel and no fur detail. Arrange them as a tight crawling wedge with distinct silhouettes and no overlapping pile. Attack makes the front rats lunge and bite; death leaves a few scattered tail and dust pixels. All rats remain on four paws, and every frame retains the same count, scale and overall footprint.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "62e59ba8-5639-4648-bef0-ed01be81f472",
+  "create_job_id": "49cfcb9b-20d2-4253-b4ce-af3483be59f4",
+  "actions": {
+    "idle": {
+      "group_id": "e8d2cc25-6bff-4470-8b8d-73d6a3c387b7",
+      "job_ids": [
+        "de385a3f-c89d-4fc0-9617-897baa4a43f2",
+        "d7aa5a27-e17a-4b98-86ef-c95c28bc7e95",
+        "0ddbe587-d7a8-4218-950e-ab2e2eb3a1ab",
+        "62de2485-5157-4275-ae6b-a07ac08d6fd1"
+      ]
+    },
+    "walk": {
+      "group_id": "740b42a9-ddaa-49a1-93ee-6b31f20b6c47",
+      "job_ids": [
+        "f9554259-15fe-43d7-913c-b1181cc966ed",
+        "c3834881-ee69-4176-9427-a0bdbe404ac7",
+        "2b39aef3-96b9-4f1f-8261-15433630db27",
+        "e272f783-5705-41b4-b53d-0ace4e95f216"
+      ]
+    },
+    "attack": {
+      "group_id": "2bcac165-fbd3-4113-a570-fe96dc46ef35",
+      "job_ids": [
+        "8e4d7f05-f9d1-4755-a0f9-634bbf8594a6",
+        "3deab947-5195-4d61-ac72-af02b83efaaf",
+        "ee6642d8-9c13-4341-aad1-4fee1ffd9fa6",
+        "86457736-1237-4bdb-893c-6afae67610db"
+      ]
+    },
+    "death": {
+      "group_id": "ae85b419-f1af-4d82-9a7e-14828efd77c3",
+      "job_ids": [
+        "7068a8c6-1d4f-46f6-a721-bbf8ca567334",
+        "cd6e60af-41a3-468f-95db-d2da99ddc593",
+        "637c554e-3321-4ef8-8001-af1777e19e8a",
+        "080a9727-788e-4ba1-8735-980e9cd18f22"
+      ]
+    }
+  },
+  "completed": true
+}

@@ -3,6 +3,7 @@ import {
   DuelEvent,
   DuelEventKind,
   DuelLeaderboard,
+  EnemyState,
   ErrorCode,
   InteriorDescriptor,
   MagicState,
@@ -138,6 +139,7 @@ export class WorldStore {
 
   readonly players = new Map<string, InterpolatedPlayer>();
   readonly snowballs = new Map<string, InterpolatedSnowball>();
+  readonly enemies = new Map<string, EnemyState>();
   readonly interiors = new Map<string, InteriorDescriptor>();
   readonly activeEffects: ActiveEffect[] = [];
   minigame: MiniGameSession | null = null;

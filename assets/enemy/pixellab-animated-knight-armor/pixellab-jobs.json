@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create an empty animated suit of knight armor, a heavy shield guardian. Use bulky dark steel plates, a closed helmet with a narrow cyan glow, one broad kite shield and one plain arming sword. There is no person or skin inside the armor. Attack is a wide sword sweep followed by a shield recoil; death separates the armor into a helmet, breastplate and several large plate pieces. Keep metal shading flat and sparse, with identical equipment in every view.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "d7cf0125-0825-4ba9-8eaa-fc339f89da44",
+  "create_job_id": "82350951-3c52-4558-b485-808795a766fb",
+  "actions": {
+    "idle": {
+      "group_id": "6bb6bb22-c671-489f-a901-590679f73494",
+      "job_ids": [
+        "e031b6fa-f095-4d6f-8064-579a9cc8da04",
+        "cea39b91-20f7-401e-8b2e-a3a9da9de61a",
+        "c5a05461-d81b-4bca-9ab0-cecc1ab359c4",
+        "fe090b8b-afce-45aa-a2b1-cd90720292f6"
+      ]
+    },
+    "walk": {
+      "group_id": "b58ecbd9-87fa-4aaa-84c0-9c56842bf80b",
+      "job_ids": [
+        "94d0b2c8-244c-45d6-8945-3ff5b06e884a",
+        "9f41b69f-387b-44ec-ac7f-c2d08dc590e6",
+        "d1ed108e-bd3f-4205-982f-b4cdcaf9cdd8",
+        "9a16e784-1d06-47d5-82a1-ecc15282d745"
+      ]
+    },
+    "attack": {
+      "group_id": "718b9a27-6ff6-4d80-b01a-8518d240f5ef",
+      "job_ids": [
+        "99dfa2cc-7120-421e-a2f0-acb2615b265e",
+        "3ef27eba-7e6a-49b8-81f1-219b1ed74156",
+        "b2ab5950-48d7-4562-98d5-d70aea31da43",
+        "32254478-85ce-4771-843f-4be511eb2858"
+      ]
+    },
+    "death": {
+      "group_id": "444e3ec6-5265-4af0-b597-4ac85440116e",
+      "job_ids": [
+        "3186fb61-f499-4e20-80d0-da16443ed8e4",
+        "049aedb6-9fa5-48ca-b020-fcd5270bcf3b",
+        "2c7ee5f1-ea73-4cc1-8cb6-88f37e1eab21",
+        "a1b77bd6-6e95-4b5f-87f0-b11a5848b59a"
+      ]
+    }
+  },
+  "completed": true
+}

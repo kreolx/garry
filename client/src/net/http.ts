@@ -35,6 +35,23 @@ export interface AuthProfileDto {
   displayName: string;
 }
 
+export interface PlayerProfileDto {
+  accountId: string;
+  displayName: string;
+  gender?: 'female' | 'male' | null;
+  faculty?: string | null;
+  profileCompleted: boolean;
+  facultyDisplayName?: string | null;
+  robeColor?: string | null;
+  hatColor?: string | null;
+  starterSpellIds: string[];
+}
+
+export interface PlayerProfileSaveResultDto {
+  success: boolean;
+  profile: PlayerProfileDto;
+}
+
 export interface PaymentCapabilitiesDto {
   vkVotesEnabled: boolean;
   vkVotesRequiresMiniApp: boolean;
@@ -641,6 +658,17 @@ export const api = {
       }
       throw error;
     }
+  },
+
+  async getPlayerProfile(): Promise<PlayerProfileDto> {
+    return requestJson<PlayerProfileDto>('/api/account/profile/');
+  },
+
+  async savePlayerProfile(input: { displayName: string; gender: 'female' | 'male'; faculty: string }): Promise<PlayerProfileSaveResultDto> {
+    return requestJson<PlayerProfileSaveResultDto>('/api/account/profile/', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
   },
 
   async devLogin(displayName: string): Promise<{ displayName: string }> {

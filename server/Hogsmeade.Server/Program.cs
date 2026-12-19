@@ -5,6 +5,7 @@ using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.MiniGames;
 using Hogsmeade.Server.Modules.Notifications;
 using Hogsmeade.Server.Modules.Payments;
+using Hogsmeade.Server.Modules.Profile;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Server.Persistence;
@@ -46,6 +47,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddWorldModule(builder.Configuration);
 builder.Services.AddRealtimeModule(builder.Configuration);
 builder.Services.AddEconomyModule(builder.Configuration);
+builder.Services.AddPlayerProfileModule();
 builder.Services.AddPaymentsModule(builder.Configuration);
 builder.Services.AddNotificationsModule(builder.Configuration);
 builder.Services.AddMiniGamesModule(builder.Configuration);
@@ -85,6 +87,7 @@ app.MapGet("/health/ready", async (HogsmeadeDbContext db, CancellationToken canc
 
 app.MapAuthEndpoints();
 app.MapEconomyEndpoints();
+app.MapPlayerProfileEndpoints();
 app.MapPaymentEndpoints();
 app.MapRealtimeEndpoints();
 app.MapHogsmeadeObservabilityEndpoints();

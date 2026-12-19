@@ -1,0 +1,125 @@
+using System.Numerics;
+using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Realtime;
+using Hogsmeade.Server.Modules.World;
+using Hogsmeade.Tests.Realtime;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Hogsmeade.Tests.Integration;
+
+public sealed class RealtimeEnemyTests
+{
+    [Fact]
+    public async Task ThornWolf_ManuallyCreatedWolfTakesSpellDamageAndDies()
+    {
+        using var server = new RealtimeServerFixture();
+        var (cookie, _, _) = await server.LoginAsync("WolfHunter");
+        await using var alice = await server.ConnectAsync(cookie);
+        await alice.HelloAsync();
+        await alice.JoinAsync();
+        await server.GrantAsync(cookie, 500);
+
+        await alice.SendAsync(MessageType.ChunkRequest, new ChunkRequest { ChunkX = 0, ChunkY = 0 });
+        var city = await alice.WaitForAsync(MessageType.ChunkDescriptor, ChunkDescriptor.Parser);
+        var teacher = city.Npcs.Single(npc => npc.Role == "spell_teacher" && npc.DialogueId == "lake_dark");
+        PlacePlayer(server, alice.PlayerId, new Vector2(teacher.Position.X + 24f, teacher.Position.Y));
+        await alice.SendAsync(MessageType.InteractionRequest, new InteractionRequest
+        {
+            TargetId = teacher.NpcId,
+            Kind = InteractionKind.LearnSpell,
+            OptionId = "avada_kedavra",
+        }, requestId: "learn-wolf-spell");
+        var learned = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "learn-wolf-spell");
+        Assert.True(learned.Success, $"{learned.ErrorCode}: {learned.Message}");
+
+        await alice.SendAsync(MessageType.PurchaseRequest, new PurchaseRequest
+        {
+            ItemId = "wand_elder",
+            Quantity = 1,
+            IdempotencyKey = "wolf-hunter-elder-wand",
+        }, requestId: "buy-wolf-hunter-wand");
+        var purchased = await alice.WaitForAsync(MessageType.PurchaseResult, PurchaseResult.Parser, result => result.ItemId == "wand_elder");
+        Assert.True(purchased.Success);
+        await alice.WaitForAsync(MessageType.MagicState, MagicState.Parser, state => state.ActiveWandId == "wand_elder");
+
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(alice.PlayerId)!;
+        Assert.True(simulation.TryGetInstance(player.InstanceId, out var instance));
+        EnemyRuntimeState enemy;
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            Assert.True(instance.Enemies.Values.Count(value => value.EnemyId.Contains(":-2:0:", StringComparison.Ordinal)) <= 1);
+            Assert.DoesNotContain(instance.Enemies.Values, value => WorldTopology.IsVillageChunk(
+                WorldMath.ChunkFromWorld(value.SpawnPosition.X, value.SpawnPosition.Y).ChunkX,
+                WorldMath.ChunkFromWorld(value.SpawnPosition.X, value.SpawnPosition.Y).ChunkY));
+            // Automatic spawning is enabled; overwrite any auto-spawned enemy that
+            // reused the manual wolf id so the test controls exactly one wolf.
+            enemy = ThornWolfSimulation.Create(-2, 0, new Vector2(-4500f, 2032f), 0);
+            instance.Enemies[enemy.EnemyId] = enemy;
+        }
+
+        PlacePlayer(server, alice.PlayerId, EnemyPosition(instance, enemy) + new Vector2(40f, 0f));
+        await alice.SendAsync(MessageType.ResyncRequest, new ResyncRequest { Reason = "wolf-initial" });
+        var initial = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            snapshot => snapshot.IsFull && snapshot.Enemies.Any(value => value.EnemyId == enemy.EnemyId));
+        var initialEnemy = initial.Enemies.Single(value => value.EnemyId == enemy.EnemyId);
+        Assert.Equal("thorn_wolf", initialEnemy.EnemyKind);
+        Assert.Equal(220.0, initialEnemy.HealthCurrent);
+
+        var firstTarget = EnemyPosition(instance, enemy);
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = "avada_kedavra",
+            TargetPosition = new Vec2 { X = firstTarget.X, Y = firstTarget.Y },
+            Direction = Direction.Left,
+        }, requestId: "wolf-hit-1");
+        var firstResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "wolf-hit-1");
+        Assert.True(firstResult.Success, $"{firstResult.ErrorCode}: {firstResult.Message}");
+        await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            snapshot => snapshot.Enemies.Any(value => value.EnemyId == enemy.EnemyId && value.HealthCurrent == 110.0));
+
+        await Task.Delay(1800);
+        var secondTarget = EnemyPosition(instance, enemy);
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 2,
+            SpellId = "avada_kedavra",
+            TargetPosition = new Vec2 { X = secondTarget.X, Y = secondTarget.Y },
+            Direction = Direction.Left,
+        }, requestId: "wolf-hit-2");
+        var secondResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "wolf-hit-2");
+        Assert.True(secondResult.Success, $"{secondResult.ErrorCode}: {secondResult.Message}");
+
+        var death = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
+            snapshot => snapshot.Enemies.Any(value => value.EnemyId == enemy.EnemyId && value.Animation == EnemyAnimation.Death));
+        var deadEnemy = death.Enemies.Single(value => value.EnemyId == enemy.EnemyId);
+        Assert.Equal(0.0, deadEnemy.HealthCurrent);
+        Assert.Equal(220.0, deadEnemy.HealthMax);
+    }
+
+    private static Vector2 EnemyPosition(InstanceSimulation instance, EnemyRuntimeState enemy)
+    {
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            return enemy.Position;
+        }
+    }
+
+    private static void PlacePlayer(RealtimeServerFixture server, string playerId, Vector2 position)
+    {
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(playerId) ?? throw new InvalidOperationException($"Player {playerId} not found.");
+        lock (player.Gate)
+        {
+            player.Position = position;
+            player.InteriorId = string.Empty;
+            player.Velocity = Vector2.Zero;
+            player.Moving = false;
+            player.PendingInput = null;
+            player.LastSafePosition = position;
+            player.LastSafeInteriorId = string.Empty;
+            simulation.SyncWorldState(player, updateSafeState: true);
+        }
+    }
+}

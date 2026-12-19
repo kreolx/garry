@@ -1,0 +1,42 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a compact treant root-grabber with a thick bark trunk, two branch arms, two wide root feet and a heavy crown of only five leaf clusters. Carve one angular brow and two amber eye pixels into the trunk. Use rough brown and muted green blocks without wood-grain detail. Attack sends two blunt roots forward from the feet; death splits the trunk into a few large pieces. Preserve the same crown width and rooted stance in all four directions.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "3ba77253-a984-4d1e-8f09-622d075b8710",
+  "create_job_id": "22bf34c8-fea3-4b86-b561-9b890252c734",
+  "actions": {
+    "idle": {
+      "group_id": "961d4527-74aa-4711-b36c-548298381772",
+      "job_ids": [
+        "8e3e9ca3-b319-48f6-ae6f-af995ec9b722",
+        "0d474985-34da-4af1-95a1-3069f87cd169"
+      ]
+    },
+    "walk": {
+      "group_id": "eac495dd-4bb4-4f9a-857e-9e6ee810df1e",
+      "job_ids": [
+        "49a77ff8-7151-43ea-b3b1-55744289e6b0",
+        "a6f7f1f7-212e-42ba-a607-e543b4089ca5",
+        "8c3d5a32-bf46-4ad5-bc11-1fefd95ae51e",
+        "c7172a16-bbad-4a26-b748-6a093a6d9fd3"
+      ]
+    },
+    "attack": {
+      "group_id": "6d1532aa-b604-477b-8d0c-8f0f8e972951",
+      "job_ids": [
+        "18b54df1-1628-4d16-8adf-6c2775131713",
+        "3d3aff93-f0b9-44b2-b4be-808ac1e4dcb4",
+        "3c1ddd78-6da3-4192-8633-d4079a638198",
+        "c7a11128-2db5-461b-8a41-e8adf5383c90"
+      ]
+    },
+    "death": {
+      "group_id": "61f77381-88f5-453a-be5b-737f7c8ae480",
+      "job_ids": [
+        "c4480b62-7c32-4773-ba66-ccd38879c5ce",
+        "1e43860e-001a-4dc0-9ae8-ba567c0ad1cc",
+        "5cc82ed0-da71-4bd7-aeba-7d64cdc29e0c",
+        "ecd492e4-93ea-4b6e-8dbc-bfc2e36b1374"
+      ]
+    }
+  },
+  "completed": true
+}

@@ -89,6 +89,11 @@ export const COSMETIC_ITEM_VALUES: Record<string, { slot: string; value: string 
   hat_snow: { slot: 'hat_color', value: 'snow' },
   scarf_frost_knit: { slot: 'accessory_id', value: 'scarf_frost_knit' },
   wand_trail_starlight: { slot: 'wand_trail', value: 'starlight' },
+  broom_oak: { slot: 'broom_id', value: 'oak' },
+  broom_frost: { slot: 'broom_id', value: 'frost' },
+  broom_emerald: { slot: 'broom_id', value: 'emerald' },
+  broom_nocturne: { slot: 'broom_id', value: 'nocturne' },
+  broom_phoenix: { slot: 'broom_id', value: 'phoenix' },
 };
 
 export interface ServerAppearance {

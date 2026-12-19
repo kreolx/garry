@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create an enchanted rectangular portrait sentinel inside a chunky tarnished brass frame. The painting shows a stern armored watchman from the waist up against a flat dark burgundy background, with two unnatural pale eyes and one small painted sword. For side views show a shallow framed object with the painted figure flattened but recognizable, not a free-standing human. Attack flashes the eyes and thrusts the painted sword outward; death tears the canvas into three large ragged sections while leaving the frame visible.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "dd931778-0dbf-4d0e-ade0-579a0260ce62",
+  "create_job_id": "03269dff-5878-4130-a4d1-ec50cb43e3f5",
+  "actions": {
+    "idle": {
+      "group_id": "5355e90d-8d7e-4879-9675-483776d4453b",
+      "job_ids": [
+        "ca711829-8a6d-49a4-8cf4-e767059aea6f",
+        "ba76c7da-bf26-405f-a5ab-da746a3dc445",
+        "0753df27-e653-4ed4-81ea-0875265e7cf1",
+        "2e76db06-27da-4290-9ea5-9b6764683e41"
+      ]
+    },
+    "walk": {
+      "group_id": "3a388609-fcdd-4727-b9f9-a32c44048dd0",
+      "job_ids": [
+        "87cb6929-846b-43a4-b317-990eb86fe241",
+        "12581060-0b24-4664-9d7c-ede0bf874239",
+        "e6e37b01-e3a0-4b79-9a69-f7e552e0758b",
+        "87005698-89c3-4d43-81e6-60729316bd39"
+      ]
+    },
+    "attack": {
+      "group_id": "a9c399e3-3729-4d0e-b165-968066ae6baf",
+      "job_ids": [
+        "c4582888-f360-496a-b1e8-e8addd46f927",
+        "213e423c-ef2f-4ac4-a557-bbe2158f9de4",
+        "a09f388f-799c-489c-9d34-d0759b6832f5",
+        "f9f12242-a556-4f8d-b5f3-4dff8d12efac"
+      ]
+    },
+    "death": {
+      "group_id": "8f81f0de-bfbf-4739-9e5f-d927785342e1",
+      "job_ids": [
+        "935f8e6b-034a-47f8-a03e-8bcef5bbe716",
+        "25ebb68e-2529-4630-a285-c56fbab14a1f",
+        "81fa7ff1-2a95-483a-896e-0344f5d4d680",
+        "197c155c-af99-48d1-99e0-2f09f05413fe"
+      ]
+    }
+  },
+  "completed": true
+}

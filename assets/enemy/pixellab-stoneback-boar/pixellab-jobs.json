@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a stone-backed boar, a heavy forest charger. Use a squat broad quadruped body, a large boar head, two short tusks and three massive slate-gray stone plates along the spine. Dark brown hide should appear only in broad flat patches; avoid fur detail. Show its armored forehead clearly in the front view. Attack is a head-down tusk ram, walk is heavy and deliberate, and death ends with the boar collapsed on its belly with legs tucked beneath it.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "b8c30446-c7d3-457b-95b8-373b22c8a52d",
+  "create_job_id": "008f21b7-91dd-46dd-b574-726b100c51b2",
+  "actions": {
+    "idle": {
+      "group_id": "8e24a2cd-1f0f-4d68-ae52-24b8ed5718ac",
+      "job_ids": [
+        "b2b174ae-4b86-4e75-95e3-20d32ddd2220",
+        "602cd2a2-49c1-40ac-ace5-ac4e62605cf2",
+        "430eb434-59b9-4bd1-94aa-e7c5369c22c1",
+        "abadc708-fb93-4252-abe5-8abb844a6e8b"
+      ]
+    },
+    "walk": {
+      "group_id": "41bcf68a-9f31-432f-901f-10d9a7d76a1a",
+      "job_ids": [
+        "1778b9e7-99b5-4f65-a61f-124a12775fca",
+        "eb8494ee-ecf5-4075-b07a-c728cf10ae8d",
+        "06e8ba8e-b792-46ce-8c74-11db8aafb294",
+        "4dddd70b-26e7-49ac-9264-329f7a6b2573"
+      ]
+    },
+    "attack": {
+      "group_id": "7b090e9f-a30c-405a-a8ac-b4e2691377d1",
+      "job_ids": [
+        "3eb411ca-f69e-41a1-82f9-023278baa02d",
+        "58232dd8-85fd-448b-ac29-76e02ee771c3",
+        "43e1d1b6-4434-4b64-9be2-60e3149a0147",
+        "f87ff9d6-0645-4255-b684-ef3b42b84c03"
+      ]
+    },
+    "death": {
+      "group_id": "95dbd638-e0bf-4c24-ba5a-d572282cba92",
+      "job_ids": [
+        "21f6c3af-9702-4dd5-a63a-08266c86b3fe",
+        "bbbc9b48-f697-44a4-9463-99a76e7954c3",
+        "4412d2a5-430c-4d66-8e62-a3ef205d7ac3",
+        "a650e88a-4632-4237-b655-f4791a9175dc"
+      ]
+    }
+  },
+  "completed": true
+}

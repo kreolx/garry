@@ -27,6 +27,34 @@ public sealed class SimulationBackgroundService(
     IShopCatalog? catalog = null,
     IAccountManaNotifier? manaNotifier = null) : BackgroundService
 {
+    private static readonly bool EnemySpawningEnabled = true;
+    private const float EnemySpawnRadiusPx = 18f;
+    private const float BossSpawnRadiusPx = 26f;
+
+    // Boss arenas: forest bosses deep in the forest, castle bosses deep in the
+    // ruins; the chimera guards a castle chunk on the forest boundary.
+    private const int ForestHeartChunkX = -4;
+    private const int ForestHeartChunkY = -4;
+    private const int WebThicketMotherChunkX = 4;
+    private const int WebThicketMotherChunkY = -4;
+    private const int CastellanChunkX = 0;
+    private const int CastellanChunkY = -4;
+    private const int EmptyHallsKingChunkX = 0;
+    private const int EmptyHallsKingChunkY = 4;
+    private const int CitadelChimeraChunkX = -3;
+    private const int CitadelChimeraChunkY = -1;
+
+    private static readonly Vector2[] RegularSpawnOffsets =
+    [
+        Vector2.Zero,
+        new Vector2(160f, 0f),
+        new Vector2(-160f, 0f),
+        new Vector2(0f, 160f),
+        new Vector2(0f, -160f),
+        new Vector2(256f, 256f),
+        new Vector2(-256f, -256f),
+    ];
+
     [ThreadStatic]
     private static List<CollisionRect>? _scratchColliders;
 
@@ -192,6 +220,8 @@ public sealed class SimulationBackgroundService(
         RealtimeSession? capturedSession;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
+            resolved.WandId = player.ActiveWandId;
+            resolved.ModelId = player.Appearance.ModelId;
             player.Appearance = resolved;
             capturedSession = player.ActiveSession;
         }
@@ -429,6 +459,7 @@ public sealed class SimulationBackgroundService(
 
         var spatial = instance.PublishSpatialSnapshot(members);
         StepSnowballs(instance, spatial, nowMs);
+        StepEnemies(instance, spatial, tick, nowMs);
 
         foreach (var player in members)
         {
@@ -799,6 +830,156 @@ public sealed class SimulationBackgroundService(
         }
     }
 
+    private void StepEnemies(InstanceSimulation instance, PlayerSpatialSnapshot[] spatial, ulong tick, long nowMs)
+    {
+        var targets = new List<EnemyTargetSnapshot>(spatial.Length);
+        foreach (var entry in spatial)
+        {
+            if (entry.PlayerId.Length > 0 && entry.InteriorId.Length == 0)
+            {
+                targets.Add(new EnemyTargetSnapshot(entry.PlayerId, entry.Position));
+            }
+        }
+
+        var dt = 1f / ProtocolConstants.SimulationTickRateHz;
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            EnsureEnemiesInitialized(instance, tick);
+            foreach (var enemy in instance.Enemies.Values)
+            {
+                var hitPlayerId = EnemySimulation.Step(
+                    enemy,
+                    targets,
+                    (position, delta) =>
+                    {
+                        _scratchColliders ??= new List<CollisionRect>(16);
+                        var next = chunkCache.MoveCircleOutdoor(position, delta, 18f, _scratchColliders);
+                        return ClampToWorldBounds(next, position);
+                    },
+                    dt,
+                    nowMs,
+                    tick);
+
+                if (hitPlayerId is not null && _players.TryGetValue(hitPlayerId, out var target))
+                {
+                    using (LockOrderGuard.EnterPlayer(target.Gate))
+                    {
+                        target.HealthCurrent = Math.Max(1.0, target.HealthCurrent - enemy.Definition.AttackDamage);
+                        target.CheckpointDirty = true;
+                        target.NeedsWorldSync = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private void EnsureEnemiesInitialized(InstanceSimulation instance, ulong tick)
+    {
+        if (instance.EnemiesInitialized)
+        {
+            return;
+        }
+
+        instance.EnemiesInitialized = true;
+        if (!EnemySpawningEnabled)
+        {
+            return;
+        }
+
+        var nextOrdinal = new Dictionary<(int ChunkX, int ChunkY), int>();
+        var forestIndex = 0;
+        var castleIndex = 0;
+        for (var chunkY = WorldTopology.ChunkMinY; chunkY <= WorldTopology.ChunkMaxY; chunkY++)
+        {
+            for (var chunkX = WorldTopology.ChunkMinX; chunkX <= WorldTopology.ChunkMaxX; chunkX++)
+            {
+                var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
+                if (chunkKind == WorldChunkKind.OutOfBounds || chunkKind == WorldChunkKind.Village)
+                {
+                    continue;
+                }
+
+                if (chunkKind == WorldChunkKind.Forest)
+                {
+                    var forestKind = EnemyCatalog.ForestEnemyKinds[forestIndex % EnemyCatalog.ForestEnemyKinds.Length];
+                    forestIndex++;
+                    SpawnEnemyGroup(instance, forestKind, chunkX, chunkY, ChunkCenter(chunkX, chunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, EnemySpawnRadiusPx);
+                }
+                else if (chunkKind == WorldChunkKind.CastleRuins)
+                {
+                    var castleKind = EnemyCatalog.CastleEnemyKinds[castleIndex % EnemyCatalog.CastleEnemyKinds.Length];
+                    castleIndex++;
+                    SpawnEnemyGroup(instance, castleKind, chunkX, chunkY, ChunkCenter(chunkX, chunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, EnemySpawnRadiusPx);
+                }
+            }
+        }
+
+        SpawnEnemyGroup(instance, EnemyCatalog.CursedForestHeartKind, ForestHeartChunkX, ForestHeartChunkY, ChunkCenter(ForestHeartChunkX, ForestHeartChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+        SpawnEnemyGroup(instance, EnemyCatalog.WebThicketMotherKind, WebThicketMotherChunkX, WebThicketMotherChunkY, ChunkCenter(WebThicketMotherChunkX, WebThicketMotherChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+        SpawnEnemyGroup(instance, EnemyCatalog.UnbendingCastellanKind, CastellanChunkX, CastellanChunkY, ChunkCenter(CastellanChunkX, CastellanChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+        SpawnEnemyGroup(instance, EnemyCatalog.EmptyHallsKingKind, EmptyHallsKingChunkX, EmptyHallsKingChunkY, ChunkCenter(EmptyHallsKingChunkX, EmptyHallsKingChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+        SpawnEnemyGroup(instance, EnemyCatalog.CitadelChimeraKind, CitadelChimeraChunkX, CitadelChimeraChunkY, ChunkCenter(CitadelChimeraChunkX, CitadelChimeraChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+    }
+
+    private static Vector2 ChunkCenter(int chunkX, int chunkY) =>
+        new((chunkX + 0.5f) * WorldMath.ChunkSizePx, (chunkY + 0.5f) * WorldMath.ChunkSizePx);
+
+    private void SpawnEnemyGroup(
+        InstanceSimulation instance,
+        string kind,
+        int chunkX,
+        int chunkY,
+        Vector2 center,
+        IEnumerable<Vector2> offsets,
+        int targetCount,
+        ulong tick,
+        Dictionary<(int ChunkX, int ChunkY), int> nextOrdinal,
+        float spawnRadius)
+    {
+        var created = 0;
+        foreach (var offset in offsets)
+        {
+            if (created >= targetCount)
+            {
+                break;
+            }
+
+            var spawn = center + offset;
+            if (!chunkCache.IsCircleFreeOutdoor(spawn, spawnRadius))
+            {
+                continue;
+            }
+
+            var chunkKey = (chunkX, chunkY);
+            var ordinal = nextOrdinal.TryGetValue(chunkKey, out var current) ? current : 0;
+            var enemy = EnemySimulation.Create(kind, chunkX, chunkY, spawn, tick, ordinal);
+            nextOrdinal[chunkKey] = ordinal + 1;
+            if (!instance.Enemies.TryAdd(enemy.EnemyId, enemy))
+            {
+                logger.LogWarning(
+                    "Skipped spawning {Kind} in chunk ({ChunkX}, {ChunkY}): duplicate enemy id {EnemyId}.",
+                    kind,
+                    chunkX,
+                    chunkY,
+                    enemy.EnemyId);
+                continue;
+            }
+
+            created++;
+        }
+
+        if (created < targetCount)
+        {
+            logger.LogWarning(
+                "Created {Created} of {Target} {Kind} enemies in chunk ({ChunkX}, {ChunkY}).",
+                created,
+                targetCount,
+                kind,
+                chunkX,
+                chunkY);
+        }
+    }
+
     private async Task RunSnapshotLoopAsync(ParallelOptions parallelOptions, CancellationToken stoppingToken)
     {
         await foreach (var tick in _snapshotTicks.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
@@ -952,6 +1133,7 @@ public sealed class SimulationBackgroundService(
             }
 
             List<SnowballRuntimeState> spaceSnowballs = new();
+            List<EnemyRuntimeState> spaceEnemies = new();
             using (LockOrderGuard.EnterInstance(instance.Gate))
             {
                 foreach (var snowball in instance.Snowballs)
@@ -960,6 +1142,11 @@ public sealed class SimulationBackgroundService(
                     {
                         spaceSnowballs.Add(snowball);
                     }
+                }
+
+                if (interiorId.Length == 0)
+                {
+                    spaceEnemies.AddRange(instance.Enemies.Values);
                 }
             }
 
@@ -1085,6 +1272,34 @@ public sealed class SimulationBackgroundService(
 
                     viewer.KnownSnowballs.Clear();
                     viewer.KnownSnowballs.UnionWith(currentSnowballIds);
+
+                    var currentEnemyIds = viewer.CurrentEnemyIdsBuffer;
+                    currentEnemyIds.Clear();
+                    foreach (var enemy in spaceEnemies)
+                    {
+                        if (Vector2.DistanceSquared(enemy.Position, viewerPos) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
+                        {
+                            currentEnemyIds.Add(enemy.EnemyId);
+                            snapshot.Enemies.Add(enemy.ToProto());
+                        }
+                    }
+
+                    viewer.RemovedEnemyIdsBuffer.Clear();
+                    foreach (var knownEnemyId in viewer.KnownEnemies)
+                    {
+                        if (!currentEnemyIds.Contains(knownEnemyId))
+                        {
+                            viewer.RemovedEnemyIdsBuffer.Add(knownEnemyId);
+                        }
+                    }
+
+                    foreach (var removedEnemyId in viewer.RemovedEnemyIdsBuffer)
+                    {
+                        snapshot.RemovedEnemyIds.Add(removedEnemyId);
+                    }
+
+                    viewer.KnownEnemies.Clear();
+                    viewer.KnownEnemies.UnionWith(currentEnemyIds);
 
                     if (full)
                     {
@@ -1495,6 +1710,7 @@ public sealed class SimulationBackgroundService(
             player.KnownPlayers.Clear();
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
+            player.KnownEnemies.Clear();
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = true;
         }
@@ -1557,6 +1773,7 @@ public sealed class SimulationBackgroundService(
             player.KnownPlayers.Clear();
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
+            player.KnownEnemies.Clear();
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = true;
         }
@@ -1825,10 +2042,12 @@ public sealed class SimulationBackgroundService(
         }
 
         var snowballs = new List<SnowballRuntimeState>();
+        var enemies = new List<EnemyRuntimeState>();
         if (_instances.TryGetValue(instanceId, out var snowInstance))
         {
             using (LockOrderGuard.EnterInstance(snowInstance.Gate))
             {
+                EnsureEnemiesInitialized(snowInstance, clock.CurrentTick);
                 foreach (var snowball in snowInstance.Snowballs)
                 {
                     if (string.Equals(snowball.InteriorId, interiorId, StringComparison.Ordinal))
@@ -1836,12 +2055,25 @@ public sealed class SimulationBackgroundService(
                         snowballs.Add(snowball);
                     }
                 }
+
+                if (interiorId.Length == 0)
+                {
+                    enemies.AddRange(snowInstance.Enemies.Values);
+                }
             }
         }
 
         foreach (var snowball in snowballs)
         {
             snapshot.Snowballs.Add(snowball.ToProto());
+        }
+
+        foreach (var enemy in enemies)
+        {
+            if (Vector2.DistanceSquared(enemy.Position, position) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
+            {
+                snapshot.Enemies.Add(enemy.ToProto());
+            }
         }
 
         var snow = new List<SnowDelta>();
@@ -1870,6 +2102,14 @@ public sealed class SimulationBackgroundService(
                 }
             }
 
+            foreach (var knownEnemyId in player.KnownEnemies)
+            {
+                if (!snapshot.Enemies.Any(e => e.EnemyId == knownEnemyId))
+                {
+                    snapshot.RemovedEnemyIds.Add(knownEnemyId);
+                }
+            }
+
             player.KnownPlayers.Clear();
             player.KnownPlayers.UnionWith(currentIds);
             player.LastSentPlayers.Clear();
@@ -1880,6 +2120,8 @@ public sealed class SimulationBackgroundService(
 
             player.KnownSnowballs.Clear();
             player.KnownSnowballs.UnionWith(snapshot.Snowballs.Select(s => s.SnowballId));
+            player.KnownEnemies.Clear();
+            player.KnownEnemies.UnionWith(snapshot.Enemies.Select(e => e.EnemyId));
             player.LastSnapshotTick = clock.CurrentTick;
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = false;

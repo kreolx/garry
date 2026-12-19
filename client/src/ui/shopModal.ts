@@ -170,6 +170,22 @@ export class EconomyModal {
     this.body.append(grid);
   }
 
+  private applyItemIcon(host: HTMLElement, iconKey: string, scale: number): void {
+    if (iconKey.startsWith('icon_broom_')) {
+      const image = document.createElement('img');
+      image.src = `/icons/brooms/${iconKey.slice('icon_'.length)}.png`;
+      image.alt = '';
+      const size = Math.round(32 * scale);
+      image.width = size;
+      image.height = size;
+      image.style.objectFit = 'contain';
+      image.style.imageRendering = 'pixelated';
+      host.replaceChildren(image);
+      return;
+    }
+    this.atlas.applyIcon(host, iconKey, scale);
+  }
+
   private buildShopCard(item: ShopItemDto): HTMLElement {
     const isTicketReward = Boolean(item.priceTickets && item.priceTickets > 0);
     const isWand = item.kind === ShopItemKind.WAND;
@@ -178,7 +194,7 @@ export class EconomyModal {
     card.dataset.testid = `shop-item-${item.itemId}`;
     const head = el('div', 'shop-card__head');
     const icon = el('span', 'shop-card__icon');
-    this.atlas.applyIcon(icon, `icon_${item.iconKey || item.itemId}`, 1.25);
+    this.applyItemIcon(icon, `icon_${item.iconKey || item.itemId}`, 1.25);
     const titleWrap = el('div');
     const priceLabel = isTicketReward
       ? `🎟 ${item.priceTickets} бил.`
@@ -314,7 +330,7 @@ export class EconomyModal {
     const row = el('div', 'list-row');
     const main = el('div', 'list-row__main');
     const icon = el('span', 'shop-card__icon');
-    this.atlas.applyIcon(icon, `icon_${entry.itemId}`, 1);
+    this.applyItemIcon(icon, `icon_${entry.itemId}`, 1);
     const textWrap = el('div');
     const catalogItem = this.catalog.find((x) => x.itemId === entry.itemId);
     const subLines = [`Количество: ${entry.quantity}`];
@@ -481,6 +497,11 @@ function itemTitle(itemId: string): string {
     case 'robe_midnight_snow': return 'Мантия полуночного снега';
     case 'robe_emerald': return 'Изумрудная мантия';
     case 'robe_plum': return 'Сливовая мантия';
+    case 'broom_oak': return 'Дубовый странник';
+    case 'broom_frost': return 'Морозная стрела';
+    case 'broom_emerald': return 'Изумрудный вихрь';
+    case 'broom_nocturne': return 'Полуночная комета';
+    case 'broom_phoenix': return 'Огненный хвост';
     case 'scarf_gold': return 'Золотой шарф';
     case 'scarf_crimson': return 'Алый шарф';
     case 'scarf_frost': return 'Ледяной шарф';

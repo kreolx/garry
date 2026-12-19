@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create an echo devourer, a lean shadow creature with a featureless oval head, two long arms, two digitigrade legs and a floating ring of three violet rune pixels behind its shoulders. Its body is nearly black with only a few dark violet edge clusters and no realistic anatomy detail. Attack opens a bright violet vertical mouth in its torso and emits one square sound wave; death collapses the shadow into a flat puddle as the runes vanish. Keep rune count and silhouette consistent.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "2bc6f9af-0f57-403a-a989-d4cbb161ec01",
+  "create_job_id": "2849c654-da15-48b0-8a83-b56ce0b6ebe1",
+  "actions": {
+    "idle": {
+      "group_id": "ed47fc91-7914-4cac-94d0-ccc49ab98def",
+      "job_ids": [
+        "6b4707a5-5fe1-49a3-bb24-6f2866d2a5db",
+        "e2cb8403-2dc6-4cc4-b82e-12108df6bf2c",
+        "e32f62e1-3c81-4e4c-b301-89dd2d754c22",
+        "ba1bc1f9-d7cb-42f2-b676-90548ee63385"
+      ]
+    },
+    "walk": {
+      "group_id": "4d2befb3-67da-46cd-8eca-34b71c77cecb",
+      "job_ids": [
+        "fce56a71-52af-4ed7-85e8-0d33a3779738",
+        "076cfb3f-9927-42e1-aca1-ef5793f76738",
+        "87e6e1af-3659-4f21-8bba-63f03d613bea",
+        "395a0fb5-ff4b-40f6-a018-6538e1bf958e"
+      ]
+    },
+    "attack": {
+      "group_id": "d96cae2a-3db0-4323-87ac-d26ce8315586",
+      "job_ids": [
+        "d6f4d52b-c26a-4af0-b6b0-ef751b9f339d",
+        "65068245-327d-4670-a356-241075127e1e",
+        "8fbef789-29b2-4314-9e89-c75e29e8e640",
+        "33ae3572-0225-40cd-8fca-af885a0ace32"
+      ]
+    },
+    "death": {
+      "group_id": "88e27d82-bc54-4819-b9c4-459121d312c8",
+      "job_ids": [
+        "524bfdc7-0668-471a-9101-79c587c01275",
+        "7b21a893-1911-42c2-b176-bace0184994e",
+        "9192f4b1-7e48-4b50-bc02-4ec9a2416a10",
+        "cc5b9fb9-e295-43ee-9c6f-37a0a9bf0f52"
+      ]
+    }
+  },
+  "completed": true
+}

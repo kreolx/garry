@@ -870,6 +870,18 @@ public static class AuthModule
             statusCode: StatusCodes.Status429TooManyRequests);
     }
 
+    public static Task RefreshSessionDisplayNameAsync(HttpContext context, Guid accountId, string displayName)
+    {
+        var provider = context.User.FindFirstValue(ProviderClaim) ?? "dev";
+        return SignInAsync(
+            context,
+            accountId,
+            displayName,
+            provider,
+            context.User.FindFirstValue(VkUserIdClaim),
+            context.User.FindFirstValue(VkAppIdClaim));
+    }
+
     private static Task SignInAsync(
         HttpContext context,
         Guid accountId,

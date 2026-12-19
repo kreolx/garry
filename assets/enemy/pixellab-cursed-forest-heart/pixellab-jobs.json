@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a colossal cursed forest heart boss: a massive gnarled stump with a glowing crimson heart exposed in a vertical chest cavity, three large root seals around its base, two branch arms and thick spreading roots instead of legs. Use broad dark bark and muted moss clusters, with the heart as the only saturated color. Attack slams roots and branch arms downward; death extinguishes the heart and splits the stump into several large chunks. Keep all three seals and the heart visible in every suitable view.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "3b211a7a-53ca-40d1-bd04-f5b133696409",
+  "create_job_id": "ea191fce-cbcc-453c-bc6c-ca63dce6c1c6",
+  "actions": {
+    "idle": {
+      "group_id": "098978f2-b2b5-4860-8d99-b249a8374488",
+      "job_ids": [
+        "2e076e11-b207-4a4b-ad74-38e7206460c8",
+        "0e2a6f76-f96c-4d70-acd3-41758b067ef1",
+        "00b31cb2-8b41-4335-80b2-e1a08b10a0a0",
+        "3f42dad2-93dc-41b1-bb09-b07334b02f17"
+      ]
+    },
+    "walk": {
+      "group_id": "881366ed-0074-4c41-b1e2-bb12f7b6ee98",
+      "job_ids": [
+        "4f8d5d94-51d3-4ace-b03a-8e1f6f41ee82",
+        "bbda8f2c-2d6d-4e2e-88df-e190ff86c918",
+        "1d5845bc-6366-4105-a246-3d1653e79667",
+        "b3f506ef-c934-4795-9f67-8d6eac54af13"
+      ]
+    },
+    "attack": {
+      "group_id": "2f9360a6-bf5f-4652-9544-15caa93735ba",
+      "job_ids": [
+        "533ff0e3-74f0-406b-9d39-9f4db0c1eb65",
+        "a32b8ffd-575f-4778-b0f4-b94eba41e828",
+        "21e8ab3e-824f-42f7-9a84-5e47d7c65eea",
+        "a159c156-4163-48f0-b851-84597157a66a"
+      ]
+    },
+    "death": {
+      "group_id": "ab9c2bc7-44f0-4593-8d54-be90230f60d0",
+      "job_ids": [
+        "e682c7ad-86a9-4f0a-b7b6-7fb308c341c1",
+        "df2398eb-390a-4831-b977-02df2839c840",
+        "b815bd20-60b0-4476-a2f6-d53ef8853cbf",
+        "6194e54d-0aed-47f7-a887-729d2046fc70"
+      ]
+    }
+  },
+  "completed": true
+}

@@ -268,6 +268,7 @@ public sealed class AppearanceBroadcastTests
         Assert.Equal("none", appearance.AccessoryId);
         Assert.Equal("ember", appearance.ScarfColor);
         Assert.Equal("midnight", appearance.HatColor);
+        Assert.Equal("wand_rowan", appearance.WandId);
     }
 
     private static async Task PurchaseAsync(RealtimeServerFixture fixture, string cookie, string itemId)

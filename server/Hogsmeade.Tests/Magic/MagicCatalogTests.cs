@@ -11,7 +11,7 @@ public sealed class MagicCatalogTests
     [Fact]
     public void Catalog_HasExpectedSpellAndTeacherCounts_AndValidCategories()
     {
-        Assert.Equal(71, MagicCatalog.Spells.Count);
+        Assert.Equal(75, MagicCatalog.Spells.Count);
         Assert.Equal(15, MagicCatalog.Teachers.Count);
         Assert.Equal(5, MagicCatalog.Teachers.Select(teacher => teacher.Biome).Distinct().Count());
         Assert.All(MagicCatalog.Teachers.GroupBy(teacher => teacher.Biome), group => Assert.Equal(3, group.Count()));
@@ -21,11 +21,13 @@ public sealed class MagicCatalogTests
             MagicCatalog.CategoryJoke,
             MagicCatalog.CategoryDamage,
             MagicCatalog.CategoryHealing,
+            MagicCatalog.CategoryProtection,
         };
         Assert.All(MagicCatalog.Spells, spell => Assert.Contains(spell.Category, validCategories));
         Assert.Equal(52, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryJoke));
         Assert.Equal(12, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryDamage));
         Assert.Equal(7, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryHealing));
+        Assert.Equal(4, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryProtection));
 
         Assert.True(MagicCatalog.TryGetSpell(MagicCatalog.LightSpellId, out var light));
         Assert.True(MagicCatalog.TryGetSpell(MagicCatalog.SnowmanSpellId, out var snowman));
@@ -33,7 +35,7 @@ public sealed class MagicCatalogTests
         Assert.Equal(0, snowman.PriceGalleons);
         Assert.Equal(MagicCatalog.CategoryJoke, light.Category);
         Assert.Equal(MagicCatalog.CategoryJoke, snowman.Category);
-        Assert.Equal(2, MagicCatalog.Spells.Count(spell => spell.TeacherId.Length == 0));
+        Assert.Equal(6, MagicCatalog.Spells.Count(spell => spell.TeacherId.Length == 0));
         Assert.All(MagicCatalog.Spells.Where(spell => spell.TeacherId.Length > 0), spell => Assert.True(spell.PriceGalleons > 0));
 
         var expectedLessonCounts = new Dictionary<string, int>(StringComparer.Ordinal)

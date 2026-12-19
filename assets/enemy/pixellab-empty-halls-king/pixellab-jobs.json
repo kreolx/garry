@@ -1,0 +1,44 @@
+{
+  "prompt": "Using the supplied thorn wolf as the mandatory style reference, create a ghostly king of empty halls, a tall spectral ruler in a torn floor-length royal robe with a broken crown and a simple scepter. Use desaturated indigo, bone white and a few faded gold pixels; the face is a dark void with two cold eyes and no detailed portrait. Attack raises the scepter and releases three large angular soul shards; death drops the crown as the robe dissolves upward into square wisps. Keep crown shape and body scale fixed across views.\n\nRender as deliberately simple retro pixel art with a chunky readable silhouette, a limited palette of 12–16 colors, large flat color clusters, dark pixel outlines and no antialiasing. Keep detail sparse and slightly rough, matching the supplied thorn wolf style reference; do not make a polished illustration. Use one consistent character size, baseline, center and proportions in every view and frame. Four-footed creatures must always stand, walk, attack and die on four paws; never rear up onto two legs. Make idle, walk, attack and death clearly distinguishable through strong poses and restrained motion. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, vector shapes, fur strands, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "character_id": "eb252f2c-4e15-4f87-9655-21e9112f8244",
+  "create_job_id": "0855ca8d-2783-4fc1-8c80-c50e813c24a4",
+  "actions": {
+    "idle": {
+      "group_id": "0dcfa0c6-c3f8-40d3-b20a-17487e6adbaa",
+      "job_ids": [
+        "644ea4e8-6364-4f18-a4f1-e9d71caeef89",
+        "c9c40bbf-d716-461e-984c-8560a05dfeb1",
+        "e09b9ed3-9705-4453-92e0-b8292c4d0c6c",
+        "af91b1bc-14e3-49ff-8ea6-22b366c0e445"
+      ]
+    },
+    "walk": {
+      "group_id": "fda1ded0-d060-4a69-b9a0-b95254dbfa3d",
+      "job_ids": [
+        "d158009f-b3cb-4594-ab72-5790f1ecce38",
+        "1120c6ee-9d5b-4f33-932c-6b962f58713b",
+        "143d43f1-a410-4903-9d6c-65c0c9e22c7e",
+        "67d26d0a-c7b9-4a65-825a-fa407d9bd2d8"
+      ]
+    },
+    "attack": {
+      "group_id": "57420ad7-01bc-4f31-8120-9f5f12390b7c",
+      "job_ids": [
+        "de4f403c-6a99-45b4-aa2c-78b8d1c4c813",
+        "b69b5908-b7da-4f38-b42b-5fa5b93cb36f",
+        "b34684f5-b33c-4dbf-aab6-81f05b5b284b",
+        "7b06ae14-af37-42fd-a647-c51c116ccf7d"
+      ]
+    },
+    "death": {
+      "group_id": "676124d2-18cb-4687-80f0-175a38213471",
+      "job_ids": [
+        "5f91f242-64bd-4365-bb4e-24594b53d902",
+        "c549ff59-08fd-4ee3-8cf7-7a9f611b2cb3",
+        "fc92ee13-9f9a-4015-804a-21a7dff283b0",
+        "34bab3bb-c294-4d32-885e-84fb34437319"
+      ]
+    }
+  },
+  "completed": true
+}

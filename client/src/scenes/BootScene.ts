@@ -1,10 +1,48 @@
 import Phaser from 'phaser';
 import { ATLAS_KEY, buildWinterAtlas } from '../art/atlas';
 import { HAT_COLORS, ROBE_COLORS, SCARF_COLORS } from '../game/cosmetics';
+import { ENEMY_DEFINITIONS, enemyTextureKey } from '../game/enemies';
+import {
+  HERO_ANIMATION_SETTINGS,
+  HERO_DIRECTIONS,
+  heroAssetPath,
+  heroActionsForLayer,
+  heroLayerVariants,
+  heroTextureKey,
+} from '../game/hero';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('BootScene');
+  }
+
+  preload(): void {
+    for (const enemy of ENEMY_DEFINITIONS) {
+      for (const direction of ['left', 'right', 'up', 'down'] as const) {
+        for (const action of ['idle', 'walk', 'attack', 'death'] as const) {
+          this.load.spritesheet(
+            enemyTextureKey(enemy.kind, direction, action),
+            `/enemies/${enemy.assetSlug}/${direction}/${action}.png?v=${enemy.version}`,
+            { frameWidth: 96, frameHeight: 96 },
+          );
+        }
+      }
+    }
+    for (const gender of ['female', 'male'] as const) {
+      for (const layer of ['base', 'robe', 'hat', 'wand', 'broom'] as const) {
+        for (const variant of heroLayerVariants(layer)) {
+          for (const direction of HERO_DIRECTIONS) {
+            for (const action of heroActionsForLayer(layer)) {
+              this.load.spritesheet(
+                heroTextureKey(gender, layer, variant, direction, action),
+                heroAssetPath(gender, layer, variant, direction, action),
+                { frameWidth: 96, frameHeight: 96 },
+              );
+            }
+          }
+        }
+      }
+    }
   }
 
   create(): void {
@@ -48,6 +86,45 @@ export class BootScene extends Phaser.Scene {
       frameRate: 12,
       repeat: -1,
     });
+
+    const enemyAnimations = [
+      { action: 'idle', frameRate: 7, repeat: -1 },
+      { action: 'walk', frameRate: 10, repeat: -1 },
+      { action: 'attack', frameRate: 11, repeat: 0 },
+      { action: 'death', frameRate: 7, repeat: 0 },
+    ] as const;
+    for (const enemy of ENEMY_DEFINITIONS) {
+      for (const direction of ['left', 'right', 'up', 'down'] as const) {
+        for (const animation of enemyAnimations) {
+          const key = enemyTextureKey(enemy.kind, direction, animation.action);
+          this.anims.create({
+            key,
+            frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
+            frameRate: animation.frameRate,
+            repeat: animation.repeat,
+          });
+        }
+      }
+    }
+
+    for (const gender of ['female', 'male'] as const) {
+      for (const layer of ['base', 'robe', 'hat', 'wand', 'broom'] as const) {
+        for (const variant of heroLayerVariants(layer)) {
+          for (const direction of HERO_DIRECTIONS) {
+            for (const action of heroActionsForLayer(layer)) {
+              const key = heroTextureKey(gender, layer, variant, direction, action);
+              const settings = HERO_ANIMATION_SETTINGS[action];
+              this.anims.create({
+                key,
+                frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
+                frameRate: settings.frameRate,
+                repeat: settings.repeat,
+              });
+            }
+          }
+        }
+      }
+    }
 
     this.scene.start('WorldScene');
   }
