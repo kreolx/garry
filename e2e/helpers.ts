@@ -288,6 +288,7 @@ export async function openPlayer(
   guard: ConsoleGuard,
   options: {
     name: string;
+    gender?: 'female' | 'male';
     instanceId?: string;
     renderer?: string;
     initScript?: Parameters<Page['addInitScript']>[0];
@@ -307,7 +308,7 @@ export async function openPlayer(
   const uniqueName = `${options.name.slice(0, 40)}-${runId}-${++playerSequence}`;
   guard.watch(page, options.name);
   try {
-    await loginPlayer(page, uniqueName, options.instanceId, options.renderer);
+    await loginPlayer(page, uniqueName, options.instanceId, options.renderer, options.gender);
   } catch (error) {
     await context.close();
     throw error;
@@ -315,7 +316,7 @@ export async function openPlayer(
   return { context, page };
 }
 
-export async function loginPlayer(page: Page, name: string, instanceId?: string, renderer?: string): Promise<void> {
+export async function loginPlayer(page: Page, name: string, instanceId?: string, renderer?: string, gender: 'female' | 'male' = 'female'): Promise<void> {
   await page.bringToFront();
   const url = renderer ? `/?renderer=${encodeURIComponent(renderer)}` : '/';
   if (instanceId !== undefined) {
@@ -339,7 +340,7 @@ export async function loginPlayer(page: Page, name: string, instanceId?: string,
   const profileSubmit = page.getByTestId('profile-submit');
   if (await profileSubmit.isVisible()) {
     await page.getByTestId('profile-name').fill(name);
-    await page.getByTestId('profile-gender-female').click();
+    await page.getByTestId(`profile-gender-${gender}`).click();
     await page.getByTestId('profile-faculty-gryffindor').click();
     await profileSubmit.click();
   }

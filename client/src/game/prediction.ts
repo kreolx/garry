@@ -49,6 +49,10 @@ export class LocalPredictor {
     return this.pending.length;
   }
 
+  get hasPendingMovement(): boolean {
+    return this.pending.some((input) => Math.hypot(input.moveX, input.moveY) > 0.01);
+  }
+
   get lastIssuedSeq(): bigint {
     return this.nextSeq - 1n;
   }

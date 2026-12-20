@@ -1,0 +1,19 @@
+{
+  "seed": 4197,
+  "prompt": "Create one elderly witch professor with a wrinkled warm face, curly short gray hair, small round glasses, a burgundy floor-length robe, a wide-brim plum hat, plain dark boots and one slim hawthorn wand in her right hand.\n\nRender as deliberately simple retro pixel art matching the supplied thorn wolf style reference: chunky readable silhouette, 12–16 colors, large flat color clusters, dark pixel outlines, sparse rough detail and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, gradients, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "style_job_id": "d549005c-2724-4df4-a33f-046ef21c8f22",
+  "character_id": "8ad59f01-bd92-462a-8ca5-1ae6d6d8afae",
+  "create_job_id": "bce17965-a667-429f-a9ae-71c3ce4cd8c1",
+  "actions": {
+    "idle": {
+      "group_id": "bfbe8230-6f42-4a3b-87c5-288f01710e95",
+      "job_ids": [
+        "1ee5e7c3-6143-404e-82d8-750fc4335a9f",
+        "c771d52d-2bdd-44f4-9ef5-e018645f4460",
+        "b870421f-6313-4945-ba5a-e21dae1ebec5",
+        "dd5af270-b0a8-4200-ae10-ae04f23b2e85"
+      ]
+    }
+  },
+  "completed": true
+}

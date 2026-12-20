@@ -33,6 +33,40 @@ test('женская модель отображается независимы�
   }
 });
 
+test('пустой фоновый ввод не включает ходьбу на месте', async ({ browser, consoleGuard }) => {
+  const player = await openPlayer(browser, consoleGuard, { name: 'Наблюдатель' });
+  try {
+    await player.page.keyboard.down('w');
+    await player.page.waitForTimeout(150);
+    await player.page.keyboard.up('w');
+    await expect.poll(async () => (await heroView(player.page)).animation).toContain('-up-idle');
+
+    const animations = new Set<string>();
+    const deadline = Date.now() + 1800;
+    while (Date.now() < deadline) {
+      animations.add((await heroView(player.page)).animation);
+      await player.page.waitForTimeout(20);
+    }
+    expect([...animations].filter((key) => key.endsWith('-walk'))).toEqual([]);
+  } finally {
+    await player.context.close();
+  }
+});
+
+test('мужская модель отображается независимыми слоями', async ({ browser, consoleGuard }) => {
+  const player = await openPlayer(browser, consoleGuard, { name: 'Герой', gender: 'male' });
+  try {
+    await expect.poll(async () => (await heroView(player.page)).baseTexture).toContain('hero-male-base');
+    const initial = await heroView(player.page);
+    expect(initial.robeTexture).toContain('hero-male-robe-festive_burgundy');
+    expect(initial.hatTexture).toContain('hero-male-hat-burgundy');
+    expect(initial.wandTexture).toContain('hero-male-wand-rowan');
+    expect(initial.shadowVisible).toBe(true);
+  } finally {
+    await player.context.close();
+  }
+});
+
 test('мантия, колпак и активная палочка меняют слои женской модели', async ({ browser, consoleGuard }) => {
   const player = await openPlayer(browser, consoleGuard, { name: 'Стилист' });
   try {

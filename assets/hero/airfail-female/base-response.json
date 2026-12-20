@@ -1,0 +1,14 @@
+[
+  {
+    "uid": "847a3762-576f-4367-bb84-85b72a3f7a0d",
+    "content": "Using the supplied image as an exact character reference, create a polished full-body portrait of this adult witch heroine for a winter fantasy RPG. Preserve her face, long auburn hair, midnight-blue pointed hat, navy robe, dark boots and slim brown rowan wand. High-quality hand-crafted 16-bit pixel art, refined details, crisp dark pixel outlines, 32-48 colors. Exactly one character, centered, full body visible, low top-down view facing south, transparent background, no scenery, no text, no UI, no shadow, no extra limbs.",
+    "file": "https://storage.yandexcloud.net/air-messages/model_file_96032c7e-2638-4a85-9acc-1914dd3a6931_79ca45b4-ec1e-4018-8a85-2f2d8907c874.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=YCAJEgjjLbF-FmmsWfD5_6v5k%2F20261220%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261220T022732Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=6ab19f95c23d00cce86e7603a154a944fbb626214c759051946db0cce5ebe526",
+    "from_model": true,
+    "model": "Grok Image",
+    "created_at": "2026-12-20T05:27:32.296561+03:00",
+    "elapsed_time": "00:00:06.912198",
+    "is_favourite": false,
+    "is_sent": true,
+    "info": {}
+  }
+]

@@ -1,0 +1,19 @@
+{
+  "seed": 4585,
+  "prompt": "Create one elderly wizard professor with a bald head, white hair at the sides, a long neat white beard, a warm-brown floor-length robe, a wide-brim brown hat, plain dark boots and one slim oak wand in his right hand.\n\nRender as deliberately simple retro pixel art matching the supplied thorn wolf style reference: chunky readable silhouette, 12–16 colors, large flat color clusters, dark pixel outlines, sparse rough detail and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, gradients, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "style_job_id": "3cb53cc6-4e01-43db-aa15-42d9b653ef87",
+  "character_id": "da8193fd-f1b2-4d17-9fdb-360570684784",
+  "create_job_id": "69cb325b-b42f-45c5-a9ed-414491234de5",
+  "actions": {
+    "idle": {
+      "group_id": "2734c3de-5697-45ea-a453-ee758b2ddc8b",
+      "job_ids": [
+        "6e41c3f7-bc81-478a-a08d-fbf934bf685b",
+        "0288bb99-ba58-4be5-b40a-fad7f3d43e8f",
+        "e2e9ea63-0b3b-49fc-8e9c-f124933a33c1",
+        "04c3503e-7c64-4c39-a286-1f39540432d6"
+      ]
+    }
+  },
+  "completed": true
+}

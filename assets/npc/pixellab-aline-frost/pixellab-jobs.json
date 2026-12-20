@@ -1,0 +1,19 @@
+{
+  "seed": 4100,
+  "prompt": "Create one middle-aged witch professor with a calm face, silver-streaked dark-blue hair in a low bun, a deep teal floor-length robe with a high collar and one silver brooch, a pointed teal hat, plain dark boots and one slim ebony wand in her right hand.\n\nRender as deliberately simple retro pixel art matching the supplied thorn wolf style reference: chunky readable silhouette, 12–16 colors, large flat color clusters, dark pixel outlines, sparse rough detail and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, gradients, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "style_job_id": "7ed85dab-db99-45aa-9e9c-fab675045c7c",
+  "character_id": "4502c8d3-8f80-4c7d-a73a-783656643698",
+  "create_job_id": "94cc05c1-72d2-4042-92b4-ea99d26133e3",
+  "actions": {
+    "idle": {
+      "group_id": "e519ac0a-0363-4b34-b1ca-b9f33945d3cd",
+      "job_ids": [
+        "366f00ea-c1b5-4b8a-a0dd-b39604df7729",
+        "91d141a1-ceb9-4726-ab1c-eb8a2679f466",
+        "9f091487-cfff-4460-84d1-eac81fd2a0a2",
+        "a42c9490-f63b-4e0e-877e-73608c4e6d20"
+      ]
+    }
+  },
+  "completed": true
+}

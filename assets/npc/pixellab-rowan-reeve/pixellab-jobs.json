@@ -1,0 +1,19 @@
+{
+  "seed": 4391,
+  "prompt": "Create one adult witch professor with a friendly face, one long auburn braid, a forest-green floor-length robe with a simple brown leather belt, a pointed forest hat, plain dark boots and one slim rowan wand in her right hand.\n\nRender as deliberately simple retro pixel art matching the supplied thorn wolf style reference: chunky readable silhouette, 12–16 colors, large flat color clusters, dark pixel outlines, sparse rough detail and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, gradients, tiny ornamentation, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "style_job_id": "9ef71a57-eb4f-40c8-85ce-2def79c39a27",
+  "character_id": "a5f95dd0-4111-4271-9a96-13c23eca02ad",
+  "create_job_id": "a0d4719b-4ae2-45aa-8ace-1970da0a52dd",
+  "actions": {
+    "idle": {
+      "group_id": "78c83890-2444-4618-8d1d-7380b0f5f376",
+      "job_ids": [
+        "7f5b6bdc-d642-4ab9-bb11-366fbde1377c",
+        "3c04dffd-e476-48b3-8e50-faa4689b8953",
+        "2b1363ac-1c4a-44b9-985d-6eb99ad980a9",
+        "ff47ae3d-be40-4c21-a87b-95de0d08cac3"
+      ]
+    }
+  },
+  "completed": true
+}

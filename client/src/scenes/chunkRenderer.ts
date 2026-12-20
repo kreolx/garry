@@ -19,6 +19,7 @@ import {
 } from '../config';
 import type { CachedChunk, SnowTileRef } from '../game/chunkCache';
 import { chunkOriginPx, getBaseSnowState, hash2D, parseChunkKey, rectOrZero, tileOrZero, vec2OrZero } from '../game/math';
+import { npcDirection, npcTextureKey } from '../game/npcs';
 import { WORLD_GROUND_DEPTH, worldDepth } from '../game/renderDepth';
 import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
 import { getOrCreateBuildingVisual } from '../art/buildings';
@@ -131,11 +132,13 @@ export function createNpcView(
   interiorId: string,
 ): NpcView {
   const pos = vec2OrZero(npc.position);
-  const textureFrame = npcTextureFrame(npc.role);
-  const sprite = scene.add.sprite(pos.x, pos.y, ATLAS_KEY, textureFrame)
-    .setOrigin(0.5, 0.9)
+  const animationKey = npcAnimationKey(npc);
+  const sprite = scene.add.sprite(pos.x, pos.y, animationKey, 0)
+    .setOrigin(0.5, 0.82)
+    .setScale(0.75)
     .setDepth(worldDepth(pos.y));
-  const label = scene.add.text(pos.x, pos.y - 48, npc.displayName, {
+  sprite.play(animationKey);
+  const label = scene.add.text(pos.x, pos.y - 66, npc.displayName, {
     fontFamily: 'system-ui, sans-serif',
     fontSize: '10px',
     color: '#fde68a',
@@ -146,15 +149,8 @@ export function createNpcView(
   return { npcId: npc.npcId, descriptor: npc, sprite, label, interiorId };
 }
 
-export function npcTextureFrame(role: string): string {
-  switch (role) {
-    case 'barkeeper': return 'npc_barkeeper';
-    case 'shopkeeper': return 'npc_shopkeeper';
-    case 'resident': return 'npc_resident';
-    case 'patron': return 'npc_patron';
-    case 'spell_teacher': return 'npc_spell_teacher';
-    default: return 'npc_villager';
-  }
+export function npcAnimationKey(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId'>): string {
+  return npcTextureKey(npc.npcId, npcDirection(npc.facing), npc.dialogueId);
 }
 
 export function destroyNpcView(scene: Phaser.Scene, view: NpcView): void {

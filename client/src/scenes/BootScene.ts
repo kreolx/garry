@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ATLAS_KEY, buildWinterAtlas } from '../art/atlas';
 import { HAT_COLORS, ROBE_COLORS, SCARF_COLORS } from '../game/cosmetics';
 import { ENEMY_DEFINITIONS, enemyTextureKey } from '../game/enemies';
+import { NPC_MODELS, npcAssetPath, npcModelTextureKey } from '../game/npcs';
 import {
   HERO_ANIMATION_SETTINGS,
   HERO_DIRECTIONS,
@@ -28,6 +29,15 @@ export class BootScene extends Phaser.Scene {
         }
       }
     }
+    for (const model of NPC_MODELS) {
+      for (const direction of HERO_DIRECTIONS) {
+        this.load.spritesheet(
+          npcModelTextureKey(model, direction),
+          `${npcAssetPath(model, direction)}?v=1`,
+          { frameWidth: 96, frameHeight: 96 },
+        );
+      }
+    }
     for (const gender of ['female', 'male'] as const) {
       for (const layer of ['base', 'robe', 'hat', 'wand', 'broom'] as const) {
         for (const variant of heroLayerVariants(layer)) {
@@ -35,7 +45,7 @@ export class BootScene extends Phaser.Scene {
             for (const action of heroActionsForLayer(layer)) {
               this.load.spritesheet(
                 heroTextureKey(gender, layer, variant, direction, action),
-                heroAssetPath(gender, layer, variant, direction, action),
+                `${heroAssetPath(gender, layer, variant, direction, action)}?v=10`,
                 { frameWidth: 96, frameHeight: 96 },
               );
             }
@@ -104,6 +114,18 @@ export class BootScene extends Phaser.Scene {
             repeat: animation.repeat,
           });
         }
+      }
+    }
+
+    for (const model of NPC_MODELS) {
+      for (const direction of HERO_DIRECTIONS) {
+        const key = npcModelTextureKey(model, direction);
+        this.anims.create({
+          key,
+          frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
+          frameRate: 6,
+          repeat: -1,
+        });
       }
     }
 

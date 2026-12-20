@@ -35,7 +35,7 @@ import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
-import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
+import { createNpcView, destroyNpcView, NpcView, npcAnimationKey, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
@@ -715,11 +715,11 @@ export class WorldScene extends Phaser.Scene {
     view.descriptor = npc;
     view.interiorId = '';
     view.sprite.setPosition(pos.x, pos.y).setDepth(worldDepth(pos.y));
-    const frame = npcTextureFrame(npc.role);
-    if (view.sprite.frame.name !== frame) {
-      view.sprite.setFrame(frame);
+    const animationKey = npcAnimationKey(npc);
+    if (view.sprite.anims.currentAnim?.key !== animationKey) {
+      view.sprite.play(animationKey);
     }
-    view.label.setPosition(pos.x, pos.y - 48).setDepth(worldDepth(pos.y, 1));
+    view.label.setPosition(pos.x, pos.y - 66).setDepth(worldDepth(pos.y, 1));
     if (view.label.text !== npc.displayName) {
       view.label.setText(npc.displayName);
     }
@@ -760,7 +760,7 @@ export class WorldScene extends Phaser.Scene {
       const selfState = worldStore.selfState;
       const selfVel = vec2OrZero(selfState?.velocity);
       const moving = Math.hypot(selfVel.x, selfVel.y) > 8
-        || realtimeClient.predictor.pendingCount > 0;
+        || realtimeClient.predictor.hasPendingMovement;
       const facing = selfState && selfState.direction !== Direction.UNSPECIFIED
         ? selfState.direction
         : Direction.DOWN;
@@ -1809,7 +1809,8 @@ function isSameNpcDescriptor(current: NpcDescriptor, next: NpcDescriptor): boole
   return currentPos.x === nextPos.x
     && currentPos.y === nextPos.y
     && current.displayName === next.displayName
-    && current.role === next.role;
+    && current.role === next.role
+    && current.facing === next.facing;
 }
 
 function directionToName(direction: Direction): 'down' | 'left' | 'right' | 'up' {

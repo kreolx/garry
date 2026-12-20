@@ -1,0 +1,14 @@
+[
+  {
+    "uid": "546194c1-566d-4167-b42b-d009851d0dc4",
+    "content": "Create one animation sprite sheet with exactly eight poses arranged in exactly four equal columns and two equal rows, read left to right, top row then bottom row. The heroine is facing north away from the camera, showing her back. Stand upright with both feet planted and breathe gently. Keep the wand low and the hat stable. Show successive motion phases from frame 1 to frame 8 and make the motion readable. Preserve exactly the same adult witch heroine from the reference: friendly determined face, long auburn hair, midnight-blue pointed wizard hat, floor-length navy robe, dark boots and slim brown rowan wand. High-quality hand-crafted 16-bit pixel art, refined readable details, crisp dark pixel outlines, deliberate pixel clusters and consistent colours. Exactly one character per cell, full body visible, identical character size, proportions, centre and baseline in every cell. Pure solid black background, no transparency checkerboard, no ground, no scenery, no cast shadow, no text, no UI, no borders, no grid lines, no duplicate character inside a cell, no extra limbs, no changing accessories.",
+    "file": "https://storage.yandexcloud.net/air-messages/model_file_96032c7e-2638-4a85-9acc-1914dd3a6931_434d44d5-a830-48d2-9e45-568b41a19b96.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=YCAJEgjjLbF-FmmsWfD5_6v5k%2F20261220%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261220T023123Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=8f5e5eb834b1db23d3207a3474f7804ef2efb560dbc0f39370e75a122a66b95e",
+    "from_model": true,
+    "model": "Grok Image",
+    "created_at": "2026-12-20T05:31:22.835217+03:00",
+    "elapsed_time": "00:00:08.189091",
+    "is_favourite": false,
+    "is_sent": true,
+    "info": {}
+  }
+]
