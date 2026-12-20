@@ -2117,6 +2117,8 @@ public sealed class RealtimeCommandProcessor(
                     player.MeditationEndsAtMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
                     player.MeditationOrigin = player.Position;
                     player.MeditationHealthAtStart = player.HealthCurrent;
+                    player.MeditationManaAtStart = player.ManaCurrent;
+                    player.MeditationEffectId = effect.EffectId;
                     player.NeedsWorldSync = true;
                 }
                 effect.TargetPlayerId = player.PlayerId;
@@ -2328,7 +2330,8 @@ public sealed class RealtimeCommandProcessor(
             await SettleDuelAsync(duelVictory, duelWinner, duelLoser, ct).ConfigureAwait(false);
         }
 
-        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified,
+            spell.EffectKey == "meditation" ? "Медитация началась: не двигайтесь 30 секунд." : string.Empty);
     }
 
     private async Task SettleDuelAsync(DuelState duel, PlayerRuntimeState winner, PlayerRuntimeState loser, CancellationToken ct)

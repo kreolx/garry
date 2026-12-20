@@ -492,6 +492,10 @@ public sealed class SimulationBackgroundService(
         var respawned = false;
         double meditationRestorePercent = -1;
         Guid meditationAccountId = Guid.Empty;
+        bool meditationCompleted = false;
+        bool meditationInterrupted = false;
+        string meditationEffectId = string.Empty;
+        Vector2 meditationPosition = Vector2.Zero;
 
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
@@ -667,11 +671,22 @@ public sealed class SimulationBackgroundService(
                     player.MeditationEndsAtMs = -1;
                     player.NeedsWorldSync = true;
                     player.CheckpointDirty = true;
-                    meditationRestorePercent = completed ? 100.0 : progress * 100.0;
+                    var missingFraction = player.ManaMax > 0
+                        ? Math.Clamp((player.ManaMax - player.MeditationManaAtStart) / player.ManaMax, 0.0, 1.0)
+                        : 0.0;
+                    meditationRestorePercent = (completed ? 1.0 : progress) * missingFraction * 100.0;
                     meditationAccountId = player.AccountId;
+                    meditationCompleted = completed;
+                    if (!completed && player.MeditationEffectId.Length > 0)
+                    {
+                        meditationInterrupted = true;
+                        meditationEffectId = player.MeditationEffectId;
+                        meditationPosition = player.Position;
+                    }
                 }
                 else
                 {
+                    player.ManaCurrent = Math.Min(player.ManaMax, player.MeditationManaAtStart + (player.ManaMax - player.MeditationManaAtStart) * progress);
                     player.HealthCurrent = Math.Min(player.HealthMax, player.MeditationHealthAtStart + (player.HealthMax - player.MeditationHealthAtStart) * progress);
                     player.NeedsWorldSync = true;
                     player.CheckpointDirty = true;
@@ -712,6 +727,28 @@ public sealed class SimulationBackgroundService(
 
         if (meditationRestorePercent >= 0)
         {
+            if (meditationInterrupted && meditationEffectId.Length > 0)
+            {
+                player.ActiveSession?.Enqueue(MessageType.SpellEffect, new SpellEffect
+                {
+                    EffectId = meditationEffectId,
+                    OwnerPlayerId = player.PlayerId,
+                    SpellId = "meditation",
+                    EffectKey = "meditation",
+                    TargetPlayerId = player.PlayerId,
+                    Position = new Vec2 { X = meditationPosition.X, Y = meditationPosition.Y },
+                    ExpiresAtUnixMs = nowMs - 1000,
+                });
+            }
+            SendActionResult(
+                player,
+                string.Empty,
+                0,
+                meditationCompleted,
+                ErrorCode.Unspecified,
+                meditationCompleted
+                    ? "Медитация завершена: мана и здоровье восстановлены."
+                    : "Медитация прервана.");
             var accountId = meditationAccountId;
             var percent = meditationRestorePercent;
             var capturedSession = player.ActiveSession;
@@ -1013,6 +1050,32 @@ public sealed class SimulationBackgroundService(
                         target.CheckpointDirty = true;
                         target.NeedsWorldSync = true;
                     }
+                }
+            }
+
+            var deadToRemove = new List<EnemyRuntimeState>();
+            foreach (var enemy in instance.Enemies.Values)
+            {
+                if (enemy.Animation == EnemyAnimation.Death && nowMs - enemy.DeadAtMs >= EnemySimulation.DeathAnimationMs)
+                {
+                    deadToRemove.Add(enemy);
+                }
+            }
+
+            foreach (var enemy in deadToRemove)
+            {
+                instance.Enemies.Remove(enemy.EnemyId);
+                instance.PendingEnemyRespawns.Add(enemy);
+            }
+
+            for (var i = instance.PendingEnemyRespawns.Count - 1; i >= 0; i--)
+            {
+                var enemy = instance.PendingEnemyRespawns[i];
+                if (nowMs - enemy.DeadAtMs >= enemy.Definition.RespawnMs)
+                {
+                    instance.PendingEnemyRespawns.RemoveAt(i);
+                    EnemySimulation.Respawn(enemy, tick);
+                    instance.Enemies[enemy.EnemyId] = enemy;
                 }
             }
         }

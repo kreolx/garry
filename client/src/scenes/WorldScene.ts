@@ -327,6 +327,9 @@ export class WorldScene extends Phaser.Scene {
         void hits;
       }),
       worldStore.on('spell-effect', (effect) => {
+        if (Number(effect.expiresAtUnixMs) <= realtimeClient.interpolator.estimateServerUnixMs()) {
+          return;
+        }
         this.heroAttackUntil.set(effect.ownerPlayerId, performance.now() + 800);
         const pos = vec2OrZero(effect.position);
         const frame = effect.effectKey.startsWith('damage_') || effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
@@ -891,7 +894,7 @@ export class WorldScene extends Phaser.Scene {
       const wandLayer = createLayer(heroTextureKey(gender, 'wand', 'rowan', 'down', 'idle'));
       const broomLayer = createLayer(heroTextureKey(gender, 'broom', 'oak', 'down', 'broom')).setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
-      const nameText = this.add.text(0, -66, name, {
+      const nameText = this.add.text(0, -54, name, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: id === worldStore.playerId ? '11px' : '10px',
         color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',

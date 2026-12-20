@@ -318,7 +318,7 @@ export class GameInputController {
     if (spell && nowMs - this.lastSpellCastAtMs < this.selectedSpellCooldownMs()) return false;
     const dx = this.aim.worldX - fromX;
     const dy = this.aim.worldY - fromY;
-    if (Math.hypot(dx, dy) < 8) return true;
+    if (!spell && Math.hypot(dx, dy) < 8) return true;
     const throwDir = directionFromVector(dx, dy, this.facing);
     this.facing = throwDir;
     const seq = realtimeClient.predictor.lastIssuedSeq;

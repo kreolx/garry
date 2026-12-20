@@ -46,6 +46,7 @@ public static class EnemySimulation
     public const long AttackWindupMs = 260;
     public const long AttackAnimationMs = 700;
     public const long AttackCooldownMs = 1300;
+    public const long DeathAnimationMs = 3_000;
 
     public static EnemyRuntimeState Create(string kind, int chunkX, int chunkY, Vector2 spawnPosition, ulong serverTick, int ordinal = 0)
     {
@@ -159,6 +160,20 @@ public static class EnemySimulation
         enemy.Velocity = Vector2.Zero;
         SetAnimation(enemy, EnemyAnimation.Death, serverTick);
         return true;
+    }
+
+    public static void Respawn(EnemyRuntimeState enemy, ulong serverTick)
+    {
+        enemy.HealthCurrent = enemy.HealthMax;
+        enemy.Position = enemy.SpawnPosition;
+        enemy.Velocity = Vector2.Zero;
+        enemy.PatrolDestination = enemy.SpawnPosition;
+        enemy.NextPatrolAtMs = 0;
+        enemy.NextAttackAllowedAtMs = 0;
+        enemy.DeadAtMs = 0;
+        enemy.TargetPlayerId = string.Empty;
+        enemy.AttackHitAtMs = 0;
+        SetAnimation(enemy, EnemyAnimation.Idle, serverTick);
     }
 
     private static EnemyTargetSnapshot FindNearestTarget(EnemyRuntimeState enemy, IReadOnlyList<EnemyTargetSnapshot> targets, float range)

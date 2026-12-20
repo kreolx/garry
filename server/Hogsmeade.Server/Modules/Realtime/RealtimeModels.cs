@@ -56,6 +56,8 @@ public sealed class PlayerRuntimeState
     public long MeditationEndsAtMs { get; set; }
     public Vector2 MeditationOrigin { get; set; }
     public double MeditationHealthAtStart { get; set; }
+    public double MeditationManaAtStart { get; set; }
+    public string MeditationEffectId { get; set; } = string.Empty;
     public long LastSpellCastReservationSeq { get; set; }
     public string ActiveWandId { get; set; } = "wand_rowan";
     public HashSet<string> MagicItems { get; } = new(StringComparer.Ordinal);
@@ -284,6 +286,7 @@ public sealed class InstanceSimulation(string instanceId, DistrictKey district)
     public Dictionary<string, PlayerRuntimeState> Members { get; } = new(StringComparer.Ordinal);
     public List<SnowballRuntimeState> Snowballs { get; } = new();
     public Dictionary<string, EnemyRuntimeState> Enemies { get; } = new(StringComparer.Ordinal);
+    public List<EnemyRuntimeState> PendingEnemyRespawns { get; } = new();
     public Dictionary<string, LootRuntimeState> Loot { get; } = new(StringComparer.Ordinal);
     public HashSet<(int ChunkX, int ChunkY)> EnemyChunksInitialized { get; } = new();
     public Dictionary<string, string> SeatOccupants { get; } = new(StringComparer.Ordinal);
