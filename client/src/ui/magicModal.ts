@@ -166,7 +166,9 @@ export class MagicModal {
     const learnedCount = magic.spells.filter((spell) => spell.learned).length;
     this.body.append(el('div', 'hint', `Выучено ${learnedCount} из ${magic.spells.length}. Остальные заклинания открывают учителя в разных биомах.`));
     const spells = el('div', 'spell-grid');
-    const visibleSpells = magic.spells.filter((spell) => categoryOf(spell) === this.activeFilter);
+    const visibleSpells = magic.spells
+      .filter((spell) => categoryOf(spell) === this.activeFilter)
+      .sort((a, b) => Number(b.learned) - Number(a.learned));
     for (const spell of visibleSpells) {
       spells.append(this.buildSpellCard(spell));
     }
@@ -257,7 +259,10 @@ export class MagicModal {
     const cost = spellManaCost(spell, wand);
     const manaView = worldStore.getManaView();
     const unaffordable = spell.learned && manaView !== null && cost > manaView.currentMana;
-    const card = button('', `spell-card ${selected ? 'is-selected' : ''} ${spell.learned ? '' : 'is-locked'} ${unaffordable ? 'is-unaffordable' : ''}`, () => {
+    const card = el('div', `spell-card ${selected ? 'is-selected' : ''} ${spell.learned ? '' : 'is-locked'} ${unaffordable ? 'is-unaffordable' : ''}`);
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    const activateCard = () => {
       if (!spell.learned) {
         worldStore.emit('notice', {
           message: `Учитель: ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId}. Цена обучения: ${spell.priceGalleons} гал.`,
@@ -278,6 +283,14 @@ export class MagicModal {
       }
       worldStore.addSpellToBar(spell.spellId);
       worldStore.selectSpell(spell.spellId);
+    };
+    card.addEventListener('click', () => activateCard());
+    card.addEventListener('keydown', (event) => {
+      if (event.target !== card) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        activateCard();
+      }
     });
     if (spell.learned) {
       card.draggable = true;
@@ -298,11 +311,28 @@ export class MagicModal {
       ? `💧 Мана: ${cost}`
       : `💧 Мана: ${spell.manaCost} → ${cost} (палочка)`);
     card.append(costLine);
-    const footer = el('div', 'spell-card__footer', spell.learned
+    const footer = el('div', 'spell-card__footer');
+    footer.append(el('span', 'spell-card__footer-text', spell.learned
       ? unaffordable
         ? `Не хватает маны (${cost}) · выбор доступен, заклинание сработает позже`
         : selected ? 'Выбрано · нажмите, чтобы снять' : 'Выучено · выбрать'
-      : `${BIOME_NAMES[spell.biome] ?? spell.biome} · ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId} · ${spell.priceGalleons} гал.`);
+      : `${BIOME_NAMES[spell.biome] ?? spell.biome} · ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId} · ${spell.priceGalleons} гал.`));
+    if (spell.learned) {
+      const pinButton = button('Закрепить', 'btn btn--sm btn--ghost spell-card__pin', (event) => {
+        event.stopPropagation();
+        const added = worldStore.addSpellToBar(spell.spellId);
+        worldStore.emit('notice', {
+          message: added
+            ? `«${spell.name}» закреплено на панели быстрого доступа.`
+            : 'Панель быстрого доступа заполнена — освободите ячейку в книге заклинаний.',
+          tone: added ? 'success' : 'warning',
+        });
+      });
+      pinButton.dataset.testid = `spell-pin-${spell.spellId}`;
+      pinButton.title = 'Закрепить';
+      pinButton.setAttribute('aria-label', `Закрепить «${spell.name}» на панели быстрого доступа`);
+      footer.append(pinButton);
+    }
     card.append(footer);
     return card;
   }

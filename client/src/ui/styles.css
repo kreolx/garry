@@ -670,7 +670,8 @@ body {
 /* Quick-access spell bar: 6 slots + spellbook button */
 .hud-spellbar {
   position: absolute;
-  right: calc(12px + var(--safe-right));
+  left: 50%;
+  transform: translateX(-50%);
   bottom: calc(74px + var(--safe-bottom));
   z-index: 20;
   display: flex;
@@ -731,6 +732,7 @@ html.touch-device .hud-spellbar {
   left: calc(8px + var(--safe-left));
   right: auto;
   bottom: auto;
+  transform: none;
   gap: 4px;
   padding: 4px;
 }
@@ -2905,6 +2907,7 @@ html.touch-device .hud-spellbar .hud-spell-btn {
   color: #e2e8f0;
   background: rgba(15, 23, 42, 0.78);
   text-align: left;
+  cursor: pointer;
 }
 
 .spell-card:hover,
@@ -2947,9 +2950,21 @@ html.touch-device .hud-spellbar .hud-spell-btn {
 }
 
 .spell-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: #bfdbfe;
   font-size: 11px;
   line-height: 1.35;
+}
+
+.spell-card__footer-text {
+  flex: 1;
+}
+
+.spell-card__pin {
+  flex-shrink: 0;
 }
 
 .spell-card__mana {
