@@ -11,9 +11,38 @@ import {
   heroTextureKey,
 } from '../game/hero';
 
+const CONTENT_RELOAD_KEY = 'hogsmeade.contentReloads';
+const MAX_CONTENT_RELOADS = 3;
+
+function scheduleContentReload(reason: string): void {
+  let attempts = 0;
+  try {
+    attempts = Number.parseInt(sessionStorage.getItem(CONTENT_RELOAD_KEY) ?? '0', 10) || 0;
+  } catch {
+    // sessionStorage may be unavailable; fall through and reload once below.
+  }
+  if (attempts >= MAX_CONTENT_RELOADS) {
+    console.error('[boot] giving up after repeated content load failures:', reason);
+    return;
+  }
+  try {
+    sessionStorage.setItem(CONTENT_RELOAD_KEY, String(attempts + 1));
+  } catch {
+    // ignore storage errors
+  }
+  console.warn(`[boot] content load failed, reloading (${attempts + 1}/${MAX_CONTENT_RELOADS}):`, reason);
+  window.setTimeout(() => window.location.reload(), 250);
+}
+
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('BootScene');
+  }
+
+  init(): void {
+    this.load.on('loaderror', (file: Phaser.Loader.File) => {
+      scheduleContentReload(file?.src ?? 'unknown asset');
+    });
   }
 
   preload(): void {

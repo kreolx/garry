@@ -36,7 +36,7 @@ export const SFX_SAMPLE_URLS = {
 type SampledSfxName = keyof typeof SFX_SAMPLE_URLS;
 
 const SAMPLE_VOLUMES: Record<SampledSfxName, number> = {
-  click: 0.6,
+  click: 0.35,
   spell: 0.75,
   'step-floor': 0.5,
   'step-stone': 0.45,
@@ -117,7 +117,7 @@ export class AudioManager {
 
     switch (name) {
       case 'click':
-        this.tone(760, 0.035, 'sine', 0.07 * level, t, 1040);
+        this.tone(760, 0.035, 'sine', 0.04 * level, t, 1040);
         break;
       case 'ui':
         this.tone(620, 0.04, 'sine', 0.08 * level, t, 880);

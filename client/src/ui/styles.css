@@ -728,11 +728,11 @@ body {
 }
 
 html.touch-device .hud-spellbar {
-  top: calc(58px + var(--safe-top));
-  left: calc(8px + var(--safe-left));
+  top: auto;
+  left: 50%;
   right: auto;
-  bottom: auto;
-  transform: none;
+  bottom: calc(12px + var(--safe-bottom));
+  transform: translateX(-50%);
   gap: 4px;
   padding: 4px;
 }
