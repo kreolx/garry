@@ -87,6 +87,8 @@ public sealed class DuelService
     public const int DefaultRating = 1000;
     public const int WinnerRatingDelta = 25;
     public const int LoserRatingDelta = 0;
+    public const int MobKillRatingDelta = 1;
+    public const int BossKillRatingDelta = 10;
     public const int DuelRewardGalleons = 5;
     public const long ChallengeLifetimeMs = 30_000;
 
@@ -331,6 +333,15 @@ public sealed class DuelService
     {
         var record = await _store.GetAsync(playerId, cancellationToken).ConfigureAwait(false);
         return record?.Rating ?? DefaultRating;
+    }
+
+    public async Task<DuelRatingRecord> AddRatingAsync(
+        string playerId,
+        string displayName,
+        int delta,
+        CancellationToken cancellationToken = default)
+    {
+        return await _store.AddRatingAsync(playerId, displayName, delta, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DuelLeaderboard> BuildLeaderboardAsync(

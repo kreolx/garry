@@ -1067,6 +1067,25 @@ public sealed class RealtimeCommandProcessor(
         instance.Loot[loot.LootId] = loot;
     }
 
+    private async Task AwardEnemyKillRatingAsync(
+        InstanceSimulation instance,
+        EnemyRuntimeState enemy,
+        PlayerRuntimeState killer,
+        CancellationToken ct)
+    {
+        if (!enemy.Definition.IsBoss)
+        {
+            await _duels.AddRatingAsync(killer.PlayerId, killer.DisplayName, DuelService.MobKillRatingDelta, ct).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var contributorId in enemy.DamageContributors)
+        {
+            var name = instance.Members.TryGetValue(contributorId, out var member) ? member.DisplayName : string.Empty;
+            await _duels.AddRatingAsync(contributorId, name, DuelService.BossKillRatingDelta, ct).ConfigureAwait(false);
+        }
+    }
+
     internal static string? ResolveLootDrop(int dropRoll, int kindRoll)
     {
         if (dropRoll < 0 || dropRoll >= 100)
@@ -2190,10 +2209,12 @@ public sealed class RealtimeCommandProcessor(
 
                 if (enemyTarget is not null)
                 {
+                    enemyTarget.DamageContributors.Add(player.PlayerId);
                     var killed = EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
                     if (killed)
                     {
                         TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
+                        await AwardEnemyKillRatingAsync(instance, enemyTarget, player, ct).ConfigureAwait(false);
                     }
                 }
                 else

@@ -143,6 +143,46 @@ public sealed class EfDuelRatingStore(
         }, logger, cancellationToken);
     }
 
+    public Task<DuelRatingRecord> AddRatingAsync(
+        string playerId,
+        string displayName,
+        int delta,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var clampedName = ClampName(displayName);
+            var now = PostgresTransactionRunner.UtcNow();
+            var row = await db.DuelRatings
+                .FromSqlInterpolated($"SELECT * FROM duel_ratings WHERE player_id = {playerId} FOR UPDATE")
+                .SingleOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            if (row is null)
+            {
+                row = new DuelRating
+                {
+                    PlayerId = playerId,
+                    DisplayName = clampedName,
+                    Rating = DuelService.DefaultRating,
+                    Wins = 0,
+                    Losses = 0,
+                    UpdatedAtUtc = now,
+                };
+                db.DuelRatings.Add(row);
+            }
+            else if (!string.IsNullOrEmpty(clampedName)
+                && !string.Equals(row.DisplayName, clampedName, StringComparison.Ordinal))
+            {
+                row.DisplayName = clampedName;
+            }
+
+            row.Rating += delta;
+            row.UpdatedAtUtc = now;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return ToRecord(row);
+        }, logger, cancellationToken);
+    }
+
     private static string ClampName(string? displayName)
     {
         if (string.IsNullOrEmpty(displayName))

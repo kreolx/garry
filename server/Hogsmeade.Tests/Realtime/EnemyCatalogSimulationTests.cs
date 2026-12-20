@@ -170,4 +170,39 @@ public sealed class EnemyCatalogSimulationTests
         Assert.Equal(15_000.0, boss.HealthCurrent);
         Assert.Equal(new Vector2(7f, 8f), boss.Position);
     }
+
+    [Fact]
+    public void DamageContributors_ArePreservedUntilRespawn_AndClearedByStepRespawn()
+    {
+        var boss = EnemySimulation.Create("web_thicket_mother", 0, 0, new Vector2(3f, 4f), 0);
+        boss.DamageContributors.Add("player_a");
+        boss.DamageContributors.Add("player_b");
+
+        Assert.False(EnemySimulation.ApplyDamage(boss, 100.0, 0, 1));
+        Assert.True(EnemySimulation.ApplyDamage(boss, 20_000.0, 100, 2));
+        Assert.Equal(new[] { "player_a", "player_b" }, boss.DamageContributors.OrderBy(id => id).ToArray());
+
+        var targets = Array.Empty<EnemyTargetSnapshot>();
+        static Vector2 Move(Vector2 position, Vector2 delta) => position + delta;
+        EnemySimulation.Step(boss, targets, Move, 0.05f, 100 + 600_000 - 1, 3);
+        Assert.Equal(2, boss.DamageContributors.Count);
+
+        EnemySimulation.Step(boss, targets, Move, 0.05f, 100 + 600_000, 4);
+        Assert.Empty(boss.DamageContributors);
+        Assert.Equal(EnemyAnimation.Idle, boss.Animation);
+    }
+
+    [Fact]
+    public void Respawn_ClearsDamageContributors()
+    {
+        var boss = EnemySimulation.Create("citadel_chimera", 0, 0, Vector2.Zero, 0);
+        boss.DamageContributors.Add("player_a");
+        Assert.True(EnemySimulation.ApplyDamage(boss, 100_000.0, 0, 1));
+
+        EnemySimulation.Respawn(boss, 2);
+
+        Assert.Empty(boss.DamageContributors);
+        Assert.Equal(EnemyAnimation.Idle, boss.Animation);
+        Assert.Equal(18_000.0, boss.HealthCurrent);
+    }
 }

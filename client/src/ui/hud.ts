@@ -6,7 +6,6 @@ import { button, clear, el, formatNumber, setHidden } from './dom';
 import { isFullscreenActive, isFullscreenSupported, toggleFullscreen } from './fullscreen';
 
 export interface HudActions {
-  onOpenShop: () => void;
   onOpenInventory: () => void;
   onOpenWardrobe: () => void;
   onOpenGames: () => void;
@@ -165,7 +164,6 @@ export class Hud {
 
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, string, () => void]> = [
-      ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
       ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
       ['🗺️', 'Карта', 'hud-map', () => this.actions.onOpenMap()],

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Tests.Realtime;
@@ -97,6 +98,15 @@ public sealed class RealtimeEnemyTests
         var deadEnemy = death.Enemies.Single(value => value.EnemyId == enemy.EnemyId);
         Assert.Equal(0.0, deadEnemy.HealthCurrent);
         Assert.Equal(220.0, deadEnemy.HealthMax);
+
+        await alice.SendAsync(MessageType.DuelLeaderboardRequest, new DuelLeaderboardRequest(), requestId: "board-after-wolf-kill");
+        var board = await alice.WaitForAsync(
+            MessageType.DuelLeaderboard,
+            DuelLeaderboard.Parser,
+            snapshot => snapshot.Self.Rating == DuelService.DefaultRating + DuelService.MobKillRatingDelta);
+        Assert.Equal(DuelService.DefaultRating + DuelService.MobKillRatingDelta, board.Self.Rating);
+        Assert.Equal(0, board.Self.Wins);
+        Assert.Equal(0, board.Self.Losses);
     }
 
     [Fact]

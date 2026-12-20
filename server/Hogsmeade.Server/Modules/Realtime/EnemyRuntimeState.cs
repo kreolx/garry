@@ -23,6 +23,7 @@ public sealed class EnemyRuntimeState
     public long DeadAtMs { get; set; }
     public Vector2 PatrolDestination { get; set; }
     public long NextPatrolAtMs { get; set; }
+    public HashSet<string> DamageContributors { get; } = new(StringComparer.Ordinal);
 
     public EnemyState ToProto() => new()
     {
@@ -84,6 +85,7 @@ public static class EnemySimulation
             enemy.Position = enemy.SpawnPosition;
             enemy.Velocity = Vector2.Zero;
             enemy.PatrolDestination = enemy.SpawnPosition;
+            enemy.DamageContributors.Clear();
             enemy.NextPatrolAtMs = nowMs;
             enemy.NextAttackAllowedAtMs = nowMs + AttackCooldownMs;
             SetAnimation(enemy, EnemyAnimation.Idle, serverTick);
@@ -173,6 +175,7 @@ public static class EnemySimulation
         enemy.DeadAtMs = 0;
         enemy.TargetPlayerId = string.Empty;
         enemy.AttackHitAtMs = 0;
+        enemy.DamageContributors.Clear();
         SetAnimation(enemy, EnemyAnimation.Idle, serverTick);
     }
 

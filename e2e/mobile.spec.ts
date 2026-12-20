@@ -300,6 +300,44 @@ async function holdJoystickUntil(
   }
 }
 
+interface InteriorNavTargets {
+  keeper: Point;
+  exit: Point;
+}
+
+// Позиции бармена и выхода читаем из живого состояния интерьера, чтобы не зависеть от варианта таверны.
+async function readInteriorNavTargets(page: Page): Promise<InteriorNavTargets> {
+  const snapshot = await page.evaluate(() => {
+    const { worldStore } = (window as unknown as {
+      __hogsmeade: {
+        worldStore: {
+          currentInterior: {
+            widthTiles: number;
+            heightTiles: number;
+            npcs: Array<{ role: string; position?: { x: number; y: number } }>;
+            exits: Array<{ position?: { x: number; y: number } }>;
+          } | null;
+        };
+      };
+    }).__hogsmeade;
+    const interior = worldStore.currentInterior;
+    if (!interior) return null;
+    const keeper = interior.npcs.find((npc) => npc.role === 'barkeeper' || npc.role === 'shopkeeper')?.position;
+    const exit = interior.exits[0]?.position;
+    return {
+      keeper: keeper ? { x: keeper.x, y: keeper.y } : null,
+      // Запасной вариант: выход всегда в центре нижней стены (тайл 32px, толщина стены 8px).
+      exit: exit
+        ? { x: exit.x, y: exit.y }
+        : { x: Math.floor(interior.widthTiles / 2) * 32 + 16, y: interior.heightTiles * 32 - 4 },
+    };
+  });
+  return {
+    keeper: snapshot?.keeper ?? { x: 144, y: 48 },
+    exit: snapshot?.exit ?? { x: 272, y: 348 },
+  };
+}
+
 async function assertMobileLayout(page: Page): Promise<void> {
   const report = await page.evaluate(() => {
     const innerW = window.innerWidth;
@@ -440,7 +478,47 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       await assertMobileLayout(a.page);
       await saveScreenshot(a.page, '16-mobile-landscape-interior');
 
-      await a.page.getByTestId('hud-shop').tap();
+      const navToKeeper = await readInteriorNavTargets(a.page);
+      const keeper = navToKeeper.keeper;
+      const keeperApproachY = keeper.y + 32;
+      const nearKeeper = (d: Diagnostics): boolean => {
+        const pos = d.self.predictedPosition;
+        return d.interactionTarget?.type === 'npc'
+          || Math.hypot(pos.x - keeper.x, pos.y - keeper.y) <= 40;
+      };
+
+      // Выравниваемся по X на свободной горизонтали ниже мебели, затем поднимаемся к бармену
+      // через проём между стойками (медленный джойстик, чтобы не проскочить узкий проём).
+      const beforeKeeperX = (await getDiag(a.page)).self.predictedPosition.x;
+      if (beforeKeeperX > keeper.x + 6) {
+        await holdJoystickUntil(
+          a.page,
+          'touch-move-stick',
+          { x: -23, y: 0 },
+          (d) => d.self.predictedPosition.x <= keeper.x + 6 || nearKeeper(d),
+        );
+      } else if (beforeKeeperX < keeper.x - 6) {
+        await holdJoystickUntil(
+          a.page,
+          'touch-move-stick',
+          { x: 23, y: 0 },
+          (d) => d.self.predictedPosition.x >= keeper.x - 6 || nearKeeper(d),
+        );
+      }
+      await holdJoystickUntil(
+        a.page,
+        'touch-move-stick',
+        { x: 0, y: -46 },
+        (d) => d.self.predictedPosition.y <= keeperApproachY || nearKeeper(d),
+      );
+      await expect.poll(async () => (await getDiag(a.page)).scene?.input?.joystick).toEqual({ x: 0, y: 0 });
+      await expect.poll(async () => (await getDiag(a.page)).interactionTarget?.type).toBe('npc');
+
+      await a.page.getByTestId('touch-interact').tap();
+      const openShopBtn = a.page.getByTestId('dialogue-open-shop');
+      await expect(openShopBtn).toBeVisible();
+      await openShopBtn.tap();
+
       const buyBtn = a.page.getByTestId('shop-buy-butterbeer');
       await expect(buyBtn).toBeVisible();
       await assertModalWithinViewport(a.page);
@@ -453,12 +531,39 @@ test.describe('Мобильная эмуляция: гейт поворота, �
       await a.page.getByRole('button', { name: '✕' }).tap();
       await expect(a.page.locator('.modal-backdrop')).toBeHidden();
 
-      const beforeExitX = (await getDiag(a.page)).self.predictedPosition.x;
-      await holdJoystickUntil(a.page, 'touch-move-stick', { x: 46, y: 0 }, (d) => d.self.predictedPosition.x >= beforeExitX + 32);
-      await holdJoystickUntil(a.page, 'touch-move-stick', { x: -46, y: 0 }, (d) => d.self.predictedPosition.x <= 244);
-      await expect.poll(async () => (await getDiag(a.page)).scene?.input?.joystick).toEqual({ x: 0, y: 0 });
+      const navToExit = await readInteriorNavTargets(a.page);
+      const exit = navToExit.exit;
+      const exitApproachY = exit.y - 32;
+      const nearExit = (d: Diagnostics): boolean => {
+        const pos = d.self.predictedPosition;
+        return d.interactionTarget?.type === 'exit'
+          || Math.hypot(pos.x - exit.x, pos.y - exit.y) <= 40;
+      };
 
-      await holdJoystickUntil(a.page, 'touch-move-stick', { x: 0, y: 46 }, (d) => d.self.predictedPosition.y >= 268);
+      // Возвращаемся от бармена вниз тем же проёмом, затем выравниваемся по X к выходу.
+      await holdJoystickUntil(
+        a.page,
+        'touch-move-stick',
+        { x: 0, y: 46 },
+        (d) => d.self.predictedPosition.y >= exitApproachY || nearExit(d),
+      );
+      const beforeExitX = (await getDiag(a.page)).self.predictedPosition.x;
+      if (beforeExitX < exit.x - 8) {
+        await holdJoystickUntil(
+          a.page,
+          'touch-move-stick',
+          { x: 46, y: 0 },
+          (d) => d.self.predictedPosition.x >= exit.x - 8 || nearExit(d),
+        );
+      } else if (beforeExitX > exit.x + 8) {
+        await holdJoystickUntil(
+          a.page,
+          'touch-move-stick',
+          { x: -46, y: 0 },
+          (d) => d.self.predictedPosition.x <= exit.x + 8 || nearExit(d),
+        );
+      }
+      await expect.poll(async () => (await getDiag(a.page)).scene?.input?.joystick).toEqual({ x: 0, y: 0 });
       await expect.poll(async () => (await getDiag(a.page)).interactionTarget?.type).toBe('exit');
       await a.page.getByTestId('touch-interact').tap();
       await expect.poll(async () => (await getDiag(a.page)).self.interiorId).toBe('');

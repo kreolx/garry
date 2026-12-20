@@ -71,38 +71,13 @@ export class NpcDialogue {
     box.append(this.textNode);
     const actions = el('div', 'dialogue-box__actions');
 
-    if (npc.role === 'barkeeper') {
-      const buyBtn = button('🍺 Сливочное пиво (5 гал.)', 'btn btn--primary', async () => {
-        if (this.buyPending) return;
-        this.buyPending = true;
-        buyBtn.disabled = true;
-        buyBtn.textContent = 'Заказываем…';
-        try {
-          const result = await realtimeClient.requestInteraction(npc.npcId, InteractionKind.BUY_DRINK, 'butterbeer');
-          if (result.success) {
-            this.audio.play('purchase');
-            this.setLine('Вот ваше сливочное пиво! Пена уже на усах — наслаждайтесь!');
-          } else if (result.errorCode === 3) {
-            this.setLine('Подойдите ближе ко мне за стойку, чтобы я мог налить вам пиво!');
-          } else {
-            this.setLine(result.message || 'Не получилось заказать пиво. Проверьте баланс галлеонов.');
-          }
-        } catch (error) {
-          this.setLine(error instanceof Error ? error.message : 'Сервер не ответил. Попробуйте ещё раз.');
-        } finally {
-          this.buyPending = false;
-          buyBtn.disabled = false;
-          buyBtn.textContent = '🍺 Сливочное пиво (5 гал.)';
-        }
-      });
-      actions.append(buyBtn);
-    }
-
-    if (npc.role === 'shopkeeper') {
-      actions.append(button('🛒 Открыть лавку', 'btn btn--primary', () => {
+    if (npc.role === 'shopkeeper' || npc.role === 'barkeeper') {
+      const openShopBtn = button('🛒 Открыть лавку', 'btn btn--primary', () => {
         this.close();
         this.onOpenShop();
-      }));
+      });
+      openShopBtn.dataset.testid = 'dialogue-open-shop';
+      actions.append(openShopBtn);
     }
 
     if (npc.role === 'spell_teacher') {

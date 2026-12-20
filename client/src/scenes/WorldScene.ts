@@ -36,6 +36,7 @@ import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
 import { createNpcView, destroyNpcView, NpcView, npcTextureFrame, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
+import { ForestStubRenderer } from './forestStubRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
@@ -155,6 +156,7 @@ export class WorldScene extends Phaser.Scene {
   private hooks: WorldSceneHooks;
 
   private outdoor!: OutdoorRenderer;
+  private forestStubs!: ForestStubRenderer;
   private interiorRenderer!: InteriorRenderer;
   private atmosphere!: TwilightAtmosphere;
   private inputController!: GameInputController;
@@ -210,6 +212,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(true);
 
     this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
+    this.forestStubs = new ForestStubRenderer(this, this.atlas);
     this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings);
     this.atmosphere = new TwilightAtmosphere(this, () => this.settings);
 
@@ -558,7 +561,6 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncVisibleChunks(nowMs: number): void {
-    if (!realtimeClient.isConnected) return;
     const cam = this.cameras.main;
     const viewW = cam.worldView.width;
     const viewH = cam.worldView.height;
@@ -573,6 +575,11 @@ export class WorldScene extends Phaser.Scene {
       cameraCenter,
       predictor.isInitialized,
     );
+
+    // Cosmetic forest ring beyond the playable grid; independent of chunk networking.
+    this.forestStubs.sync(requestCenter.x, requestCenter.y, viewW, viewH);
+
+    if (!realtimeClient.isConnected) return;
 
     realtimeClient.chunkCache.updateVisibleRequests(
       {
@@ -1326,6 +1333,7 @@ export class WorldScene extends Phaser.Scene {
 
   private enterInterior(interior: import('../generated/game').InteriorDescriptor): void {
     this.outdoor.setVisible(false);
+    this.forestStubs.setVisible(false);
     for (const npc of this.outdoorNpcs.values()) {
       npc.sprite.setVisible(false);
       npc.label.setVisible(false);
@@ -1347,6 +1355,7 @@ export class WorldScene extends Phaser.Scene {
     this.interiorRenderer.hide();
     this.currentInteriorSize = { width: 0, height: 0 };
     this.outdoor.setVisible(true);
+    this.forestStubs.setVisible(true);
     this.updateOutdoorNpcVisibility();
     const cam = this.cameras.main;
     cam.setBounds(-10_000_000, -10_000_000, 20_000_000, 20_000_000);
@@ -1890,6 +1899,7 @@ export class WorldScene extends Phaser.Scene {
     this.scale.off('resize', this.onResize, this);
     this.inputController?.destroy();
     this.outdoor?.destroy();
+    this.forestStubs?.destroy();
     this.interiorRenderer?.destroy();
     this.atmosphere?.destroy();
     for (const view of this.playerViews.values()) view.container.destroy();
