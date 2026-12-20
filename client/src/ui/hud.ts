@@ -33,6 +33,9 @@ export class Hud {
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
   private spellBarSlots: HTMLButtonElement[] = [];
+  private spellIcons: HTMLSpanElement[] = [];
+  private spellCooldownOverlays: HTMLDivElement[] = [];
+  private cooldownRaf = 0;
   private spellButton?: HTMLButtonElement;
   private fullscreenButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
@@ -130,6 +133,8 @@ export class Hud {
     const spellBar = el('div', 'hud-spellbar');
     spellBar.dataset.testid = 'hud-spellbar';
     this.spellBarSlots = [];
+    this.spellIcons = [];
+    this.spellCooldownOverlays = [];
     for (let i = 0; i < worldStore.SPELL_BAR_SIZE; i += 1) {
       const index = i;
       const slot = button('', 'hud-spellbar__slot', () => {
@@ -140,6 +145,11 @@ export class Hud {
         }
       });
       slot.dataset.testid = `hud-spellbar-slot-${index}`;
+      const icon = el('span', 'hud-spellbar__icon');
+      const cooldown = el('div', 'hud-spellbar__cooldown');
+      slot.append(icon, cooldown);
+      this.spellIcons.push(icon);
+      this.spellCooldownOverlays.push(cooldown);
       spellBar.append(slot);
       this.spellBarSlots.push(slot);
     }
@@ -250,6 +260,7 @@ export class Hud {
     this.refreshInstance();
     this.refreshWallet();
     this.refreshMagic();
+    this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
   }
 
   private refreshFullscreenButton(): void {
@@ -258,6 +269,26 @@ export class Hud {
     this.fullscreenButton.setAttribute('aria-label', label);
     this.fullscreenButton.title = label;
   }
+
+  private readonly cooldownFrame = (): void => {
+    if (this.destroyed) return;
+    const now = performance.now();
+    for (let i = 0; i < this.spellBarSlots.length; i += 1) {
+      const overlay = this.spellCooldownOverlays[i];
+      if (!overlay) continue;
+      const spellId = worldStore.spellBar[i] || '';
+      const cd = spellId ? worldStore.getSpellCooldown(spellId) : null;
+      if (cd && now < cd.endsAt) {
+        const total = Math.max(1, cd.endsAt - cd.startedAt);
+        const frac = Math.min(1, Math.max(0, (cd.endsAt - now) / total));
+        overlay.style.setProperty('--cd', `${frac * 360}deg`);
+        overlay.classList.add('is-active');
+      } else {
+        overlay.classList.remove('is-active');
+      }
+    }
+    this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
+  };
 
   private refreshMagic(): void {
     const selectedId = worldStore.selectedSpellId;
@@ -269,7 +300,7 @@ export class Hud {
         ? worldStore.magic?.spells.find((candidate) => candidate.spellId === spellId && candidate.learned)
         : undefined;
       const isActive = Boolean(spell && spell.spellId === selectedId);
-      slot.textContent = spell ? spell.iconKey : '·';
+      this.spellIcons[i].textContent = spell ? spell.iconKey : '·';
       slot.classList.toggle('is-active', isActive);
       slot.classList.toggle('is-empty', !spell);
       slot.setAttribute('aria-pressed', String(isActive));
@@ -504,6 +535,10 @@ export class Hud {
     clear(this.root);
     this.paymentButton = null;
     this.walletEl = null;
+    if (this.cooldownRaf) cancelAnimationFrame(this.cooldownRaf);
+    this.cooldownRaf = 0;
+    this.spellIcons = [];
+    this.spellCooldownOverlays = [];
     this.spellBarSlots = [];
     this.spellButton = undefined;
     this.downedAtMs = null;

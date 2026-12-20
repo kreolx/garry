@@ -51,7 +51,7 @@ public sealed class PlayerRuntimeState
     public ulong SnowballHits { get; set; }
     public ulong SnowballsThrown { get; set; }
     public long LastSnowballThrownAtMs { get; set; } = -1;
-    public long LastSpellCastAtMs { get; set; } = -1;
+    public Dictionary<string, long> LastSpellCastAtMsBySpell { get; } = new(StringComparer.Ordinal);
     public long MeditationStartedAtMs { get; set; } = -1;
     public long MeditationEndsAtMs { get; set; }
     public Vector2 MeditationOrigin { get; set; }

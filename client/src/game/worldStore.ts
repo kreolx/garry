@@ -90,6 +90,7 @@ export interface WorldEvents {
   mana: ManaState;
   'magic-selection': { spellId: string };
   'spell-bar': { spellBar: string[] };
+  'spell-cooldown': { spellId: string };
   'spell-effect': SpellEffect;
   purchase: PurchaseResult;
   action: ActionResult;
@@ -134,6 +135,7 @@ export class WorldStore {
   manaUpdatedAtMs = 0;
   selectedSpellId = '';
   readonly spellEffects = new Map<string, SpellEffect>();
+  readonly spellCooldowns = new Map<string, { startedAt: number; endsAt: number }>();
   equippedCosmetics: Record<string, string> = {};
 
   interiorId = '';
@@ -171,6 +173,7 @@ export class WorldStore {
     mana: new Set(),
     'magic-selection': new Set(),
     'spell-bar': new Set(),
+    'spell-cooldown': new Set(),
     'spell-effect': new Set(),
     purchase: new Set(),
     action: new Set(),
@@ -274,6 +277,15 @@ export class WorldStore {
     this.selectedSpellId = spellId;
     this.emit('magic-selection', { spellId });
     return true;
+  }
+
+  setSpellCooldown(spellId: string, cooldownMs: number, nowMs: number = performance.now()): void {
+    this.spellCooldowns.set(spellId, { startedAt: nowMs, endsAt: nowMs + cooldownMs });
+    this.emit('spell-cooldown', { spellId });
+  }
+
+  getSpellCooldown(spellId: string): { startedAt: number; endsAt: number } | null {
+    return this.spellCooldowns.get(spellId) ?? null;
   }
 
   getSelectedSpell(): SpellDescriptor | null {

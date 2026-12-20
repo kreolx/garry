@@ -93,6 +93,7 @@ interface PlayerView {
   lastManaSignature: string;
   healthGraphics: Phaser.GameObjects.Graphics;
   lastHealthSignature: string;
+  chargeGraphics: Phaser.GameObjects.Graphics;
   currentAnim: string;
   lastX: number;
   lastY: number;
@@ -894,14 +895,14 @@ export class WorldScene extends Phaser.Scene {
       const wandLayer = createLayer(heroTextureKey(gender, 'wand', 'rowan', 'down', 'idle'));
       const broomLayer = createLayer(heroTextureKey(gender, 'broom', 'oak', 'down', 'broom')).setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
-      const nameText = this.add.text(0, -54, name, {
+      const nameText = this.add.text(0, -78, name, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: id === worldStore.playerId ? '11px' : '10px',
         color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const hitsText = this.add.text(0, -100, '', {
+      const hitsText = this.add.text(0, -96, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         color: '#93c5fd',
@@ -912,7 +913,8 @@ export class WorldScene extends Phaser.Scene {
       const scarf = this.add.image(0, -32, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
       const manaGraphics = this.add.graphics();
       const healthGraphics = this.add.graphics();
-      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, healthGraphics]);
+      const chargeGraphics = this.add.graphics();
+      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, healthGraphics, chargeGraphics]);
       view = {
         container,
         shadow,
@@ -930,6 +932,7 @@ export class WorldScene extends Phaser.Scene {
         lastManaSignature: '',
         healthGraphics,
         lastHealthSignature: '',
+        chargeGraphics,
         currentAnim: '',
         lastX: x,
         lastY: y,
@@ -954,13 +957,13 @@ export class WorldScene extends Phaser.Scene {
         const g = view.manaGraphics;
         g.clear();
         g.fillStyle(0x0f172a, 0.82);
-        g.fillRoundedRect(-28, -84, 56, 7, 3.5);
+        g.fillRoundedRect(-28, -72, 56, 7, 3.5);
         g.lineStyle(1, 0x93c5fd, 0.55);
-        g.strokeRoundedRect(-28, -84, 56, 7, 3.5);
+        g.strokeRoundedRect(-28, -72, 56, 7, 3.5);
         const fillWidth = 54 * (percent / 100);
         if (fillWidth > 0.5) {
           g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
-          g.fillRoundedRect(-27, -83, fillWidth, 5, 2.5);
+          g.fillRoundedRect(-27, -71, fillWidth, 5, 2.5);
         }
       }
     }
@@ -976,15 +979,23 @@ export class WorldScene extends Phaser.Scene {
         const g = view.healthGraphics;
         g.clear();
         g.fillStyle(0x0f172a, 0.82);
-        g.fillRoundedRect(-28, -76, 56, 7, 3.5);
+        g.fillRoundedRect(-28, -63, 56, 7, 3.5);
         g.lineStyle(1, 0x86efac, 0.45);
-        g.strokeRoundedRect(-28, -76, 56, 7, 3.5);
+        g.strokeRoundedRect(-28, -63, 56, 7, 3.5);
         const fillWidth = 54 * percent;
         if (fillWidth > 0.5) {
           g.fillStyle(percent > 0.3 ? 0x22c55e : 0xfbbf24, 1);
-          g.fillRoundedRect(-27, -75, fillWidth, 5, 2.5);
+          g.fillRoundedRect(-27, -62, fillWidth, 5, 2.5);
         }
       }
+    }
+
+    const meditating = id === worldStore.playerId && !this.settings.reducedMotion && this.isLocalPlayerMeditating();
+    view.chargeGraphics.setVisible(meditating);
+    if (meditating) {
+      this.drawChargeShimmer(view.chargeGraphics, nowMs);
+    } else {
+      view.chargeGraphics.clear();
     }
 
     const { robeColor, hatColor } = appearance;
@@ -1027,6 +1038,27 @@ export class WorldScene extends Phaser.Scene {
     const hasFrostScarf = appearance.accessoryId === 'scarf_frost_knit';
     view.scarf.setVisible(hasFrostScarf && !seatId);
     void interiorId;
+  }
+
+  private isLocalPlayerMeditating(): boolean {
+    for (const effect of worldStore.spellEffects.values()) {
+      if (effect.effectKey === 'meditation' && effect.targetPlayerId === worldStore.playerId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private drawChargeShimmer(g: Phaser.GameObjects.Graphics, nowMs: number): void {
+    g.clear();
+    const phase = (nowMs % 1600) / 1600;
+    const bandX = -28 + phase * 56;
+    for (const barY of [-72, -63]) {
+      g.fillStyle(0xfde68a, 0.12);
+      g.fillRoundedRect(-28, barY, 56, 7, 3.5);
+      g.fillStyle(0xffffff, 0.55);
+      g.fillRoundedRect(bandX - 6, barY + 1, 12, 5, 2.5);
+    }
   }
 
   private renderEnemies(dt: number): void {

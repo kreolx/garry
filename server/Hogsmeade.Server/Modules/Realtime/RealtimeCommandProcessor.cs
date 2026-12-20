@@ -1949,7 +1949,7 @@ public sealed class RealtimeCommandProcessor(
             }
 
             cooldownMs = Math.Max(250f, spell.CooldownMs / wand.Speed);
-            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            if (player.LastSpellCastAtMsBySpell.TryGetValue(spell.SpellId, out var lastCastAtMs) && nowMs - lastCastAtMs < cooldownMs)
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
                 return;
@@ -2008,18 +2008,19 @@ public sealed class RealtimeCommandProcessor(
 
         // Резервируем cooldown до await, чтобы параллельные касты не обходили перезарядку,
         // и откатываем резерв при отказе списания маны или исключении.
-        long previousLastSpellCastAtMs;
+        long previousLastSpellCastAtMs = -1;
+        bool hadPreviousLastCast = false;
         long reservationSeq;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
-            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            hadPreviousLastCast = player.LastSpellCastAtMsBySpell.TryGetValue(spell.SpellId, out previousLastSpellCastAtMs);
+            if (hadPreviousLastCast && nowMs - previousLastSpellCastAtMs < cooldownMs)
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
                 return;
             }
 
-            previousLastSpellCastAtMs = player.LastSpellCastAtMs;
-            player.LastSpellCastAtMs = nowMs;
+            player.LastSpellCastAtMsBySpell[spell.SpellId] = nowMs;
             reservationSeq = ++player.LastSpellCastReservationSeq;
         }
 
@@ -2029,7 +2030,14 @@ public sealed class RealtimeCommandProcessor(
             {
                 if (player.LastSpellCastReservationSeq == reservationSeq)
                 {
-                    player.LastSpellCastAtMs = previousLastSpellCastAtMs;
+                    if (hadPreviousLastCast)
+                    {
+                        player.LastSpellCastAtMsBySpell[spell.SpellId] = previousLastSpellCastAtMs;
+                    }
+                    else
+                    {
+                        player.LastSpellCastAtMsBySpell.Remove(spell.SpellId);
+                    }
                 }
             }
         }
