@@ -797,7 +797,7 @@ export class WorldScene extends Phaser.Scene {
       );
       const stepSurface = this.footsteps.update(
         selfPos,
-        moving && !worldStore.seatId && realtimeClient.isConnected,
+        moving && !worldStore.seatId && !worldStore.broomActive && realtimeClient.isConnected,
         footstepSurfaceAt(selfPos.x, selfPos.y, localInterior),
       );
       if (stepSurface) this.audio.play(`step-${stepSurface}`, 0.8);
