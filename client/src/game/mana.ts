@@ -36,5 +36,6 @@ export function spellManaCost(
   const multiplier = wand && Number.isFinite(wand.manaCostMultiplier) && wand.manaCostMultiplier > 0
     ? wand.manaCostMultiplier
     : 1;
+  if (base === 0) return 0;
   return Math.max(1, Math.ceil(base * multiplier));
 }

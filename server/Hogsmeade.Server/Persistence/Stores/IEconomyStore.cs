@@ -56,6 +56,8 @@ public interface IEconomyStore
 
     Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default);
 
+    Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit, CancellationToken cancellationToken = default);
 
     Task<LedgerOperationDto?> GetLedgerEntryByKeyAsync(Guid playerId, string idempotencyKey, CancellationToken cancellationToken = default);

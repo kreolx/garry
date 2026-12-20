@@ -174,6 +174,26 @@ public sealed class InMemoryEconomyStore(
             new ManaStateDto(wallet.CurrentMana, maxMana, regenerationPercentPerMinute));
     }
 
+    public async Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = Now();
+        var wallet = GetOrCreateWallet(playerId, null, now);
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog);
+        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var current = ManaDomain.ApplyRegeneration(
+            wallet.CurrentMana,
+            maxMana,
+            wallet.ManaUpdatedAtUtc,
+            now,
+            regenerationPercentPerMinute);
+        var percent = double.IsFinite(percentOfMax) ? Math.Max(0, percentOfMax) : 0;
+        var updated = Math.Min(maxMana, current + maxMana * percent / 100.0);
+        wallet.CurrentMana = updated;
+        wallet.ManaUpdatedAtUtc = now;
+        return new ManaStateDto(updated, maxMana, regenerationPercentPerMinute);
+    }
+
     private ManaEconomySnapshot? CreateManaSnapshot(Wallet wallet, DateTimeOffset now)
     {
         var percent = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();

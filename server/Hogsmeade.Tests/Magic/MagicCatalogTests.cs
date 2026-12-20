@@ -11,7 +11,7 @@ public sealed class MagicCatalogTests
     [Fact]
     public void Catalog_HasExpectedSpellAndTeacherCounts_AndValidCategories()
     {
-        Assert.Equal(75, MagicCatalog.Spells.Count);
+        Assert.Equal(76, MagicCatalog.Spells.Count);
         Assert.Equal(15, MagicCatalog.Teachers.Count);
         Assert.Equal(5, MagicCatalog.Teachers.Select(teacher => teacher.Biome).Distinct().Count());
         Assert.All(MagicCatalog.Teachers.GroupBy(teacher => teacher.Biome), group => Assert.Equal(3, group.Count()));
@@ -26,7 +26,7 @@ public sealed class MagicCatalogTests
         Assert.All(MagicCatalog.Spells, spell => Assert.Contains(spell.Category, validCategories));
         Assert.Equal(52, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryJoke));
         Assert.Equal(12, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryDamage));
-        Assert.Equal(7, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryHealing));
+        Assert.Equal(8, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryHealing));
         Assert.Equal(4, MagicCatalog.Spells.Count(spell => spell.Category == MagicCatalog.CategoryProtection));
 
         Assert.True(MagicCatalog.TryGetSpell(MagicCatalog.LightSpellId, out var light));
@@ -35,7 +35,7 @@ public sealed class MagicCatalogTests
         Assert.Equal(0, snowman.PriceGalleons);
         Assert.Equal(MagicCatalog.CategoryJoke, light.Category);
         Assert.Equal(MagicCatalog.CategoryJoke, snowman.Category);
-        Assert.Equal(6, MagicCatalog.Spells.Count(spell => spell.TeacherId.Length == 0));
+        Assert.Equal(7, MagicCatalog.Spells.Count(spell => spell.TeacherId.Length == 0));
         Assert.All(MagicCatalog.Spells.Where(spell => spell.TeacherId.Length > 0), spell => Assert.True(spell.PriceGalleons > 0));
 
         var expectedLessonCounts = new Dictionary<string, int>(StringComparer.Ordinal)
@@ -147,12 +147,13 @@ public sealed class MagicCatalogTests
         var inventory = await service.GetInventoryAsync(accountId);
         var state = MagicCatalog.BuildMagicState(inventory);
 
-        Assert.Equal(3, inventory.Count);
+        Assert.Equal(4, inventory.Count);
         Assert.All(inventory, item => Assert.Equal(1, item.Quantity));
         Assert.Equal(MagicCatalog.StarterWandId, state.ActiveWandId);
-        Assert.Equal(2, state.Spells.Count(spell => spell.Learned));
+        Assert.Equal(3, state.Spells.Count(spell => spell.Learned));
         Assert.Contains(state.Spells, spell => spell.SpellId == MagicCatalog.LightSpellId && spell.Learned);
         Assert.Contains(state.Spells, spell => spell.SpellId == MagicCatalog.SnowmanSpellId && spell.Learned);
+        Assert.Contains(state.Spells, spell => spell.SpellId == MagicCatalog.MeditationSpellId && spell.Learned);
         Assert.All(state.Spells.Where(spell => spell.TeacherId.Length > 0), spell => Assert.False(spell.Learned));
     }
 

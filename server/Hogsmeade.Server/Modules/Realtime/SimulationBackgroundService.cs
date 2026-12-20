@@ -490,6 +490,8 @@ public sealed class SimulationBackgroundService(
         ulong expiredFencing = 0;
         var expiredDisconnect = false;
         var respawned = false;
+        double meditationRestorePercent = -1;
+        Guid meditationAccountId = Guid.Empty;
 
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
@@ -528,6 +530,7 @@ public sealed class SimulationBackgroundService(
                 player.Velocity = Vector2.Zero;
                 player.Moving = false;
                 player.PendingInput = null;
+                player.MeditationStartedAtMs = -1;
                 if (player.DownedAtMs > 0 && nowMs - player.DownedAtMs >= DownedRespawnMs)
                 {
                     player.Position = WorldTopology.GetVillageSpawnPoint();
@@ -650,6 +653,30 @@ public sealed class SimulationBackgroundService(
                     player.NeedsWorldSync = true;
                 }
             }
+
+            if (player.MeditationStartedAtMs >= 0 && player.PendingHandoff is null && !player.IsDowned)
+            {
+                var totalMs = Math.Max(1L, player.MeditationEndsAtMs - player.MeditationStartedAtMs);
+                var progress = Math.Clamp((nowMs - player.MeditationStartedAtMs) / (double)totalMs, 0.0, 1.0);
+                var moved = Vector2.DistanceSquared(player.Position, player.MeditationOrigin) > 0.5f;
+                var damaged = player.HealthCurrent < player.MeditationHealthAtStart - 0.01;
+                if (moved || damaged || nowMs >= player.MeditationEndsAtMs)
+                {
+                    var completed = nowMs >= player.MeditationEndsAtMs;
+                    player.MeditationStartedAtMs = -1;
+                    player.MeditationEndsAtMs = -1;
+                    player.NeedsWorldSync = true;
+                    player.CheckpointDirty = true;
+                    meditationRestorePercent = completed ? 100.0 : progress * 100.0;
+                    meditationAccountId = player.AccountId;
+                }
+                else
+                {
+                    player.HealthCurrent = Math.Min(player.HealthMax, player.MeditationHealthAtStart + (player.HealthMax - player.MeditationHealthAtStart) * progress);
+                    player.NeedsWorldSync = true;
+                    player.CheckpointDirty = true;
+                }
+            }
         }
 
         if (respawned)
@@ -681,6 +708,38 @@ public sealed class SimulationBackgroundService(
         if (expiredDisconnect)
         {
             EnqueueIo(ct => RemoveExpiredPlayerAsync(player.PlayerId, expiredFencing, ct));
+        }
+
+        if (meditationRestorePercent >= 0)
+        {
+            var accountId = meditationAccountId;
+            var percent = meditationRestorePercent;
+            var capturedSession = player.ActiveSession;
+            EnqueueIo(async ct =>
+            {
+                try
+                {
+                    var mana = await economy.RestoreManaAsync(accountId, percent, ct).ConfigureAwait(false);
+                    using (LockOrderGuard.EnterPlayer(player.Gate))
+                    {
+                        player.ManaCurrent = mana.CurrentMana;
+                        player.ManaMax = mana.MaxMana;
+                        player.ManaRegenerationPercentPerMinute = mana.RegenerationPercentPerMinute;
+                    }
+                    var activeSession = player.ActiveSession;
+                    if (activeSession is not null && ReferenceEquals(activeSession, capturedSession))
+                    {
+                        activeSession.Enqueue(MessageType.ManaState, mana.ToProto());
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Meditation mana restore failed for player {PlayerId}.", player.PlayerId);
+                }
+            });
         }
     }
 

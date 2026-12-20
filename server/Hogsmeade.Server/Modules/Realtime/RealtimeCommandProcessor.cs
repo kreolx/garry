@@ -2035,21 +2035,44 @@ public sealed class RealtimeCommandProcessor(
         }
 
         ManaSpendResultDto spend;
-        try
+        if (spell.EffectKey == "meditation")
         {
-            spend = await economy.SpendManaAsync(player.AccountId, spell.SpellId, wand.ItemId, ct).ConfigureAwait(false);
+            try
+            {
+                var currentMana = await economy.GetManaAsync(player.AccountId, ct).ConfigureAwait(false);
+                spend = new ManaSpendResultDto(true, ErrorCode.Unspecified, currentMana, null);
+            }
+            catch (OperationCanceledException)
+            {
+                RollbackCooldownReservation();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RollbackCooldownReservation();
+                logger.LogWarning(ex, "Mana read failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось прочитать манну. Попробуйте ещё раз.");
+                return;
+            }
         }
-        catch (OperationCanceledException)
+        else
         {
-            RollbackCooldownReservation();
-            throw;
-        }
-        catch (Exception ex)
-        {
-            RollbackCooldownReservation();
-            logger.LogWarning(ex, "Mana spend failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось потратить магическую силу. Попробуйте ещё раз.");
-            return;
+            try
+            {
+                spend = await economy.SpendManaAsync(player.AccountId, spell.SpellId, wand.ItemId, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                RollbackCooldownReservation();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RollbackCooldownReservation();
+                logger.LogWarning(ex, "Mana spend failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось потратить магическую силу. Попробуйте ещё раз.");
+                return;
+            }
         }
 
         using (LockOrderGuard.EnterPlayer(player.Gate))
@@ -2086,7 +2109,19 @@ public sealed class RealtimeCommandProcessor(
         PlayerRuntimeState? duelLoser = null;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            if (spell.EffectKey == "push")
+            if (spell.EffectKey == "meditation")
+            {
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    player.MeditationStartedAtMs = nowMs;
+                    player.MeditationEndsAtMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.MeditationOrigin = player.Position;
+                    player.MeditationHealthAtStart = player.HealthCurrent;
+                    player.NeedsWorldSync = true;
+                }
+                effect.TargetPlayerId = player.PlayerId;
+            }
+            else if (spell.EffectKey == "push")
             {
                 PlayerRuntimeState? pushTarget = null;
                 var bestDistance = 48f * 48f;

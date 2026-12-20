@@ -27,6 +27,8 @@ public interface IEconomyService
 
     Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, string spellId, string wandItemId, CancellationToken cancellationToken = default);
 
+    Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default);
+
     Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default);
 
     Task<AwardTicketsResultDto> AwardTicketsAsync(Guid playerId, AwardTicketsRequestDto request, CancellationToken cancellationToken = default);
@@ -229,6 +231,16 @@ public sealed class EconomyService(
 
         var manaCost = ManaDomain.CalculateManaCost(spell, wand);
         return await store.SpendManaAsync(playerId, manaCost, cancellationToken);
+    }
+
+    public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    {
+        if (playerId == Guid.Empty)
+        {
+            throw new ArgumentException("Player id must not be empty.", nameof(playerId));
+        }
+
+        return store.RestoreManaAsync(playerId, percentOfMax, cancellationToken);
     }
 
     public async Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default)

@@ -225,6 +225,37 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
+    public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            var wallet = await LockWalletForUpdateAsync(db, playerId, ct);
+            if (wallet is null)
+            {
+                await EnsureAccountAsync(db, playerId, null, now, ct);
+                wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
+                db.Wallets.Add(wallet);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
+            var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+            var current = ManaDomain.ApplyRegeneration(
+                wallet.CurrentMana,
+                maxMana,
+                wallet.ManaUpdatedAtUtc,
+                now,
+                regenerationPercentPerMinute);
+            var percent = double.IsFinite(percentOfMax) ? Math.Max(0, percentOfMax) : 0;
+            var updated = Math.Min(maxMana, current + maxMana * percent / 100.0);
+            wallet.CurrentMana = updated;
+            wallet.ManaUpdatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+            return new ManaStateDto(updated, maxMana, regenerationPercentPerMinute);
+        }, logger, cancellationToken);
+    }
+
     private async Task<double> ComputeMaxManaAsync(HogsmeadeDbContext db, Guid playerId, CancellationToken cancellationToken)
     {
         var ownedItemIds = await db.InventoryItems

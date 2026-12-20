@@ -20,8 +20,8 @@ public sealed class RealtimeMagicTests
 
         Assert.NotNull(alice.Magic);
         Assert.Equal(MagicCatalog.StarterWandId, alice.Magic.ActiveWandId);
-        Assert.Equal(75, alice.Magic.Spells.Count);
-        Assert.Equal(2, alice.Magic.Spells.Count(spell => spell.Learned));
+        Assert.Equal(76, alice.Magic.Spells.Count);
+        Assert.Equal(3, alice.Magic.Spells.Count(spell => spell.Learned));
         Assert.All(alice.Magic.Spells, descriptor =>
         {
             var definition = MagicCatalog.Spells.Single(spell => spell.SpellId == descriptor.SpellId);
@@ -199,7 +199,7 @@ public sealed class RealtimeMagicTests
         Assert.True(learnedHealing.Success, $"{learnedHealing.ErrorCode}: {learnedHealing.Message}");
 
         var magic = await WaitForMagicStateAsync(alice, state => state.Spells.Any(spell => spell.SpellId == "episkey" && spell.Learned));
-        Assert.Equal(75, magic.Spells.Count);
+        Assert.Equal(76, magic.Spells.Count);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "stupefy" && spell.Learned && spell.Category == MagicCatalog.CategoryDamage);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "episkey" && spell.Learned && spell.Category == MagicCatalog.CategoryHealing);
         Assert.All(magic.Spells, descriptor =>
@@ -305,7 +305,9 @@ public sealed class RealtimeMagicTests
         Assert.Equal(100d, mana.CurrentMana);
         Assert.True(mana.MaxMana >= 100d, $"Expected MaxMana >= 100, got {mana.MaxMana}.");
         Assert.True(mana.RegenerationPercentPerMinute >= 0d);
-        Assert.All(alice.Magic.Spells, spell => Assert.True(spell.ManaCost > 0, $"Spell '{spell.SpellId}' must have a non-zero mana cost."));
+        Assert.All(
+            alice.Magic.Spells.Where(spell => spell.SpellId != "meditation"),
+            spell => Assert.True(spell.ManaCost > 0, $"Spell '{spell.SpellId}' must have a non-zero mana cost."));
     }
 
     [Fact]

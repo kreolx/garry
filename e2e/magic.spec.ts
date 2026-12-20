@@ -3,17 +3,17 @@ import { test, expect, openPlayer, getDiag, saveScreenshot } from './helpers';
 test('книга заклинаний: стартовый снеговик по ЛКМ и возврат к снежку', async ({ browser, consoleGuard }) => {
   const player = await openPlayer(browser, consoleGuard, { name: 'КнигаЗаклинаний' });
   try {
-    await expect.poll(async () => (await getDiag(player.page)).magic?.spellCount).toBe(75);
+    await expect.poll(async () => (await getDiag(player.page)).magic?.spellCount).toBe(76);
     const initial = await getDiag(player.page);
     expect(initial.magic?.activeWandId).toBe('wand_rowan');
-    expect(initial.magic?.learnedSpells).toEqual(['light', 'snowman', 'stupefy', 'episkey', 'protego_maxima']);
+    expect(initial.magic?.learnedSpells).toEqual(['light', 'snowman', 'meditation', 'stupefy', 'episkey', 'protego_maxima']);
 
     await player.page.getByTestId('hud-spells').click();
     await expect(player.page.locator('.spell-card')).toHaveCount(52);
     await player.page.getByTestId('spell-filter-damage').click();
     await expect(player.page.locator('.spell-card')).toHaveCount(12);
     await player.page.getByTestId('spell-filter-healing').click();
-    await expect(player.page.locator('.spell-card')).toHaveCount(7);
+    await expect(player.page.locator('.spell-card')).toHaveCount(8);
     await player.page.getByTestId('spell-filter-protection').click();
     await expect(player.page.locator('.spell-card')).toHaveCount(4);
     await player.page.getByTestId('spell-filter-joke').click();

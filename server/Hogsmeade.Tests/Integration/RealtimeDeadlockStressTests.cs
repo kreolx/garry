@@ -255,6 +255,7 @@ public sealed class RealtimeDeadlockStressTests
         public Task<ShopCatalogDto> GetCatalogAsync(CancellationToken cancellationToken = default) => inner.GetCatalogAsync(cancellationToken);
         public Task<ManaStateDto> GetManaAsync(Guid playerId, CancellationToken cancellationToken = default) => inner.GetManaAsync(playerId, cancellationToken);
         public Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, string spellId, string wandItemId, CancellationToken cancellationToken = default) => inner.SpendManaAsync(playerId, spellId, wandItemId, cancellationToken);
+        public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default) => inner.RestoreManaAsync(playerId, percentOfMax, cancellationToken);
 
         public async Task<PurchaseResultDto> PurchaseAsync(Guid playerId, PurchaseRequestDto request, CancellationToken cancellationToken = default)
         {
