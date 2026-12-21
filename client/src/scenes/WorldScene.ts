@@ -28,7 +28,7 @@ import {
   enemySpriteSheetContent,
   heroSpriteSheetContent,
 } from '../game/content';
-import { heroTextureKey, normalizeHeroBroom, normalizeHeroGender, normalizeHeroWand, resolveHeroAction, type HeroDirection, type HeroGender, type HeroLayer } from '../game/hero';
+import { hasLoadedHeroTexture, heroTextureKey, normalizeHeroBroom, normalizeHeroGender, normalizeHeroWand, resolveHeroAction, type HeroDirection, type HeroGender, type HeroLayer } from '../game/hero';
 import {
   createBrowserProbeHost,
   parseRendererOverride,
@@ -1068,7 +1068,7 @@ export class WorldScene extends Phaser.Scene {
       if (this.anims.exists(key)) {
         layer.sprite.setVisible(true);
         if (layer.sprite.anims.currentAnim?.key !== key) layer.sprite.play(key);
-      } else {
+      } else if (!hasLoadedHeroTexture(layer.sprite.texture.key)) {
         setHeroFallback(layer.sprite, layer.layer, layer.variant === 'base' ? robeColor : layer.variant, dirName, action === 'walk');
       }
     }

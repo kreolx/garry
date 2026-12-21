@@ -55,6 +55,10 @@ export function heroTextureKey(
   return `hero-${gender}-${layer}${suffix}-${direction}-${action}`;
 }
 
+export function hasLoadedHeroTexture(textureKey: string): boolean {
+  return textureKey.startsWith('hero-');
+}
+
 export function heroAssetPath(
   gender: HeroGender,
   layer: HeroLayer,
