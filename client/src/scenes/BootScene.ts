@@ -1,86 +1,28 @@
 import Phaser from 'phaser';
 import { ATLAS_KEY, buildWinterAtlas } from '../art/atlas';
 import { HAT_COLORS, ROBE_COLORS, SCARF_COLORS } from '../game/cosmetics';
-import { ENEMY_DEFINITIONS, enemyTextureKey } from '../game/enemies';
-import { NPC_MODELS, npcAssetPath, npcModelTextureKey } from '../game/npcs';
 import {
-  HERO_ANIMATION_SETTINGS,
-  HERO_DIRECTIONS,
-  heroAssetPath,
-  heroActionsForLayer,
-  heroLayerVariants,
-  heroTextureKey,
-} from '../game/hero';
-
-const CONTENT_RELOAD_KEY = 'hogsmeade.contentReloads';
-const MAX_CONTENT_RELOADS = 3;
-
-function scheduleContentReload(reason: string): void {
-  let attempts = 0;
-  try {
-    attempts = Number.parseInt(sessionStorage.getItem(CONTENT_RELOAD_KEY) ?? '0', 10) || 0;
-  } catch {
-    // sessionStorage may be unavailable; fall through and reload once below.
-  }
-  if (attempts >= MAX_CONTENT_RELOADS) {
-    console.error('[boot] giving up after repeated content load failures:', reason);
-    return;
-  }
-  try {
-    sessionStorage.setItem(CONTENT_RELOAD_KEY, String(attempts + 1));
-  } catch {
-    // ignore storage errors
-  }
-  console.warn(`[boot] content load failed, reloading (${attempts + 1}/${MAX_CONTENT_RELOADS}):`, reason);
-  window.setTimeout(() => window.location.reload(), 250);
-}
+  bootHeroContent,
+  contentUrl,
+  type BootProfile,
+  type SpriteSheetContent,
+} from '../game/content';
 
 export class BootScene extends Phaser.Scene {
-  constructor() {
-    super('BootScene');
-  }
+  private readonly heroContent: SpriteSheetContent[];
 
-  init(): void {
-    this.load.on('loaderror', (file: Phaser.Loader.File) => {
-      scheduleContentReload(file?.src ?? 'unknown asset');
-    });
+  constructor(profile: BootProfile = {}) {
+    super('BootScene');
+    this.heroContent = bootHeroContent(profile);
   }
 
   preload(): void {
-    for (const enemy of ENEMY_DEFINITIONS) {
-      for (const direction of ['left', 'right', 'up', 'down'] as const) {
-        for (const action of ['idle', 'walk', 'attack', 'death'] as const) {
-          this.load.spritesheet(
-            enemyTextureKey(enemy.kind, direction, action),
-            `/enemies/${enemy.assetSlug}/${direction}/${action}.png?v=${enemy.version}`,
-            { frameWidth: 96, frameHeight: 96 },
-          );
-        }
-      }
-    }
-    for (const model of NPC_MODELS) {
-      for (const direction of HERO_DIRECTIONS) {
-        this.load.spritesheet(
-          npcModelTextureKey(model, direction),
-          `${npcAssetPath(model, direction)}?v=1`,
-          { frameWidth: 96, frameHeight: 96 },
-        );
-      }
-    }
-    for (const gender of ['female', 'male'] as const) {
-      for (const layer of ['base', 'robe', 'hat', 'wand', 'broom'] as const) {
-        for (const variant of heroLayerVariants(layer)) {
-          for (const direction of HERO_DIRECTIONS) {
-            for (const action of heroActionsForLayer(layer)) {
-              this.load.spritesheet(
-                heroTextureKey(gender, layer, variant, direction, action),
-                `${heroAssetPath(gender, layer, variant, direction, action)}?v=10`,
-                { frameWidth: 96, frameHeight: 96 },
-              );
-            }
-          }
-        }
-      }
+    for (const content of this.heroContent) {
+      this.load.spritesheet(
+        content.key,
+        `${contentUrl(content.path)}?v=${content.version}`,
+        { frameWidth: 96, frameHeight: 96 },
+      );
     }
   }
 
@@ -126,55 +68,14 @@ export class BootScene extends Phaser.Scene {
       repeat: -1,
     });
 
-    const enemyAnimations = [
-      { action: 'idle', frameRate: 7, repeat: -1 },
-      { action: 'walk', frameRate: 10, repeat: -1 },
-      { action: 'attack', frameRate: 11, repeat: 0 },
-      { action: 'death', frameRate: 7, repeat: 0 },
-    ] as const;
-    for (const enemy of ENEMY_DEFINITIONS) {
-      for (const direction of ['left', 'right', 'up', 'down'] as const) {
-        for (const animation of enemyAnimations) {
-          const key = enemyTextureKey(enemy.kind, direction, animation.action);
-          this.anims.create({
-            key,
-            frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
-            frameRate: animation.frameRate,
-            repeat: animation.repeat,
-          });
-        }
-      }
-    }
-
-    for (const model of NPC_MODELS) {
-      for (const direction of HERO_DIRECTIONS) {
-        const key = npcModelTextureKey(model, direction);
-        this.anims.create({
-          key,
-          frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
-          frameRate: 6,
-          repeat: -1,
-        });
-      }
-    }
-
-    for (const gender of ['female', 'male'] as const) {
-      for (const layer of ['base', 'robe', 'hat', 'wand', 'broom'] as const) {
-        for (const variant of heroLayerVariants(layer)) {
-          for (const direction of HERO_DIRECTIONS) {
-            for (const action of heroActionsForLayer(layer)) {
-              const key = heroTextureKey(gender, layer, variant, direction, action);
-              const settings = HERO_ANIMATION_SETTINGS[action];
-              this.anims.create({
-                key,
-                frames: this.anims.generateFrameNumbers(key, { start: 0, end: 7 }),
-                frameRate: settings.frameRate,
-                repeat: settings.repeat,
-              });
-            }
-          }
-        }
-      }
+    for (const content of this.heroContent) {
+      if (!this.textures.exists(content.key) || this.anims.exists(content.key)) continue;
+      this.anims.create({
+        key: content.key,
+        frames: this.anims.generateFrameNumbers(content.key, { start: 0, end: 7 }),
+        frameRate: content.frameRate,
+        repeat: content.repeat,
+      });
     }
 
     this.scene.start('WorldScene');

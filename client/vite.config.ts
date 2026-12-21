@@ -22,6 +22,20 @@ const rulesRoute: Plugin = {
 };
 
 const serverTarget = process.env.HOGSMEADE_SERVER_URL ?? 'http://localhost:8080';
+const cdnBaseUrl = (process.env.VITE_CDN_URL ?? '').trim().replace(/\/+$/, '');
+
+const originManifest: Plugin = {
+  name: 'origin-manifest',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      return cdnBaseUrl
+        ? html.replace(`href="${cdnBaseUrl}/manifest.webmanifest"`, 'href="/manifest.webmanifest"')
+        : html;
+    },
+  },
+};
+
 const proxy = {
   '/api': {
     target: serverTarget,
@@ -35,7 +49,8 @@ const proxy = {
 };
 
 export default defineConfig({
-  plugins: [rulesRoute],
+  base: cdnBaseUrl ? `${cdnBaseUrl}/` : '/',
+  plugins: [rulesRoute, originManifest],
   server: {
     port: 5173,
     proxy,
@@ -47,6 +62,13 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          phaser: ['phaser'],
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

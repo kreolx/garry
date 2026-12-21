@@ -23,7 +23,12 @@ import { GameInputController } from '../game/input';
 import { FootstepController, footstepSurfaceAt } from '../game/footsteps';
 import { estimateMana } from '../game/mana';
 import { enemyTextureKey, resolveEnemyDefinition } from '../game/enemies';
-import { heroTextureKey, normalizeHeroBroom, normalizeHeroGender, normalizeHeroWand, resolveHeroAction, type HeroGender, type HeroLayer } from '../game/hero';
+import {
+  CONTENT_PRIORITY,
+  enemySpriteSheetContent,
+  heroSpriteSheetContent,
+} from '../game/content';
+import { heroTextureKey, normalizeHeroBroom, normalizeHeroGender, normalizeHeroWand, resolveHeroAction, type HeroDirection, type HeroGender, type HeroLayer } from '../game/hero';
 import {
   createBrowserProbeHost,
   parseRendererOverride,
@@ -36,7 +41,8 @@ import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
-import { createNpcView, destroyNpcView, NpcView, npcAnimationKey, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
+import { createNpcView, destroyNpcView, NpcView, OutdoorRenderer, refreshNpcView, type FestiveEmitter } from './chunkRenderer';
+import { GameContentLoader } from './GameContentLoader';
 import { ForestStubRenderer } from './forestStubRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
@@ -96,7 +102,6 @@ interface PlayerView {
   healthGraphics: Phaser.GameObjects.Graphics;
   lastHealthSignature: string;
   chargeGraphics: Phaser.GameObjects.Graphics;
-  currentAnim: string;
   lastX: number;
   lastY: number;
 }
@@ -155,6 +160,7 @@ export class WorldScene extends Phaser.Scene {
   private settings: ClientSettings;
   private audio: AudioManager;
   private hooks: WorldSceneHooks;
+  private content!: GameContentLoader;
 
   private outdoor!: OutdoorRenderer;
   private forestStubs!: ForestStubRenderer;
@@ -215,9 +221,10 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(TWILIGHT_BACKGROUND_COLOR);
     this.cameras.main.setRoundPixels(true);
 
+    this.content = new GameContentLoader(this);
     this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
     this.forestStubs = new ForestStubRenderer(this, this.atlas);
-    this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings);
+    this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings, this.content);
     this.atmosphere = new TwilightAtmosphere(this, () => this.settings);
 
     this.snowballPool = new ObjectPool<Phaser.GameObjects.Sprite>(
@@ -396,6 +403,7 @@ export class WorldScene extends Phaser.Scene {
       }
     } else {
       this.syncInterior(now);
+      this.interiorRenderer.update();
     }
 
     this.interpolatorSample(now);
@@ -464,6 +472,7 @@ export class WorldScene extends Phaser.Scene {
         height: cam?.height ?? 0,
       },
       atmosphere: this.atmosphere ? this.atmosphere.getDiagnostics() : null,
+      content: this.content?.getDiagnostics() ?? null,
       pointer: pointer
         ? { x: pointer.x, y: pointer.y, worldX: pointer.worldX, worldY: pointer.worldY }
         : null,
@@ -553,7 +562,7 @@ export class WorldScene extends Phaser.Scene {
   public spawnTutorialNpc(): void {
     if (this.tutorialNpc) return;
     this.tutorialNpcLeaving = false;
-    const view = createNpcView(this, GUIDE_NPC, this.atlas, '');
+    const view = createNpcView(this, GUIDE_NPC, this.atlas, '', this.content);
     this.tutorialNpc = view;
     const visible = !worldStore.interiorId;
     view.sprite.setVisible(visible);
@@ -731,6 +740,10 @@ export class WorldScene extends Phaser.Scene {
 
   private syncOutdoorNpcsProgress(now: number): void {
     void now;
+    for (const [npcId, view] of this.outdoorNpcs) {
+      if (this.desiredOutdoorNpcs.has(npcId)) refreshNpcView(this, view, this.content);
+    }
+    if (this.tutorialNpc) refreshNpcView(this, this.tutorialNpc, this.content);
     const deadline = performance.now() + OUTDOOR_NPC_FRAME_BUDGET_MS;
     this.updateOutdoorNpcVisibility();
 
@@ -769,7 +782,7 @@ export class WorldScene extends Phaser.Scene {
           existing.sprite.setVisible(true);
           existing.label.setVisible(true);
         } else {
-          this.outdoorNpcs.set(bestId, createNpcView(this, bestDescriptor, this.atlas, ''));
+          this.outdoorNpcs.set(bestId, createNpcView(this, bestDescriptor, this.atlas, '', this.content));
         }
         this.outdoorNpcLastUsedAt.set(bestId, ++this.outdoorNpcLruCounter);
         this.pendingOutdoorNpcs.delete(bestId);
@@ -803,13 +816,7 @@ export class WorldScene extends Phaser.Scene {
 
   private isOutdoorChunkReady(key: string): boolean {
     const chunk = this.outdoor.activeViews.get(key);
-    return Boolean(
-      chunk
-      && chunk.active
-      && chunk.descriptor
-      && chunk.groundComplete
-      && chunk.decorCursor >= chunk.decorTasks.length,
-    );
+    return Boolean(chunk && chunk.active && chunk.descriptor);
   }
 
   private updateNpcViewInPlace(view: NpcView, npc: NpcDescriptor): void {
@@ -817,10 +824,7 @@ export class WorldScene extends Phaser.Scene {
     view.descriptor = npc;
     view.interiorId = '';
     view.sprite.setPosition(pos.x, pos.y).setDepth(worldDepth(pos.y));
-    const animationKey = npcAnimationKey(npc);
-    if (view.sprite.anims.currentAnim?.key !== animationKey) {
-      view.sprite.play(animationKey);
-    }
+    refreshNpcView(this, view, this.content);
     view.label.setPosition(pos.x, pos.y - 66).setDepth(worldDepth(pos.y, 1));
     if (view.label.text !== npc.displayName) {
       view.label.setText(npc.displayName);
@@ -976,14 +980,14 @@ export class WorldScene extends Phaser.Scene {
     }
     if (!view) {
       const shadow = createGroundShadow(this, 52, 15);
-      const createLayer = (key: string) => this.add.sprite(0, 0, key, 0)
+      const createLayer = (frame: string) => this.add.sprite(0, 0, ATLAS_KEY, frame)
         .setOrigin(0.5, 0.82)
         .setScale(0.75);
-      const baseLayer = createLayer(heroTextureKey(gender, 'base', 'base', 'down', 'idle'));
-      const robeLayer = createLayer(heroTextureKey(gender, 'robe', 'navy', 'down', 'idle'));
-      const hatLayer = createLayer(heroTextureKey(gender, 'hat', 'midnight', 'down', 'idle'));
-      const wandLayer = createLayer(heroTextureKey(gender, 'wand', 'rowan', 'down', 'idle'));
-      const broomLayer = createLayer(heroTextureKey(gender, 'broom', 'oak', 'down', 'broom')).setVisible(false);
+      const baseLayer = createLayer(heroFallbackFrame('base', appearance.robeColor, 'down'));
+      const robeLayer = createLayer(heroFallbackFrame('robe', appearance.robeColor, 'down'));
+      const hatLayer = createLayer(heroFallbackFrame('hat', appearance.hatColor, 'down'));
+      const wandLayer = createLayer('fx_sparkle').setVisible(false);
+      const broomLayer = createLayer('fx_sparkle').setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
       const nameText = this.add.text(0, -78, name, {
         fontFamily: 'system-ui, sans-serif',
@@ -1023,7 +1027,6 @@ export class WorldScene extends Phaser.Scene {
         healthGraphics,
         lastHealthSignature: '',
         chargeGraphics,
-        currentAnim: '',
         lastX: x,
         lastY: y,
       };
@@ -1107,14 +1110,27 @@ export class WorldScene extends Phaser.Scene {
     if (action === 'broom' && broom) {
       layers.push({ sprite: view.broomLayer, layer: 'broom', variant: broom });
     }
-    const animKey = `${dirName}:${action}:${robeColor}:${hatColor}:${wand}:${broom}`;
-    if (view.currentAnim !== animKey) {
-      for (const layer of layers) {
-        layer.sprite.play(heroTextureKey(gender, layer.layer, layer.variant, dirName, action));
+    const priority = id === worldStore.playerId ? CONTENT_PRIORITY.localHero : CONTENT_PRIORITY.remoteHero;
+    for (const layer of layers) {
+      const key = heroTextureKey(gender, layer.layer, layer.variant, dirName, action);
+      this.content.ensure(heroSpriteSheetContent(
+        gender,
+        layer.layer,
+        layer.variant,
+        dirName,
+        action,
+        priority,
+      ));
+      if (this.anims.exists(key)) {
+        layer.sprite.setVisible(true);
+        if (layer.sprite.anims.currentAnim?.key !== key) layer.sprite.play(key);
+      } else {
+        setHeroFallback(layer.sprite, layer.layer, layer.variant === 'base' ? robeColor : layer.variant, dirName, action === 'walk');
       }
-      view.currentAnim = animKey;
     }
-    view.broomLayer.setVisible(action === 'broom' && Boolean(broom));
+    const broomReady = action === 'broom' && Boolean(broom)
+      && this.anims.exists(heroTextureKey(gender, 'broom', broom, dirName, action));
+    view.broomLayer.setVisible(broomReady);
     if (action === 'broom') {
       view.shadow.setAlpha(0.38).setScale(1.15, 0.78).setPosition(0, 7);
     } else if (action === 'death') {
@@ -1159,13 +1175,10 @@ export class WorldScene extends Phaser.Scene {
       activeIds.add(id);
       const position = vec2OrZero(enemy.position);
       const definition = resolveEnemyDefinition(enemy.enemyKind);
-      const textureKind = this.anims.exists(enemyTextureKey(enemy.enemyKind, 'left', 'idle'))
-        ? enemy.enemyKind
-        : 'thorn_wolf';
       let view = this.enemyViews.get(id);
       if (!view) {
         const shadow = createGroundShadow(this, definition.boss ? 76 : 50, definition.boss ? 20 : 15);
-        const sprite = this.add.sprite(0, 0, enemyTextureKey(textureKind, 'left', 'idle'), 0)
+        const sprite = this.add.sprite(0, 0, ATLAS_KEY, 'decor_snowman')
           .setOrigin(0.5, 0.82)
           .setScale(definition.scale);
         const nameText = this.add.text(0, definition.boss ? -82 : -66, definition.displayName, {
@@ -1201,9 +1214,11 @@ export class WorldScene extends Phaser.Scene {
       const textureDirection = enemy.direction === Direction.UP ? 'up'
         : enemy.direction === Direction.DOWN ? 'down'
           : enemy.direction === Direction.RIGHT ? 'right' : 'left';
-      const signature = `${textureKind}:${textureDirection}:${animation}:${enemy.animationStartedServerTick}`;
-      if (view.animationSignature !== signature) {
-        view.sprite.play(enemyTextureKey(textureKind, textureDirection, animation));
+      const animationKey = enemyTextureKey(enemy.enemyKind, textureDirection, animation);
+      this.content.ensure(enemySpriteSheetContent(enemy.enemyKind, textureDirection, animation));
+      const signature = `${enemy.enemyKind}:${textureDirection}:${animation}:${enemy.animationStartedServerTick}`;
+      if (this.anims.exists(animationKey) && view.animationSignature !== signature) {
+        view.sprite.play(animationKey);
         view.animationSignature = signature;
       }
 
@@ -2002,6 +2017,7 @@ export class WorldScene extends Phaser.Scene {
     this.unsubscribers.length = 0;
     this.scale.off('resize', this.onResize, this);
     this.inputController?.destroy();
+    this.content?.destroy();
     this.outdoor?.destroy();
     this.forestStubs?.destroy();
     this.interiorRenderer?.destroy();
@@ -2031,6 +2047,36 @@ export class WorldScene extends Phaser.Scene {
       view.shadow.destroy();
     }
     this.lootViews.clear();
+  }
+}
+
+function heroFallbackFrame(layer: HeroLayer, variant: string, direction: HeroDirection): string {
+  const prefix = layer === 'hat' ? 'char_hat' : 'char_body';
+  return `${prefix}_${variant}_${direction}_idle`;
+}
+
+function setHeroFallback(
+  sprite: Phaser.GameObjects.Sprite,
+  layer: HeroLayer,
+  variant: string,
+  direction: HeroDirection,
+  walking: boolean,
+): void {
+  if (layer === 'wand' || layer === 'broom') {
+    sprite.setVisible(false);
+    return;
+  }
+  sprite.setVisible(true);
+  const fallbackLayer = layer === 'hat' ? 'hat' : 'body';
+  if (walking) {
+    const key = `walk_${fallbackLayer}_${variant}_${direction}`;
+    if (sprite.anims.currentAnim?.key !== key) sprite.play(key);
+    return;
+  }
+  const frame = heroFallbackFrame(layer, variant, direction);
+  if (sprite.texture.key !== ATLAS_KEY || sprite.frame.name !== frame) {
+    sprite.stop();
+    sprite.setTexture(ATLAS_KEY, frame);
   }
 }
 
@@ -2131,6 +2177,13 @@ export function createPhaserGameConfig(
     },
     input: {
       activePointers: 3,
+    },
+    loader: {
+      maxParallelDownloads: 4,
+      maxRetries: 2,
+      timeout: 12_000,
+      imageLoadType: 'HTMLImageElement',
+      crossOrigin: import.meta.env.VITE_CDN_URL ? 'anonymous' : undefined,
     },
     scene,
     callbacks: {

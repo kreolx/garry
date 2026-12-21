@@ -283,7 +283,7 @@ class HogsmeadeApp {
     this.phaserGame = new Phaser.Game(createPhaserGameConfig(
       this.gameContainer,
       this.settings,
-      [new BootScene(), this.worldScene],
+      [new BootScene(profile), this.worldScene],
     ));
 
     realtimeClient.connect({ preferredInstanceId: auth.preferredInstanceId });

@@ -1,3 +1,4 @@
+import { contentUrl, fetchContent } from '../game/content';
 import { ClientSettings } from '../settings';
 
 export type SfxName =
@@ -199,9 +200,18 @@ export class AudioManager {
       return;
     }
     try {
-      this.music = new Audio(BACKGROUND_MUSIC_URL);
+      const primaryUrl = contentUrl(BACKGROUND_MUSIC_URL);
+      const music = new Audio(primaryUrl);
+      let originFallback = false;
+      music.onerror = () => {
+        if (originFallback || primaryUrl === BACKGROUND_MUSIC_URL || this.music !== music) return;
+        originFallback = true;
+        music.src = BACKGROUND_MUSIC_URL;
+        void music.play().catch(() => undefined);
+      };
+      this.music = music;
       this.music.loop = true;
-      this.music.preload = 'auto';
+      this.music.preload = 'none';
       this.syncMusicVolume();
       void this.music.play().catch(() => undefined);
     } catch {
@@ -219,7 +229,7 @@ export class AudioManager {
     const urls = new Set<string>(Object.values(SFX_SAMPLE_URLS));
     for (const url of urls) {
       if (this.sampleBuffers.has(url) || this.sampleLoads.has(url)) continue;
-      const load = fetch(url)
+      const load = fetchContent(url)
         .then((response) => {
           if (!response.ok) throw new Error(`Audio sample request failed: ${response.status}`);
           return response.arrayBuffer();
