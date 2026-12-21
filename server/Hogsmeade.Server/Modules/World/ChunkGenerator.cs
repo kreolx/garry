@@ -771,9 +771,11 @@ public sealed class ChunkGenerator : IChunkGenerator
     {
         bestX = -1;
         bestY = -1;
-        var bestScore = float.NegativeInfinity;
+        var bestScore = float.PositiveInfinity;
         var minNpcDistanceSq = minNpcDistance * minNpcDistance;
         var minSpawnDistanceSq = minSpawnDistance * minSpawnDistance;
+        var centerX = width * WorldMath.TileSizePx / 2f;
+        var centerY = height * WorldMath.TileSizePx / 2f;
 
         for (var x = 0; x < width; x++)
         {
@@ -838,9 +840,12 @@ public sealed class ChunkGenerator : IChunkGenerator
                     continue;
                 }
 
-                if (spawnDistanceSq > bestScore)
+                var centerDx = cx - centerX;
+                var centerDy = cy - centerY;
+                var centerDistanceSq = centerDx * centerDx + centerDy * centerDy;
+                if (centerDistanceSq < bestScore)
                 {
-                    bestScore = spawnDistanceSq;
+                    bestScore = centerDistanceSq;
                     bestX = x;
                     bestY = y;
                 }

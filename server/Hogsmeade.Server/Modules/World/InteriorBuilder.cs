@@ -89,7 +89,7 @@ internal static class InteriorBuilder
 
         var keeperX = barOnLeft ? 4 : 11;
         var barkeeperName = BuildingCatalog.PickBarkeeper(variant);
-        ctx.AddNpc("npc_barkeeper", barkeeperName.Value, barkeeperName.Gender, "barkeeper", keeperX, 1, Direction.Down,
+        ctx.AddNpc("npc_barkeeper", barkeeperName.Value, barkeeperName.Gender, "barkeeper", keeperX, 2, Direction.Down,
             $"dlg_{ctx.Interior.BuildingId}_barkeeper");
 
         var leftTableX = 2;
@@ -124,7 +124,8 @@ internal static class InteriorBuilder
     {
         var counterLeft = variant == 0 ? 1 : ctx.Width - 5;
         var keeperX = counterLeft + 2;
-        ctx.AddFurniture("shop_counter", counterLeft, 2, 4, 1);
+        ctx.AddFurniture("shop_counter", counterLeft, 2, 2, 1);
+        ctx.AddFurniture("shop_counter", counterLeft + 3, 2, 1, 1);
 
         var mainShelfX = variant == 0 ? ctx.Width - 4 : 1;
         ctx.AddFurniture("shelf", mainShelfX, 1, 3, 1);
@@ -136,7 +137,7 @@ internal static class InteriorBuilder
         ctx.AddDecor("lamp", ctx.Width / 2, 1, 1, 1, solid: false);
 
         var shopkeeperName = BuildingCatalog.PickShopkeeper(ref stream);
-        ctx.AddNpc("npc_shopkeeper", shopkeeperName.Value, shopkeeperName.Gender, "shopkeeper", keeperX, 1,
+        ctx.AddNpc("npc_shopkeeper", shopkeeperName.Value, shopkeeperName.Gender, "shopkeeper", keeperX, 2,
             Direction.Down, $"dlg_{ctx.Interior.BuildingId}_shopkeeper");
 
         AddSeat(ctx, ctx.Width / 2 + 2, 7, Direction.Left);
