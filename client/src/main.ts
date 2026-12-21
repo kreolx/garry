@@ -30,7 +30,7 @@ import { MagicModal } from './ui/magicModal';
 import { DuelPanel } from './ui/duelPanel';
 import { ProfileSetupScreen } from './ui/profileSetupScreen';
 import { OnboardingHints, type OnboardingHintTarget } from './ui/onboardingHints';
-import { areHintsSeen, isTutorialDone, markHintsSeen, markTutorialDone } from './game/tutorial';
+import { areHintsSeen, GUIDE_NPC, isTutorialDone, markHintsSeen, markTutorialDone } from './game/tutorial';
 
 class HogsmeadeApp {
   private readonly gameContainer: HTMLElement;
@@ -70,6 +70,7 @@ class HogsmeadeApp {
   private unsubscribeFirstChunk: (() => void) | null = null;
   private onboardingHints: OnboardingHints | null = null;
   private onboardingTimer = 0;
+  private tutorialDialogueTimer = 0;
   private onboardingStarted = false;
   private touchRoot: HTMLElement | null = null;
   private readonly isTouch = detectTouchDevice();
@@ -228,6 +229,7 @@ class HogsmeadeApp {
         if (!isTutorialDone()) {
           const tutorialScene = scene as WorldScene & { spawnTutorialNpc?: () => void };
           tutorialScene.spawnTutorialNpc?.();
+          this.scheduleTutorialDialogue();
         }
         this.scheduleOnboardingHints(modalRoot);
         this.clearSplashWait();
@@ -355,6 +357,14 @@ class HogsmeadeApp {
     this.yooKassaModal?.resumePendingOrder();
   }
 
+  private scheduleTutorialDialogue(): void {
+    this.tutorialDialogueTimer = window.setTimeout(() => {
+      this.tutorialDialogueTimer = 0;
+      if (!this.uiRoot.isConnected) return;
+      this.dialogue?.open(GUIDE_NPC);
+    }, 800);
+  }
+
   private scheduleOnboardingHints(modalRoot: HTMLElement): void {
     if (this.onboardingStarted || areHintsSeen()) return;
     this.onboardingStarted = true;
@@ -466,6 +476,10 @@ class HogsmeadeApp {
     if (this.onboardingTimer) {
       window.clearTimeout(this.onboardingTimer);
       this.onboardingTimer = 0;
+    }
+    if (this.tutorialDialogueTimer) {
+      window.clearTimeout(this.tutorialDialogueTimer);
+      this.tutorialDialogueTimer = 0;
     }
     this.onboardingHints?.destroy();
     this.onboardingHints = null;
