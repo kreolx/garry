@@ -356,6 +356,7 @@ function buildCharacters(atlas: WinterAtlas): void {
     ['npc_patron', '#374151', '#d1d5db', '#1f2937'],
     ['npc_villager', '#1e40af', '#dbeafe', '#1e3a8a'],
     ['npc_spell_teacher', '#6d28d9', '#fef08a', '#4c1d95'],
+    ['npc_guide', '#b45309', '#fef3c7', '#7c2d12'],
   ];
   for (const [key, coat, apron, hat] of npcConfigs) {
     atlas.add(key, 32, 48, (ctx, ox, oy) => {

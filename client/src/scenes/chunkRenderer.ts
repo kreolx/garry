@@ -153,6 +153,7 @@ export function npcTextureFrame(role: string): string {
     case 'resident': return 'npc_resident';
     case 'patron': return 'npc_patron';
     case 'spell_teacher': return 'npc_spell_teacher';
+    case 'guide': return 'npc_guide';
     default: return 'npc_villager';
   }
 }

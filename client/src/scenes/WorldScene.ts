@@ -15,6 +15,7 @@ import { resolveLocalAppearance, type ResolvedAppearance } from '../game/cosmeti
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
 import { isPlayableChunk } from '../game/worldTopology';
+import { GUIDE_NPC, GUIDE_ROLE } from '../game/tutorial';
 import { resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
@@ -166,6 +167,9 @@ export class WorldScene extends Phaser.Scene {
   private readonly enemyViews = new Map<string, EnemyView>();
   private readonly heroAttackUntil = new Map<string, number>();
   private readonly outdoorNpcs = new Map<string, NpcView>();
+  private tutorialNpc: NpcView | null = null;
+  private tutorialNpcLeaving = false;
+  private tutorialTween: Phaser.Tweens.Tween | null = null;
   private readonly outdoorNpcLastUsedAt = new Map<string, number>();
   private readonly desiredOutdoorNpcs = new Map<string, DesiredOutdoorNpc>();
   private readonly pendingOutdoorNpcs = new Set<string>();
@@ -504,7 +508,8 @@ export class WorldScene extends Phaser.Scene {
 
   performInteraction(): void {
     const target = this.currentTarget;
-    if (!target || !realtimeClient.isConnected) return;
+    if (!target) return;
+    if (!realtimeClient.isConnected && target.npc?.role !== GUIDE_ROLE) return;
     this.audio.unlock();
     switch (target.type) {
       case 'door':
@@ -530,7 +535,9 @@ export class WorldScene extends Phaser.Scene {
         break;
       case 'npc':
         if (target.npc) {
-          realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
+          if (target.npc.role !== GUIDE_ROLE) {
+            realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
+          }
           this.hooks.onNpcDialogue(target.npc);
         }
         break;
@@ -541,6 +548,75 @@ export class WorldScene extends Phaser.Scene {
         realtimeClient.sendInteraction(target.id, InteractionKind.PICKUP_LOOT);
         break;
     }
+  }
+
+  public spawnTutorialNpc(): void {
+    if (this.tutorialNpc) return;
+    this.tutorialNpcLeaving = false;
+    const view = createNpcView(this, GUIDE_NPC, this.atlas, '');
+    this.tutorialNpc = view;
+    const visible = !worldStore.interiorId;
+    view.sprite.setVisible(visible);
+    view.label.setVisible(visible);
+  }
+
+  public completeTutorialNpc(): void {
+    const view = this.tutorialNpc;
+    if (!view || this.tutorialNpcLeaving) return;
+    this.tutorialNpcLeaving = true;
+    view.label.setVisible(false);
+
+    const startX = view.sprite.x;
+    const startY = view.sprite.y;
+    let target: { x: number; y: number } | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const key of this.desiredChunkKeys) {
+      const comma = key.indexOf(',');
+      const entry = realtimeClient.chunkCache.peek(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
+      if (!entry) continue;
+      for (const building of entry.descriptor.buildings) {
+        if (building.style !== BuildingStyle.HOUSE || !building.footprint) continue;
+        const cx = building.footprint.x + building.footprint.width / 2;
+        const cy = building.footprint.y + building.footprint.height / 2;
+        const dist = Math.hypot(cx - startX, cy - startY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          target = { x: cx, y: cy };
+        }
+      }
+    }
+
+    const finish = (): void => {
+      this.tutorialTween = null;
+      if (this.tutorialNpc === view) {
+        destroyNpcView(this, view);
+        this.tutorialNpc = null;
+      }
+      this.tutorialNpcLeaving = false;
+    };
+
+    if (!target) {
+      this.tutorialTween = this.tweens.add({
+        targets: view.sprite,
+        alpha: 0,
+        duration: 600,
+        onComplete: finish,
+      });
+      return;
+    }
+
+    view.sprite.setFlipX(target.x < startX);
+    this.tutorialTween = this.tweens.add({
+      targets: view.sprite,
+      x: target.x,
+      y: target.y,
+      duration: 1200,
+      ease: 'Sine.easeInOut',
+      onUpdate: () => {
+        if (view.sprite.active) view.sprite.setDepth(worldDepth(view.sprite.y));
+      },
+      onComplete: finish,
+    });
   }
 
   playConsumeEffect(effectKey: string, displayText: string, durationSeconds: number): void {
@@ -715,6 +791,13 @@ export class WorldScene extends Phaser.Scene {
         && this.isOutdoorChunkReady(desired.chunkKey);
       if (view.sprite.visible !== show) view.sprite.setVisible(show);
       if (view.label.visible !== show) view.label.setVisible(show);
+    }
+    const guide = this.tutorialNpc;
+    if (guide) {
+      const show = !indoors;
+      if (guide.sprite.visible !== show) guide.sprite.setVisible(show);
+      const showLabel = show && !this.tutorialNpcLeaving;
+      if (guide.label.visible !== showLabel) guide.label.setVisible(showLabel);
     }
   }
 
@@ -1338,6 +1421,10 @@ export class WorldScene extends Phaser.Scene {
       npc.sprite.setVisible(false);
       npc.label.setVisible(false);
     }
+    if (this.tutorialNpc) {
+      this.tutorialNpc.sprite.setVisible(false);
+      this.tutorialNpc.label.setVisible(false);
+    }
     const building = this.findBuildingStyle(interior.buildingId);
     const info = this.interiorRenderer.show(interior, building);
     this.currentInteriorSize = { width: info.width, height: info.height };
@@ -1566,6 +1653,23 @@ export class WorldScene extends Phaser.Scene {
           x: np.x,
           y: np.y,
           npc: view.descriptor,
+        };
+      }
+    }
+
+    const guide = this.tutorialNpc;
+    if (guide && guide.sprite.visible && guide.label.visible) {
+      const gp = vec2OrZero(GUIDE_NPC.position);
+      const dist = Math.hypot(gp.x - pos.x, gp.y - pos.y);
+      if (dist < bestNpcDist) {
+        bestNpcDist = dist;
+        bestNpc = {
+          type: 'npc',
+          id: GUIDE_NPC.npcId,
+          label: 'Поговорить: ' + GUIDE_NPC.displayName,
+          x: gp.x,
+          y: gp.y,
+          npc: GUIDE_NPC,
         };
       }
     }
@@ -1908,6 +2012,15 @@ export class WorldScene extends Phaser.Scene {
     this.enemyViews.clear();
     for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
     this.outdoorNpcs.clear();
+    if (this.tutorialTween) {
+      this.tutorialTween.stop();
+      this.tutorialTween = null;
+    }
+    if (this.tutorialNpc) {
+      destroyNpcView(this, this.tutorialNpc);
+      this.tutorialNpc = null;
+    }
+    this.tutorialNpcLeaving = false;
     this.outdoorNpcLastUsedAt.clear();
     this.desiredOutdoorNpcs.clear();
     this.pendingOutdoorNpcs.clear();

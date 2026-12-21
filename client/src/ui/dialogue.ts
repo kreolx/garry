@@ -3,6 +3,7 @@ import { NpcDescriptor } from '../generated/game';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
 import { AudioManager } from '../audio/audio';
+import { TUTORIAL_STEPS } from '../game/tutorial';
 import { button, clear, el } from './dom';
 
 const DIALOGUES: Record<string, string[]> = {
@@ -42,16 +43,19 @@ export class NpcDialogue {
   private readonly root: HTMLElement;
   private readonly audio: AudioManager;
   private readonly onOpenShop: () => void;
+  private readonly onTutorialComplete?: () => void;
   private activeNpc: NpcDescriptor | null = null;
   private lineIndex = 0;
+  private tutorialStepIndex = 0;
   private box: HTMLElement | null = null;
   private textNode: HTMLElement | null = null;
   private buyPending = false;
 
-  constructor(root: HTMLElement, audio: AudioManager, onOpenShop: () => void) {
+  constructor(root: HTMLElement, audio: AudioManager, onOpenShop: () => void, onTutorialComplete?: () => void) {
     this.root = root;
     this.audio = audio;
     this.onOpenShop = onOpenShop;
+    this.onTutorialComplete = onTutorialComplete;
   }
 
   get isOpen(): boolean {
@@ -62,6 +66,11 @@ export class NpcDialogue {
     this.close();
     this.activeNpc = npc;
     this.lineIndex = 0;
+
+    if (npc.role === 'guide') {
+      this.openTutorial(npc);
+      return;
+    }
 
     const box = el('div', 'dialogue-box');
     box.setAttribute('role', 'dialog');
@@ -95,6 +104,43 @@ export class NpcDialogue {
     box.append(actions);
     this.box = box;
     this.root.append(box);
+  }
+
+  private openTutorial(npc: NpcDescriptor): void {
+    this.tutorialStepIndex = 0;
+    const box = el('div', 'dialogue-box');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', `Диалог с ${npc.displayName}`);
+    box.append(el('div', 'dialogue-box__name', `${npc.displayName} · ${roleLabel(npc.role)}`));
+    this.textNode = el('div', 'dialogue-box__text');
+    box.append(this.textNode);
+    const actions = el('div', 'dialogue-box__actions');
+    const nextBtn = button('Понятно', 'btn btn--primary', () => {
+      this.tutorialStepIndex += 1;
+      if (this.tutorialStepIndex >= TUTORIAL_STEPS.length) {
+        this.onTutorialComplete?.();
+        this.close();
+        return;
+      }
+      this.renderTutorialStep();
+    });
+    nextBtn.dataset.testid = 'dialogue-tutorial-next';
+    actions.append(nextBtn);
+    box.append(actions);
+    this.box = box;
+    this.renderTutorialStep();
+    this.root.append(box);
+  }
+
+  private renderTutorialStep(): void {
+    if (!this.textNode) return;
+    const step = TUTORIAL_STEPS[this.tutorialStepIndex];
+    clear(this.textNode);
+    if (!step) return;
+    const title = el('strong', '', step.title);
+    title.style.display = 'block';
+    title.style.marginBottom = '4px';
+    this.textNode.append(title, el('div', '', step.text));
   }
 
   private appendTeacherSpells(actions: HTMLElement, npc: NpcDescriptor): void {
@@ -173,6 +219,7 @@ function roleLabel(role: string): string {
     case 'resident': return 'Житель';
     case 'patron': return 'Посетитель';
     case 'spell_teacher': return 'Профессор заклинаний';
+    case 'guide': return 'Наставник';
     default: return 'Житель деревни';
   }
 }
