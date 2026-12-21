@@ -230,16 +230,17 @@ public sealed class RealtimeMagicTests
         var stupefyResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "cast-stupefy");
         Assert.True(stupefyResult.Success, $"{stupefyResult.ErrorCode}: {stupefyResult.Message}");
         var stupefyEffect = await WaitForSpellEffectAsync(bob, effect => effect.SpellId == "stupefy" && effect.OwnerPlayerId == alice.PlayerId);
-        Assert.Equal(bob.PlayerId, stupefyEffect.TargetPlayerId);
+        Assert.Equal(string.Empty, stupefyEffect.TargetPlayerId);
         Assert.Equal("damage_stun", stupefyEffect.EffectKey);
 
-        var damagedSnapshot = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
-            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.HealthCurrent < 100.0), TimeSpan.FromSeconds(10));
-        var damagedTarget = damagedSnapshot.Players.Single(player => player.PlayerId == bob.PlayerId);
-        Assert.Equal(85.0, damagedTarget.HealthCurrent, 6);
-        Assert.Equal(100.0, damagedTarget.HealthMax, 6);
+        var unchangedSnapshot = await bob.WaitForAsync(MessageType.Snapshot, Snapshot.Parser, snapshot =>
+            snapshot.Players.Any(player => player.PlayerId == bob.PlayerId && player.Position.X == 956f && player.Position.Y == 1040f), TimeSpan.FromSeconds(10));
+        var unchangedTarget = unchangedSnapshot.Players.Single(player => player.PlayerId == bob.PlayerId);
+        Assert.Equal(100.0, unchangedTarget.HealthCurrent, 6);
+        Assert.Equal(100.0, unchangedTarget.HealthMax, 6);
 
         await Task.Delay(1600);
+        SetHealth(server, bob.PlayerId, 85.0);
         await alice.SendAsync(MessageType.CastSpell, new CastSpell
         {
             InputSeq = 2,
@@ -578,6 +579,16 @@ public sealed class RealtimeMagicTests
         return buffered is not null
             ? Task.FromResult(buffered)
             : client.WaitForAsync(MessageType.SpellEffect, SpellEffect.Parser, predicate);
+    }
+
+    private static void SetHealth(RealtimeServerFixture server, string playerId, double health)
+    {
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(playerId) ?? throw new InvalidOperationException("Player not found.");
+        lock (player.Gate)
+        {
+            player.HealthCurrent = health;
+        }
     }
 
     private static void PlacePlayer(RealtimeServerFixture server, string playerId, Vector2 position)

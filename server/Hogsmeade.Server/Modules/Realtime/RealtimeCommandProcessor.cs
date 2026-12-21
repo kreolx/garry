@@ -2215,9 +2215,10 @@ public sealed class RealtimeCommandProcessor(
                         }
                     }
                 }
-                else
+                else if (casterDuel is not null)
                 {
                     PlayerRuntimeState? damageTarget = null;
+                    var opponentId = casterDuel.OpponentOf(player.PlayerId);
                     foreach (var candidate in instance.Members.Values)
                     {
                         if (candidate.PlayerId == player.PlayerId)
@@ -2225,15 +2226,7 @@ public sealed class RealtimeCommandProcessor(
                             continue;
                         }
 
-                        if (casterDuel is not null)
-                        {
-                            var opponentId = casterDuel.OpponentOf(player.PlayerId);
-                            if (!string.Equals(candidate.PlayerId, opponentId, StringComparison.Ordinal))
-                            {
-                                continue;
-                            }
-                        }
-                        else if (_duels.TryGetDuelForPlayer(candidate.PlayerId, out _))
+                        if (!string.Equals(candidate.PlayerId, opponentId, StringComparison.Ordinal))
                         {
                             continue;
                         }
@@ -2257,24 +2250,17 @@ public sealed class RealtimeCommandProcessor(
                         using (LockOrderGuard.EnterPlayer(damageTarget.Gate))
                         {
                             var amount = Math.Max(1.0, spell.Power * wand.Power);
-                            if (casterDuel is not null)
+                            var next = damageTarget.HealthCurrent - amount;
+                            if (next <= 1.0)
                             {
-                                var next = damageTarget.HealthCurrent - amount;
-                                if (next <= 1.0)
-                                {
-                                    damageTarget.HealthCurrent = 1.0;
-                                    duelVictory = casterDuel;
-                                    duelWinner = player;
-                                    duelLoser = damageTarget;
-                                }
-                                else
-                                {
-                                    damageTarget.HealthCurrent = next;
-                                }
+                                damageTarget.HealthCurrent = 1.0;
+                                duelVictory = casterDuel;
+                                duelWinner = player;
+                                duelLoser = damageTarget;
                             }
                             else
                             {
-                                damageTarget.HealthCurrent = Math.Max(0.0, damageTarget.HealthCurrent - amount);
+                                damageTarget.HealthCurrent = next;
                             }
 
                             damageTarget.NeedsWorldSync = true;
