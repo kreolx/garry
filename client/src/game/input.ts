@@ -78,27 +78,6 @@ export class GameInputController {
     return { ...this.clearTargetWorldPos };
   }
 
-  getDiagnostics(): Record<string, unknown> {
-    const down: string[] = [];
-    for (const [name, key] of Object.entries(this.keys)) {
-      if (key?.isDown) down.push(name);
-    }
-    return {
-      enabled: this.enabled,
-      clearHeld: this.clearHeld,
-      mouseClearHeld: this.mouseClearHeld,
-      interactQueued: this.interactQueued,
-      throwQueued: this.throwQueued,
-      mouseThrowHeld: this.mouseThrowHeld,
-      snowballCooldownRemainingMs: this.snowballCooldown.remainingMs(performance.now()),
-      selectedSpellId: worldStore.selectedSpellId,
-      spellCooldownRemainingMs: Math.max(0, Math.ceil((this.lastSpellCastAtMsBySpell.get(worldStore.selectedSpellId) ?? Number.NEGATIVE_INFINITY) + this.selectedSpellCooldownMs() - performance.now())),
-      joystick: { x: this.joystickX, y: this.joystickY },
-      keysDown: down,
-      lastSentAgeMs: Number.isFinite(this.lastSentAtMs) ? Math.round(performance.now() - this.lastSentAtMs) : null,
-    };
-  }
-
   constructor(scene: Phaser.Scene, callbacks: InputCallbacks, autoTarget = false) {
     this.scene = scene;
     this.callbacks = callbacks;

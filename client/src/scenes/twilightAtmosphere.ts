@@ -52,24 +52,6 @@ export interface ScreenSpaceTransform {
   scale: number;
 }
 
-export interface AtmosphereObjectDiagnostics {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  displayWidth: number;
-  displayHeight: number;
-  scaleX: number;
-  scaleY: number;
-  visible: boolean;
-}
-
-export interface AtmosphereDiagnostics {
-  overlay: AtmosphereObjectDiagnostics | null;
-  fogFar: AtmosphereObjectDiagnostics | null;
-  fogNear: AtmosphereObjectDiagnostics | null;
-}
-
 /**
  * Computes the local position, display size and inverse scale needed for a
  * scrollFactor(0), origin-(0,0) object to cover the camera viewport exactly
@@ -105,23 +87,6 @@ export function computeScreenSpaceTransform(
     displayWidth,
     displayHeight,
     scale: 1 / safeZoom,
-  };
-}
-
-function snapshotObject(
-  object: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite | null,
-): AtmosphereObjectDiagnostics | null {
-  if (!object) return null;
-  return {
-    x: object.x,
-    y: object.y,
-    width: object.width,
-    height: object.height,
-    displayWidth: object.displayWidth,
-    displayHeight: object.displayHeight,
-    scaleX: object.scaleX,
-    scaleY: object.scaleY,
-    visible: object.visible,
   };
 }
 
@@ -174,14 +139,6 @@ export class TwilightAtmosphere {
   resize(width: number, height: number): void {
     if (this.destroyed) return;
     this.syncTransform(width, height);
-  }
-
-  getDiagnostics(): AtmosphereDiagnostics {
-    return {
-      overlay: snapshotObject(this.overlay),
-      fogFar: snapshotObject(this.fogFar),
-      fogNear: snapshotObject(this.fogNear),
-    };
   }
 
   update(timeMs: number, dtSeconds: number, indoors: boolean): void {

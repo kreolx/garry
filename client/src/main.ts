@@ -2,7 +2,6 @@ import Phaser from 'phaser';
 import './ui/styles.css';
 import { AudioManager } from './audio/audio';
 import { worldStore } from './game/worldStore';
-import { getDiagnostics, registerSceneDiagnosticsProvider } from './game/diagnostics';
 import { realtimeClient } from './net/connection';
 import { api } from './net/http';
 import type { AuthConfigDto, PlayerProfileDto, SessionInfo } from './net/http';
@@ -272,7 +271,6 @@ class HogsmeadeApp {
     hud.mount();
     hud.setTouchMode(this.isTouch);
 
-    registerSceneDiagnosticsProvider(() => this.worldScene?.getSceneDiagnostics() ?? {});
     this.phaserGame = new Phaser.Game(createPhaserGameConfig(
       this.gameContainer,
       this.settings,
@@ -460,7 +458,6 @@ class HogsmeadeApp {
 
   private teardownGame(): void {
     this.gameGeneration += 1;
-    registerSceneDiagnosticsProvider(null);
     this.clearSplashWait();
     if (this.hudTimer) {
       clearInterval(this.hudTimer);
@@ -517,12 +514,6 @@ function emptyAuthConfig(): AuthConfigDto {
     captchaRequired: false,
   };
 }
-
-(window as unknown as Record<string, unknown>).__hogsmeade = {
-  worldStore,
-  realtimeClient,
-  getDiagnostics,
-};
 
 void initVkMiniApp();
 registerServiceWorker();
