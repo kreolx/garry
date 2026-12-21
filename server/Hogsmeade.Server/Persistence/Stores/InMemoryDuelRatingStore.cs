@@ -66,6 +66,25 @@ public sealed class InMemoryDuelRatingStore : IDuelRatingStore
         }
     }
 
+    public Task<DuelRatingRecord> AddRatingAsync(
+        string playerId,
+        string displayName,
+        int delta,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            var record = EnsureLocked(playerId, displayName);
+            record = record with
+            {
+                Rating = record.Rating + delta,
+            };
+            _ratings[playerId] = record;
+            return Task.FromResult(record);
+        }
+    }
+
     private DuelRatingRecord EnsureLocked(string playerId, string displayName)
     {
         if (!_ratings.TryGetValue(playerId, out var record))

@@ -6,7 +6,6 @@ import { button, clear, el, formatNumber, setHidden } from './dom';
 import { isFullscreenActive, isFullscreenSupported, toggleFullscreen } from './fullscreen';
 
 export interface HudActions {
-  onOpenShop: () => void;
   onOpenInventory: () => void;
   onOpenWardrobe: () => void;
   onOpenGames: () => void;
@@ -32,8 +31,10 @@ export class Hud {
   private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
-  private activeSpellIcon!: HTMLElement;
-  private activeSpellName!: HTMLElement;
+  private spellBarSlots: HTMLButtonElement[] = [];
+  private spellIcons: HTMLSpanElement[] = [];
+  private spellCooldownOverlays: HTMLDivElement[] = [];
+  private cooldownRaf = 0;
   private spellButton?: HTMLButtonElement;
   private fullscreenButton?: HTMLButtonElement;
   private promptBox!: HTMLElement;
@@ -57,6 +58,10 @@ export class Hud {
   private lastInstanceNoticeHidden: boolean | null = null;
   private lastGalleonsText = '';
   private lastTicketsText = '';
+  private downedAtMs: number | null = null;
+  private downedOverlay: HTMLElement | null = null;
+  private downedCountEl: HTMLElement | null = null;
+  private lastDownedCountText = '';
   private readonly onFullscreenChange = (): void => {
     this.refreshFullscreenButton();
   };
@@ -72,6 +77,10 @@ export class Hud {
     this.destroyed = false;
     this.walletEl = null;
     this.paymentButton = null;
+    this.downedAtMs = null;
+    this.downedOverlay = null;
+    this.downedCountEl = null;
+    this.lastDownedCountText = '';
     const hud = el('div', 'hud');
 
     const topLeft = el('div', 'hud-top-left');
@@ -120,16 +129,29 @@ export class Hud {
     topRight.append(hudWallet);
 
     const bottom = el('div', 'hud-bottom');
-    const spellBar = el('div', 'hud-spell-bar');
-    const activeSpell = el('div', 'hud-active-spell');
-    activeSpell.dataset.testid = 'hud-active-spell';
-    this.activeSpellIcon = el('span', 'hud-active-spell__icon', '✨');
-    this.activeSpellIcon.setAttribute('aria-hidden', 'true');
-    const activeSpellBody = el('div', 'hud-active-spell__body');
-    const activeSpellCaption = el('span', 'hud-active-spell__caption', 'Активное заклинание');
-    this.activeSpellName = el('span', 'hud-active-spell__name', 'Не выбрано');
-    activeSpellBody.append(activeSpellCaption, this.activeSpellName);
-    activeSpell.append(this.activeSpellIcon, activeSpellBody);
+    const spellBar = el('div', 'hud-spellbar');
+    spellBar.dataset.testid = 'hud-spellbar';
+    this.spellBarSlots = [];
+    this.spellIcons = [];
+    this.spellCooldownOverlays = [];
+    for (let i = 0; i < worldStore.SPELL_BAR_SIZE; i += 1) {
+      const index = i;
+      const slot = button('', 'hud-spellbar__slot', () => {
+        if ((worldStore.spellBar[index] || '') !== '') {
+          worldStore.selectBarSlot(index);
+        } else {
+          this.actions.onOpenSpells();
+        }
+      });
+      slot.dataset.testid = `hud-spellbar-slot-${index}`;
+      const icon = el('span', 'hud-spellbar__icon');
+      const cooldown = el('div', 'hud-spellbar__cooldown');
+      slot.append(icon, cooldown);
+      this.spellIcons.push(icon);
+      this.spellCooldownOverlays.push(cooldown);
+      spellBar.append(slot);
+      this.spellBarSlots.push(slot);
+    }
 
     this.spellButton = button('', 'btn hud-spell-btn', () => this.actions.onOpenSpells());
     const spellIcon = el('span', 'hud-nav__icon', '📖');
@@ -138,11 +160,10 @@ export class Hud {
     this.spellButton.dataset.testid = 'hud-spells';
     this.spellButton.setAttribute('aria-label', 'Книга заклинаний');
     this.spellButton.title = 'Книга заклинаний';
-    spellBar.append(activeSpell, this.spellButton);
+    spellBar.append(this.spellButton);
 
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, string, () => void]> = [
-      ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
       ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
       ['🗺️', 'Карта', 'hud-map', () => this.actions.onOpenMap()],
@@ -171,7 +192,7 @@ export class Hud {
       document.addEventListener('fullscreenchange', this.onFullscreenChange);
       this.refreshFullscreenButton();
     }
-    bottom.append(spellBar, nav);
+    bottom.append(nav);
 
     this.effectsBox = el('div', 'hud-effects');
     this.promptBox = el('div', 'hud-prompt');
@@ -186,7 +207,7 @@ export class Hud {
 
     this.toastStack = el('div', 'toast-stack');
 
-    hud.append(topLeft, topRight, this.effectsBox, bottom, this.promptBox, this.toastStack);
+    hud.append(topLeft, topRight, this.effectsBox, spellBar, bottom, this.promptBox, this.toastStack);
     this.root.append(hud);
     if (this.actions.paymentsLabel) {
       this.setPayments(this.actions.paymentsLabel, this.actions.paymentsTestId);
@@ -198,6 +219,7 @@ export class Hud {
       worldStore.on('wallet', () => this.refreshWallet()),
       worldStore.on('magic', () => this.refreshMagic()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
+      worldStore.on('spell-bar', () => this.refreshMagic()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
         if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
@@ -236,6 +258,7 @@ export class Hud {
     this.refreshInstance();
     this.refreshWallet();
     this.refreshMagic();
+    this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
   }
 
   private refreshFullscreenButton(): void {
@@ -245,13 +268,47 @@ export class Hud {
     this.fullscreenButton.title = label;
   }
 
+  private readonly cooldownFrame = (): void => {
+    if (this.destroyed) return;
+    const now = performance.now();
+    for (let i = 0; i < this.spellBarSlots.length; i += 1) {
+      const overlay = this.spellCooldownOverlays[i];
+      if (!overlay) continue;
+      const spellId = worldStore.spellBar[i] || '';
+      const cd = spellId ? worldStore.getSpellCooldown(spellId) : null;
+      if (cd && now < cd.endsAt) {
+        const total = Math.max(1, cd.endsAt - cd.startedAt);
+        const frac = Math.min(1, Math.max(0, (cd.endsAt - now) / total));
+        overlay.style.setProperty('--cd', `${frac * 360}deg`);
+        overlay.classList.add('is-active');
+      } else {
+        overlay.classList.remove('is-active');
+      }
+    }
+    this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
+  };
+
   private refreshMagic(): void {
-    const spell = worldStore.getSelectedSpell();
-    const icon = spell ? spell.iconKey : '✨';
-    this.activeSpellIcon.textContent = icon;
-    this.activeSpellName.textContent = spell ? spell.name : 'Не выбрано';
+    const selectedId = worldStore.selectedSpellId;
+    const bar = worldStore.spellBar;
+    for (let i = 0; i < this.spellBarSlots.length; i += 1) {
+      const slot = this.spellBarSlots[i];
+      const spellId = bar[i] || '';
+      const spell = spellId
+        ? worldStore.magic?.spells.find((candidate) => candidate.spellId === spellId && candidate.learned)
+        : undefined;
+      const isActive = Boolean(spell && spell.spellId === selectedId);
+      this.spellIcons[i].textContent = spell ? spell.iconKey : '·';
+      slot.classList.toggle('is-active', isActive);
+      slot.classList.toggle('is-empty', !spell);
+      slot.setAttribute('aria-pressed', String(isActive));
+      const label = spell ? `Заклинание: ${spell.name}` : 'Пустая ячейка';
+      slot.setAttribute('aria-label', label);
+      slot.title = spell ? spell.name : 'Пустая ячейка — открыть книгу заклинаний';
+    }
+    const selected = worldStore.getSelectedSpell();
     if (this.spellButton) {
-      const label = spell ? `Книга заклинаний. Выбрано: ${spell.name}` : 'Книга заклинаний';
+      const label = selected ? `Книга заклинаний. Выбрано: ${selected.name}` : 'Книга заклинаний';
       this.spellButton.setAttribute('aria-label', label);
       this.spellButton.title = label;
     }
@@ -325,6 +382,65 @@ export class Hud {
       }
     }
     this.refreshHealth();
+    this.updateDownedOverlay(now);
+  }
+
+  private ensureDownedOverlay(): void {
+    if (this.downedOverlay) return;
+    const overlay = el('div');
+    overlay.dataset.testid = 'hud-downed';
+    Object.assign(overlay.style, {
+      position: 'fixed',
+      inset: '0',
+      display: 'none',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '10px',
+      background: 'rgba(15, 23, 42, 0.72)',
+      color: '#fef2f2',
+      zIndex: '1000',
+      pointerEvents: 'none',
+      textAlign: 'center',
+      fontFamily: 'system-ui, sans-serif',
+    });
+    const title = el('div', '', 'Вас ранило');
+    title.style.fontSize = '42px';
+    title.style.fontWeight = '800';
+    title.style.textShadow = '0 4px 18px rgba(0, 0, 0, 0.65)';
+    const count = el('div', '', 'Телепортация через 3');
+    count.dataset.testid = 'hud-downed-count';
+    count.style.fontSize = '20px';
+    count.style.color = '#fecaca';
+    overlay.append(title, count);
+    this.root.append(overlay);
+    this.downedOverlay = overlay;
+    this.downedCountEl = count;
+  }
+
+  private updateDownedOverlay(now: number): void {
+    const self = worldStore.selfState;
+    const hasHealth = Boolean(self && Number.isFinite(self.healthMax) && self.healthMax > 0);
+    const downed = hasHealth && (self?.healthCurrent ?? 0) <= 0;
+    if (!downed) {
+      this.downedAtMs = null;
+      if (this.downedOverlay) this.downedOverlay.style.display = 'none';
+      return;
+    }
+    if (this.downedAtMs === null) {
+      this.downedAtMs = now;
+      this.ensureDownedOverlay();
+    }
+    const overlay = this.downedOverlay;
+    if (!overlay) return;
+    overlay.style.display = 'flex';
+    const elapsed = now - this.downedAtMs;
+    const remaining = Math.max(1, Math.ceil((3000 - elapsed) / 1000));
+    const countText = `Телепортация через ${remaining}`;
+    if (this.lastDownedCountText !== countText) {
+      this.lastDownedCountText = countText;
+      if (this.downedCountEl) this.downedCountEl.textContent = countText;
+    }
   }
 
   private refreshHealth(): void {
@@ -417,5 +533,15 @@ export class Hud {
     clear(this.root);
     this.paymentButton = null;
     this.walletEl = null;
+    if (this.cooldownRaf) cancelAnimationFrame(this.cooldownRaf);
+    this.cooldownRaf = 0;
+    this.spellIcons = [];
+    this.spellCooldownOverlays = [];
+    this.spellBarSlots = [];
+    this.spellButton = undefined;
+    this.downedAtMs = null;
+    this.downedOverlay = null;
+    this.downedCountEl = null;
+    this.lastDownedCountText = '';
   }
 }

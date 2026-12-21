@@ -3,8 +3,8 @@ import {
   expect,
   openPlayer,
   getDiag,
-  walkTo,
   grantViaUi,
+  openShopViaBarkeeper,
   saveScreenshot,
   Diagnostics,
 } from './helpers';
@@ -106,24 +106,15 @@ test.describe('Экономика, идемпотентность и мини-и
       await waitForWallet(a.page, '150', '0');
       await a.page.keyboard.press('Escape');
 
-      await walkTo(a.page, { x: 368, y: 816 }, 'xy');
-      await expect.poll(async () => (await getDiag(a.page)).interactionTarget?.id).toBe('door_3_3');
-      await a.page.keyboard.press('e');
-      await expect.poll(async () => (await getDiag(a.page)).self.interiorId).toContain('int_');
+      await openShopViaBarkeeper(a.page);
+      await expect(a.page.getByTestId('shop-buy-butterbeer')).toBeVisible();
 
-      await walkTo(a.page, { x: 240, y: 160 }, 'yx', 4);
-      await walkTo(a.page, { x: 144, y: 112 }, 'yx', 4);
-      await walkTo(a.page, { x: 144, y: 80 }, 'direct', 4);
-      await expect.poll(async () => (await getDiag(a.page)).interactionTarget?.type).toBe('npc');
-      await a.page.keyboard.press('e');
-
-      const buyBeerBtn = a.page.getByRole('button', { name: '🍺 Сливочное пиво (5 гал.)' });
-      await expect(buyBeerBtn).toBeVisible();
-      await buyBeerBtn.click();
-      await expect(a.page.locator('.dialogue-box__text')).toContainText('Вот ваше сливочное пиво!');
+      await a.page.getByTestId('shop-qty-butterbeer').fill('1');
+      await a.page.getByTestId('shop-buy-butterbeer').click();
+      await expect(a.page.getByTestId('toast').filter({ hasText: 'Куплено: Сливочное пиво ×1' }).first()).toBeVisible();
       await waitForWallet(a.page, '145');
-      await saveScreenshot(a.page, '08-desktop-butterbeer-barkeeper');
-      await a.page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await saveScreenshot(a.page, '08-desktop-butterbeer-shop');
+      await a.page.keyboard.press('Escape');
 
       const purchaseKey = crypto.randomUUID();
       const results = await a.page.evaluate(async (key) => {

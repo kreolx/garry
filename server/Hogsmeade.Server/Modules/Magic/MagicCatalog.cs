@@ -48,6 +48,7 @@ public static class MagicCatalog
     public const string StarterWandId = "wand_rowan";
     public const string LightSpellId = "light";
     public const string SnowmanSpellId = "snowman";
+    public const string MeditationSpellId = "meditation";
     public const float MaxTargetDistancePx = 320f;
     public const int MaxActiveEffectsPerInstance = 128;
     public const string CategoryJoke = "joke";
@@ -91,6 +92,7 @@ public static class MagicCatalog
         StarterWandId,
         $"spell_{LightSpellId}",
         $"spell_{SnowmanSpellId}",
+        $"spell_{MeditationSpellId}",
     ];
 
     private static readonly Dictionary<string, SpellDefinition> SpellById =
@@ -179,10 +181,25 @@ public static class MagicCatalog
 
     private static IReadOnlyList<SpellDefinition> BuildSpells()
     {
-        var spells = new List<SpellDefinition>(75)
+        var spells = new List<SpellDefinition>(76)
         {
             Starter(LightSpellId, "Люмос — светлячок", "Над палочкой загорается тёплый светлячок и следует за вами.", "✨", "light", 12, 3),
             Starter(SnowmanSpellId, "Снеговик", "Строит улыбчивого снеговика на выбранной клетке.", "⛄", "snowman", 60, 8),
+            new SpellDefinition(
+                MeditationSpellId,
+                "Медитация",
+                "Восстанавливает 100% маны и здоровья за 30 секунд. Движение или получение урона прерывают медитацию.",
+                "🧘",
+                "meditation",
+                string.Empty,
+                "village",
+                0,
+                35_000,
+                30f,
+                1f,
+                0,
+                0,
+                CategoryHealing),
         };
 
         string[,] learned =

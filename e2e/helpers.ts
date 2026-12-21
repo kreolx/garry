@@ -508,6 +508,24 @@ export async function grantViaUi(page: Page, galleons: number, tickets: number):
   await expect(page.getByTestId('dev-grant-submit')).toBeHidden();
 }
 
+export async function openShopViaBarkeeper(page: Page): Promise<void> {
+  await page.bringToFront();
+  // Enter the tavern if the player is still outdoors.
+  if (!(await getDiag(page)).self.interiorId) {
+    await walkTo(page, { x: 368, y: 816 }, 'xy');
+    await expect.poll(async () => (await getDiag(page)).interactionTarget?.id).toBe('door_3_3');
+    await page.keyboard.press('e');
+    await expect.poll(async () => (await getDiag(page)).self.interiorId).toContain('int_');
+  }
+  // Approach the barkeeper NPC near the top of the tavern interior.
+  await walkTo(page, { x: 240, y: 160 }, 'yx', 4);
+  await walkTo(page, { x: 144, y: 112 }, 'yx', 4);
+  await walkTo(page, { x: 144, y: 80 }, 'direct', 4);
+  await expect.poll(async () => (await getDiag(page)).interactionTarget?.type).toBe('npc');
+  await page.keyboard.press('e');
+  await page.getByTestId('dialogue-open-shop').click();
+}
+
 export interface SnowTileTarget {
   chunkX: number;
   chunkY: number;

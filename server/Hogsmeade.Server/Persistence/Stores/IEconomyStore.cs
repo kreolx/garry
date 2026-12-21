@@ -43,11 +43,20 @@ public interface IEconomyStore
         GrantRequestDto request,
         CancellationToken cancellationToken = default);
 
+    Task<bool> GrantItemAsync(
+        Guid playerId,
+        string itemId,
+        int quantity,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default);
 
     Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default);
 
     Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default);
+
+    Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit, CancellationToken cancellationToken = default);
 

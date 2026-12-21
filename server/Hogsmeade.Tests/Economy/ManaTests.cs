@@ -222,7 +222,7 @@ public sealed class ManaTests
     [Fact]
     public void SpellCatalog_HasIndividualPositiveManaCosts()
     {
-        Assert.All(MagicCatalog.Spells, spell => Assert.True(spell.ManaCost > 0, spell.SpellId));
+        Assert.All(MagicCatalog.Spells.Where(spell => spell.SpellId != MagicCatalog.MeditationSpellId), spell => Assert.True(spell.ManaCost > 0, spell.SpellId));
         Assert.Equal(3u, MagicCatalog.Spells.Single(s => s.SpellId == MagicCatalog.LightSpellId).ManaCost);
         Assert.Equal(8u, MagicCatalog.Spells.Single(s => s.SpellId == MagicCatalog.SnowmanSpellId).ManaCost);
         Assert.Equal(MagicCatalog.Spells.Count, MagicCatalog.Spells.Select(s => s.SpellId).Distinct().Count());
@@ -342,6 +342,31 @@ public sealed class ManaTests
         var mana = await service.GetManaAsync(playerId);
         Assert.Equal(1.0, mana.CurrentMana, 6);
         Assert.True(mana.CurrentMana >= 0);
+    }
+
+    [Fact]
+    public async Task RestoreMana_AddsPercentOfMax_AndClampsToMax()
+    {
+        var (service, _, _) = CreateService();
+        var playerId = Guid.NewGuid();
+
+        for (var i = 0; i < 20; i++)
+        {
+            await service.SpendManaAsync(playerId, MagicCatalog.LightSpellId, MagicCatalog.StarterWandId);
+        }
+
+        var restored = await service.RestoreManaAsync(playerId, 50);
+        Assert.Equal(90.0, restored.CurrentMana, 6);
+        Assert.Equal(100.0, restored.MaxMana, 6);
+
+        var clamped = await service.RestoreManaAsync(playerId, 50);
+        Assert.Equal(100.0, clamped.CurrentMana, 6);
+
+        var negative = await service.RestoreManaAsync(playerId, -25);
+        Assert.Equal(100.0, negative.CurrentMana, 6);
+
+        var nan = await service.RestoreManaAsync(playerId, double.NaN);
+        Assert.Equal(100.0, nan.CurrentMana, 6);
     }
 
     [Fact]

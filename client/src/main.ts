@@ -29,6 +29,8 @@ import { NpcDialogue } from './ui/dialogue';
 import { MagicModal } from './ui/magicModal';
 import { DuelPanel } from './ui/duelPanel';
 import { ProfileSetupScreen } from './ui/profileSetupScreen';
+import { OnboardingHints, type OnboardingHintTarget } from './ui/onboardingHints';
+import { areHintsSeen, isTutorialDone, markHintsSeen, markTutorialDone } from './game/tutorial';
 
 class HogsmeadeApp {
   private readonly gameContainer: HTMLElement;
@@ -66,6 +68,9 @@ class HogsmeadeApp {
   private hudTimer = 0;
   private splashHideTimer = 0;
   private unsubscribeFirstChunk: (() => void) | null = null;
+  private onboardingHints: OnboardingHints | null = null;
+  private onboardingTimer = 0;
+  private onboardingStarted = false;
   private touchRoot: HTMLElement | null = null;
   private readonly isTouch = detectTouchDevice();
 
@@ -197,7 +202,16 @@ class HogsmeadeApp {
     this.worldScene = new WorldScene(this.settings, this.audio, {
       onReady: (scene) => {
         const atlas = this.phaserGame?.registry.get('winterAtlas') as WinterAtlas;
-        this.dialogue = new NpcDialogue(modalRoot, this.audio, () => this.economyModal?.open('shop'));
+        this.dialogue = new NpcDialogue(
+          modalRoot,
+          this.audio,
+          () => this.economyModal?.open('shop'),
+          () => {
+            markTutorialDone();
+            const tutorialScene = scene as WorldScene & { completeTutorialNpc?: () => void };
+            tutorialScene.completeTutorialNpc?.();
+          },
+        );
         this.economyModal = new EconomyModal(modalRoot, atlas, this.audio, {
           onConsumeEffect: (key, text, duration) => scene.playConsumeEffect(key, text, duration),
           settings: this.settings,
@@ -211,6 +225,11 @@ class HogsmeadeApp {
         if (this.isTouch) {
           this.enableTouchControls();
         }
+        if (!isTutorialDone()) {
+          const tutorialScene = scene as WorldScene & { spawnTutorialNpc?: () => void };
+          tutorialScene.spawnTutorialNpc?.();
+        }
+        this.scheduleOnboardingHints(modalRoot);
         this.clearSplashWait();
         if (realtimeClient.chunkCache.size > 0) {
           this.hideBootSplash();
@@ -238,7 +257,6 @@ class HogsmeadeApp {
     });
 
     const hud = new Hud(hudRoot, this.audio, {
-      onOpenShop: () => this.economyModal?.open('shop'),
       onOpenInventory: () => this.economyModal?.open('inventory'),
       onOpenWardrobe: () => this.wardrobeModal?.open(),
       onOpenGames: () => this.minigames?.open(),
@@ -337,6 +355,31 @@ class HogsmeadeApp {
     this.yooKassaModal?.resumePendingOrder();
   }
 
+  private scheduleOnboardingHints(modalRoot: HTMLElement): void {
+    if (this.onboardingStarted || areHintsSeen()) return;
+    this.onboardingStarted = true;
+    const hints: OnboardingHintTarget[] = [
+      { testId: 'hud-inventory', label: 'Инвентарь и товары лавки' },
+      { testId: 'hud-games', label: 'Мини-игры и головоломки' },
+      { testId: 'hud-map', label: 'Карта Хогсмида' },
+      { testId: 'hud-wardrobe', label: 'Мантии, колпаки и мётлы' },
+    ];
+    if (this.isTouch) {
+      hints.push({ testId: 'hud-fullscreen', label: 'Полноэкранный режим' });
+    }
+    this.onboardingTimer = window.setTimeout(() => {
+      this.onboardingTimer = 0;
+      // Never cover the profile setup flow or a torn-down UI.
+      if (this.uiRoot.querySelector('[data-testid="profile-setup"]')) {
+        this.onboardingStarted = false;
+        return;
+      }
+      if (!modalRoot.isConnected) return;
+      this.onboardingHints = new OnboardingHints(modalRoot, hints, () => markHintsSeen());
+      this.onboardingHints.start();
+    }, 600);
+  }
+
   private enableTouchControls(): void {
     if (this.touchControls || !this.worldScene || !this.touchRoot) return;
     this.touchControls = new TouchControls(this.touchRoot, this.worldScene.getInputController());
@@ -420,6 +463,13 @@ class HogsmeadeApp {
       clearInterval(this.hudTimer);
       this.hudTimer = 0;
     }
+    if (this.onboardingTimer) {
+      window.clearTimeout(this.onboardingTimer);
+      this.onboardingTimer = 0;
+    }
+    this.onboardingHints?.destroy();
+    this.onboardingHints = null;
+    this.onboardingStarted = false;
     this.minigames?.destroy();
     this.mapModal?.destroy();
     this.mapModal = null;

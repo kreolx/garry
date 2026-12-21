@@ -48,8 +48,8 @@ describe('spellManaCost', () => {
     expect(spellManaCost({ manaCost: 4 }, { manaCostMultiplier: 1.5 })).toBe(6);
   });
 
-  it('never drops below 1', () => {
-    expect(spellManaCost({ manaCost: 0 }, null)).toBe(1);
+  it('returns zero for free spells and never drops below 1 otherwise', () => {
+    expect(spellManaCost({ manaCost: 0 }, null)).toBe(0);
     expect(spellManaCost({ manaCost: 1 }, { manaCostMultiplier: 0.2 })).toBe(1);
   });
 

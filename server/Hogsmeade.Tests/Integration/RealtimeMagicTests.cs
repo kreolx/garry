@@ -20,8 +20,8 @@ public sealed class RealtimeMagicTests
 
         Assert.NotNull(alice.Magic);
         Assert.Equal(MagicCatalog.StarterWandId, alice.Magic.ActiveWandId);
-        Assert.Equal(75, alice.Magic.Spells.Count);
-        Assert.Equal(2, alice.Magic.Spells.Count(spell => spell.Learned));
+        Assert.Equal(76, alice.Magic.Spells.Count);
+        Assert.Equal(3, alice.Magic.Spells.Count(spell => spell.Learned));
         Assert.All(alice.Magic.Spells, descriptor =>
         {
             var definition = MagicCatalog.Spells.Single(spell => spell.SpellId == descriptor.SpellId);
@@ -199,7 +199,7 @@ public sealed class RealtimeMagicTests
         Assert.True(learnedHealing.Success, $"{learnedHealing.ErrorCode}: {learnedHealing.Message}");
 
         var magic = await WaitForMagicStateAsync(alice, state => state.Spells.Any(spell => spell.SpellId == "episkey" && spell.Learned));
-        Assert.Equal(75, magic.Spells.Count);
+        Assert.Equal(76, magic.Spells.Count);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "stupefy" && spell.Learned && spell.Category == MagicCatalog.CategoryDamage);
         Assert.Contains(magic.Spells, spell => spell.SpellId == "episkey" && spell.Learned && spell.Category == MagicCatalog.CategoryHealing);
         Assert.All(magic.Spells, descriptor =>
@@ -305,7 +305,9 @@ public sealed class RealtimeMagicTests
         Assert.Equal(100d, mana.CurrentMana);
         Assert.True(mana.MaxMana >= 100d, $"Expected MaxMana >= 100, got {mana.MaxMana}.");
         Assert.True(mana.RegenerationPercentPerMinute >= 0d);
-        Assert.All(alice.Magic.Spells, spell => Assert.True(spell.ManaCost > 0, $"Spell '{spell.SpellId}' must have a non-zero mana cost."));
+        Assert.All(
+            alice.Magic.Spells.Where(spell => spell.SpellId != "meditation"),
+            spell => Assert.True(spell.ManaCost > 0, $"Spell '{spell.SpellId}' must have a non-zero mana cost."));
     }
 
     [Fact]
@@ -497,6 +499,44 @@ public sealed class RealtimeMagicTests
         var baseMana = await WaitForManaStateAsync(alice, state => state.MaxMana == 100);
         Assert.Equal(100d, baseMana.MaxMana);
         Assert.Equal(100d, baseMana.CurrentMana);
+    }
+
+    [Fact]
+    public async Task ProtectionSpell_SetsShieldUntilTimer_AndTargetsCaster()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("ShieldCaster");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(alice.PlayerId)!;
+        var protectionSpell = MagicCatalog.Spells.Single(spell => spell.SpellId == "protego_maxima");
+        lock (player.Gate)
+        {
+            player.MagicItems.Add(protectionSpell.ItemId);
+            player.ShieldUntilMs = 0;
+        }
+
+        var castAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await alice.SendAsync(MessageType.CastSpell, new CastSpell
+        {
+            InputSeq = 1,
+            SpellId = protectionSpell.SpellId,
+            TargetPosition = new Vec2 { X = 944f, Y = 1040f },
+            Direction = Direction.Right,
+        }, requestId: "cast-protection");
+        var result = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, r => r.RequestId == "cast-protection");
+        Assert.True(result.Success, $"{result.ErrorCode}: {result.Message}");
+
+        var effect = await WaitForSpellEffectAsync(alice, e => e.SpellId == protectionSpell.SpellId);
+        Assert.Equal(alice.PlayerId, effect.TargetPlayerId);
+        Assert.Equal(protectionSpell.EffectKey, effect.EffectKey);
+
+        lock (player.Gate)
+        {
+            Assert.True(player.ShieldUntilMs > castAt);
+            Assert.True(player.ShieldUntilMs >= castAt + (long)Math.Ceiling(protectionSpell.DurationSeconds * 1000f));
+        }
     }
 
     private static Task<ManaState> WaitForManaStateAsync(WsTestClient client, Func<ManaState, bool>? predicate = null)

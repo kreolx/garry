@@ -3,6 +3,7 @@ import { NpcDescriptor } from '../generated/game';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
 import { AudioManager } from '../audio/audio';
+import { TUTORIAL_STEPS } from '../game/tutorial';
 import { button, clear, el } from './dom';
 
 const DIALOGUES: Record<string, string[]> = {
@@ -42,16 +43,19 @@ export class NpcDialogue {
   private readonly root: HTMLElement;
   private readonly audio: AudioManager;
   private readonly onOpenShop: () => void;
+  private readonly onTutorialComplete?: () => void;
   private activeNpc: NpcDescriptor | null = null;
   private lineIndex = 0;
+  private tutorialStepIndex = 0;
   private box: HTMLElement | null = null;
   private textNode: HTMLElement | null = null;
   private buyPending = false;
 
-  constructor(root: HTMLElement, audio: AudioManager, onOpenShop: () => void) {
+  constructor(root: HTMLElement, audio: AudioManager, onOpenShop: () => void, onTutorialComplete?: () => void) {
     this.root = root;
     this.audio = audio;
     this.onOpenShop = onOpenShop;
+    this.onTutorialComplete = onTutorialComplete;
   }
 
   get isOpen(): boolean {
@@ -63,6 +67,11 @@ export class NpcDialogue {
     this.activeNpc = npc;
     this.lineIndex = 0;
 
+    if (npc.role === 'guide') {
+      this.openTutorial(npc);
+      return;
+    }
+
     const box = el('div', 'dialogue-box');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', `Диалог с ${npc.displayName}`);
@@ -71,38 +80,13 @@ export class NpcDialogue {
     box.append(this.textNode);
     const actions = el('div', 'dialogue-box__actions');
 
-    if (npc.role === 'barkeeper') {
-      const buyBtn = button('🍺 Сливочное пиво (5 гал.)', 'btn btn--primary', async () => {
-        if (this.buyPending) return;
-        this.buyPending = true;
-        buyBtn.disabled = true;
-        buyBtn.textContent = 'Заказываем…';
-        try {
-          const result = await realtimeClient.requestInteraction(npc.npcId, InteractionKind.BUY_DRINK, 'butterbeer');
-          if (result.success) {
-            this.audio.play('purchase');
-            this.setLine('Вот ваше сливочное пиво! Пена уже на усах — наслаждайтесь!');
-          } else if (result.errorCode === 3) {
-            this.setLine('Подойдите ближе ко мне за стойку, чтобы я мог налить вам пиво!');
-          } else {
-            this.setLine(result.message || 'Не получилось заказать пиво. Проверьте баланс галлеонов.');
-          }
-        } catch (error) {
-          this.setLine(error instanceof Error ? error.message : 'Сервер не ответил. Попробуйте ещё раз.');
-        } finally {
-          this.buyPending = false;
-          buyBtn.disabled = false;
-          buyBtn.textContent = '🍺 Сливочное пиво (5 гал.)';
-        }
-      });
-      actions.append(buyBtn);
-    }
-
-    if (npc.role === 'shopkeeper') {
-      actions.append(button('🛒 Открыть лавку', 'btn btn--primary', () => {
+    if (npc.role === 'shopkeeper' || npc.role === 'barkeeper') {
+      const openShopBtn = button('🛒 Открыть лавку', 'btn btn--primary', () => {
         this.close();
         this.onOpenShop();
-      }));
+      });
+      openShopBtn.dataset.testid = 'dialogue-open-shop';
+      actions.append(openShopBtn);
     }
 
     if (npc.role === 'spell_teacher') {
@@ -120,6 +104,43 @@ export class NpcDialogue {
     box.append(actions);
     this.box = box;
     this.root.append(box);
+  }
+
+  private openTutorial(npc: NpcDescriptor): void {
+    this.tutorialStepIndex = 0;
+    const box = el('div', 'dialogue-box');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', `Диалог с ${npc.displayName}`);
+    box.append(el('div', 'dialogue-box__name', `${npc.displayName} · ${roleLabel(npc.role)}`));
+    this.textNode = el('div', 'dialogue-box__text');
+    box.append(this.textNode);
+    const actions = el('div', 'dialogue-box__actions');
+    const nextBtn = button('Понятно', 'btn btn--primary', () => {
+      this.tutorialStepIndex += 1;
+      if (this.tutorialStepIndex >= TUTORIAL_STEPS.length) {
+        this.onTutorialComplete?.();
+        this.close();
+        return;
+      }
+      this.renderTutorialStep();
+    });
+    nextBtn.dataset.testid = 'dialogue-tutorial-next';
+    actions.append(nextBtn);
+    box.append(actions);
+    this.box = box;
+    this.renderTutorialStep();
+    this.root.append(box);
+  }
+
+  private renderTutorialStep(): void {
+    if (!this.textNode) return;
+    const step = TUTORIAL_STEPS[this.tutorialStepIndex];
+    clear(this.textNode);
+    if (!step) return;
+    const title = el('strong', '', step.title);
+    title.style.display = 'block';
+    title.style.marginBottom = '4px';
+    this.textNode.append(title, el('div', '', step.text));
   }
 
   private appendTeacherSpells(actions: HTMLElement, npc: NpcDescriptor): void {
@@ -198,6 +219,7 @@ function roleLabel(role: string): string {
     case 'resident': return 'Житель';
     case 'patron': return 'Посетитель';
     case 'spell_teacher': return 'Профессор заклинаний';
+    case 'guide': return 'Наставник';
     default: return 'Житель деревни';
   }
 }

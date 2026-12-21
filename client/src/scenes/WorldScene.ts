@@ -15,6 +15,7 @@ import { resolveLocalAppearance, type ResolvedAppearance } from '../game/cosmeti
 import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
 import { isPlayableChunk } from '../game/worldTopology';
+import { GUIDE_NPC, GUIDE_ROLE } from '../game/tutorial';
 import { resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
@@ -36,11 +37,12 @@ import { realtimeClient } from '../net/connection';
 import { AudioManager } from '../audio/audio';
 import { ClientSettings, getEffectiveDpr } from '../settings';
 import { createNpcView, destroyNpcView, NpcView, npcAnimationKey, OutdoorRenderer, type FestiveEmitter } from './chunkRenderer';
+import { ForestStubRenderer } from './forestStubRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
 export interface InteractionTarget {
-  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player';
+  type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player' | 'loot';
   id: string;
   label: string;
   x: number;
@@ -90,8 +92,10 @@ interface PlayerView {
   foam: Phaser.GameObjects.Image;
   scarf: Phaser.GameObjects.Image;
   manaGraphics: Phaser.GameObjects.Graphics;
-  manaText: Phaser.GameObjects.Text;
   lastManaSignature: string;
+  healthGraphics: Phaser.GameObjects.Graphics;
+  lastHealthSignature: string;
+  chargeGraphics: Phaser.GameObjects.Graphics;
   currentAnim: string;
   lastX: number;
   lastY: number;
@@ -110,6 +114,11 @@ interface EnemyView {
 
 interface SpellEffectView {
   container: Phaser.GameObjects.Container;
+}
+
+interface LootView {
+  sprite: Phaser.GameObjects.Text;
+  shadow: Phaser.GameObjects.Graphics;
 }
 
 interface Particle {
@@ -148,6 +157,7 @@ export class WorldScene extends Phaser.Scene {
   private hooks: WorldSceneHooks;
 
   private outdoor!: OutdoorRenderer;
+  private forestStubs!: ForestStubRenderer;
   private interiorRenderer!: InteriorRenderer;
   private atmosphere!: TwilightAtmosphere;
   private inputController!: GameInputController;
@@ -156,8 +166,10 @@ export class WorldScene extends Phaser.Scene {
   private readonly playerViews = new Map<string, PlayerView>();
   private readonly enemyViews = new Map<string, EnemyView>();
   private readonly heroAttackUntil = new Map<string, number>();
-  private localBroomActive = false;
   private readonly outdoorNpcs = new Map<string, NpcView>();
+  private tutorialNpc: NpcView | null = null;
+  private tutorialNpcLeaving = false;
+  private tutorialTween: Phaser.Tweens.Tween | null = null;
   private readonly outdoorNpcLastUsedAt = new Map<string, number>();
   private readonly desiredOutdoorNpcs = new Map<string, DesiredOutdoorNpc>();
   private readonly pendingOutdoorNpcs = new Set<string>();
@@ -165,6 +177,7 @@ export class WorldScene extends Phaser.Scene {
   private readonly snowballSprites = new Map<string, Phaser.GameObjects.Sprite>();
   private readonly previousSnowballPositions = new Map<string, { x: number; y: number }>();
   private readonly spellEffectViews = new Map<string, SpellEffectView>();
+  private readonly lootViews = new Map<string, LootView>();
 
   private snowballPool!: ObjectPool<Phaser.GameObjects.Sprite>;
   private particles!: ObjectPool<Particle>;
@@ -203,6 +216,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(true);
 
     this.outdoor = new OutdoorRenderer(this, this.atlas, this.settings);
+    this.forestStubs = new ForestStubRenderer(this, this.atlas);
     this.interiorRenderer = new InteriorRenderer(this, this.atlas, this.settings);
     this.atmosphere = new TwilightAtmosphere(this, () => this.settings);
 
@@ -260,9 +274,9 @@ export class WorldScene extends Phaser.Scene {
           worldStore.emit('notice', { message: 'Сначала купите и наденьте метлу из магазина.', tone: 'warning' });
           return;
         }
-        this.localBroomActive = !this.localBroomActive;
+        worldStore.setBroomActive(!worldStore.broomActive);
         worldStore.emit('notice', {
-          message: this.localBroomActive ? 'Метла включена: анимация полёта.' : 'Полёт на метле завершён.',
+          message: worldStore.broomActive ? 'Метла включена: анимация полёта.' : 'Полёт на метле завершён.',
           tone: 'info',
         });
       },
@@ -321,6 +335,9 @@ export class WorldScene extends Phaser.Scene {
         void hits;
       }),
       worldStore.on('spell-effect', (effect) => {
+        if (Number(effect.expiresAtUnixMs) <= realtimeClient.interpolator.estimateServerUnixMs()) {
+          return;
+        }
         this.heroAttackUntil.set(effect.ownerPlayerId, performance.now() + 800);
         const pos = vec2OrZero(effect.position);
         const frame = effect.effectKey.startsWith('damage_') || effect.effectKey === 'confetti' || effect.effectKey === 'fireworks' ? 'fx_confetti'
@@ -385,6 +402,7 @@ export class WorldScene extends Phaser.Scene {
     this.syncOutdoorNpcsProgress(now);
     this.renderPlayers(dt, now);
     this.renderEnemies(dt);
+    this.renderLoot();
     this.renderSnowballs();
     this.renderSpellEffects();
     this.updateParticles(dt);
@@ -454,8 +472,7 @@ export class WorldScene extends Phaser.Scene {
       visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
       manaBars: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
         playerId,
-        text: view.manaText.text,
-        visible: view.manaText.visible,
+        visible: view.manaGraphics.visible,
       })),
       heroPlayers: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
         playerId,
@@ -469,7 +486,7 @@ export class WorldScene extends Phaser.Scene {
         shadowAlpha: view.shadow.alpha,
         animation: view.baseLayer.anims.currentAnim?.key ?? '',
       })),
-      broomActive: this.localBroomActive,
+      broomActive: worldStore.broomActive,
     };
   }
 
@@ -486,13 +503,13 @@ export class WorldScene extends Phaser.Scene {
     for (const view of this.playerViews.values()) {
       view.nameText.setResolution(Math.min(MAX_DPR, dpr));
       view.hitsText.setResolution(Math.min(MAX_DPR, dpr));
-      view.manaText.setResolution(Math.min(MAX_DPR, dpr));
     }
   }
 
   performInteraction(): void {
     const target = this.currentTarget;
-    if (!target || !realtimeClient.isConnected) return;
+    if (!target) return;
+    if (!realtimeClient.isConnected && target.npc?.role !== GUIDE_ROLE) return;
     this.audio.unlock();
     switch (target.type) {
       case 'door':
@@ -518,14 +535,88 @@ export class WorldScene extends Phaser.Scene {
         break;
       case 'npc':
         if (target.npc) {
-          realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
+          if (target.npc.role !== GUIDE_ROLE) {
+            realtimeClient.sendInteraction(target.id, InteractionKind.TALK);
+          }
           this.hooks.onNpcDialogue(target.npc);
         }
         break;
       case 'player':
         realtimeClient.sendInteraction(target.id, InteractionKind.DUEL_CHALLENGE);
         break;
+      case 'loot':
+        realtimeClient.sendInteraction(target.id, InteractionKind.PICKUP_LOOT);
+        break;
     }
+  }
+
+  public spawnTutorialNpc(): void {
+    if (this.tutorialNpc) return;
+    this.tutorialNpcLeaving = false;
+    const view = createNpcView(this, GUIDE_NPC, this.atlas, '');
+    this.tutorialNpc = view;
+    const visible = !worldStore.interiorId;
+    view.sprite.setVisible(visible);
+    view.label.setVisible(visible);
+  }
+
+  public completeTutorialNpc(): void {
+    const view = this.tutorialNpc;
+    if (!view || this.tutorialNpcLeaving) return;
+    this.tutorialNpcLeaving = true;
+    view.label.setVisible(false);
+
+    const startX = view.sprite.x;
+    const startY = view.sprite.y;
+    let target: { x: number; y: number } | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const key of this.desiredChunkKeys) {
+      const comma = key.indexOf(',');
+      const entry = realtimeClient.chunkCache.peek(Number(key.slice(0, comma)), Number(key.slice(comma + 1)));
+      if (!entry) continue;
+      for (const building of entry.descriptor.buildings) {
+        if (building.style !== BuildingStyle.HOUSE || !building.footprint) continue;
+        const cx = building.footprint.x + building.footprint.width / 2;
+        const cy = building.footprint.y + building.footprint.height / 2;
+        const dist = Math.hypot(cx - startX, cy - startY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          target = { x: cx, y: cy };
+        }
+      }
+    }
+
+    const finish = (): void => {
+      this.tutorialTween = null;
+      if (this.tutorialNpc === view) {
+        destroyNpcView(this, view);
+        this.tutorialNpc = null;
+      }
+      this.tutorialNpcLeaving = false;
+    };
+
+    if (!target) {
+      this.tutorialTween = this.tweens.add({
+        targets: view.sprite,
+        alpha: 0,
+        duration: 600,
+        onComplete: finish,
+      });
+      return;
+    }
+
+    view.sprite.setFlipX(target.x < startX);
+    this.tutorialTween = this.tweens.add({
+      targets: view.sprite,
+      x: target.x,
+      y: target.y,
+      duration: 1200,
+      ease: 'Sine.easeInOut',
+      onUpdate: () => {
+        if (view.sprite.active) view.sprite.setDepth(worldDepth(view.sprite.y));
+      },
+      onComplete: finish,
+    });
   }
 
   playConsumeEffect(effectKey: string, displayText: string, durationSeconds: number): void {
@@ -546,7 +637,6 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private syncVisibleChunks(nowMs: number): void {
-    if (!realtimeClient.isConnected) return;
     const cam = this.cameras.main;
     const viewW = cam.worldView.width;
     const viewH = cam.worldView.height;
@@ -561,6 +651,11 @@ export class WorldScene extends Phaser.Scene {
       cameraCenter,
       predictor.isInitialized,
     );
+
+    // Cosmetic forest ring beyond the playable grid; independent of chunk networking.
+    this.forestStubs.sync(requestCenter.x, requestCenter.y, viewW, viewH);
+
+    if (!realtimeClient.isConnected) return;
 
     realtimeClient.chunkCache.updateVisibleRequests(
       {
@@ -697,6 +792,13 @@ export class WorldScene extends Phaser.Scene {
       if (view.sprite.visible !== show) view.sprite.setVisible(show);
       if (view.label.visible !== show) view.label.setVisible(show);
     }
+    const guide = this.tutorialNpc;
+    if (guide) {
+      const show = !indoors;
+      if (guide.sprite.visible !== show) guide.sprite.setVisible(show);
+      const showLabel = show && !this.tutorialNpcLeaving;
+      if (guide.label.visible !== showLabel) guide.label.setVisible(showLabel);
+    }
   }
 
   private isOutdoorChunkReady(key: string): boolean {
@@ -783,12 +885,13 @@ export class WorldScene extends Phaser.Scene {
         manaView?.currentMana ?? 0,
         manaView?.maxMana ?? 0,
         selfState?.healthCurrent ?? 100,
-        this.localBroomActive,
+        selfState?.healthMax ?? 100,
+        worldStore.broomActive,
         now,
       );
       const stepSurface = this.footsteps.update(
         selfPos,
-        moving && !worldStore.seatId && realtimeClient.isConnected,
+        moving && !worldStore.seatId && !worldStore.broomActive && realtimeClient.isConnected,
         footstepSurfaceAt(selfPos.x, selfPos.y, localInterior),
       );
       if (stepSurface) this.audio.play(`step-${stepSurface}`, 0.8);
@@ -830,6 +933,7 @@ export class WorldScene extends Phaser.Scene {
         currentMana,
         player.manaMax,
         player.healthCurrent,
+        player.healthMax,
         false,
         now,
       );
@@ -860,6 +964,7 @@ export class WorldScene extends Phaser.Scene {
     manaCurrent: number,
     manaMax: number,
     healthCurrent: number,
+    healthMax: number,
     broomActive: boolean,
     nowMs: number,
   ): void {
@@ -880,14 +985,14 @@ export class WorldScene extends Phaser.Scene {
       const wandLayer = createLayer(heroTextureKey(gender, 'wand', 'rowan', 'down', 'idle'));
       const broomLayer = createLayer(heroTextureKey(gender, 'broom', 'oak', 'down', 'broom')).setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
-      const nameText = this.add.text(0, -66, name, {
+      const nameText = this.add.text(0, -78, name, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: id === worldStore.playerId ? '11px' : '10px',
         color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',
         stroke: '#0f172a',
         strokeThickness: 3,
       }).setOrigin(0.5, 1).setResolution(resolution);
-      const hitsText = this.add.text(0, -100, '', {
+      const hitsText = this.add.text(0, -96, '', {
         fontFamily: 'system-ui, sans-serif',
         fontSize: '10px',
         color: '#93c5fd',
@@ -897,15 +1002,9 @@ export class WorldScene extends Phaser.Scene {
       const foam = this.add.image(2, -38, ATLAS_KEY, 'fx_foam_moustache').setVisible(false);
       const scarf = this.add.image(0, -32, ATLAS_KEY, 'acc_scarf_frost_knit').setVisible(false);
       const manaGraphics = this.add.graphics();
-      const manaText = this.add.text(0, -86, '', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#bfdbfe',
-        stroke: '#0f172a',
-        strokeThickness: 3,
-      }).setOrigin(0.5, 1).setResolution(resolution);
-      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, manaText]);
+      const healthGraphics = this.add.graphics();
+      const chargeGraphics = this.add.graphics();
+      const container = this.add.container(x, y, [shadow, broomLayer, baseLayer, robeLayer, hatLayer, wandLayer, scarf, foam, nameText, hitsText, manaGraphics, healthGraphics, chargeGraphics]);
       view = {
         container,
         shadow,
@@ -920,8 +1019,10 @@ export class WorldScene extends Phaser.Scene {
         foam,
         scarf,
         manaGraphics,
-        manaText,
         lastManaSignature: '',
+        healthGraphics,
+        lastHealthSignature: '',
+        chargeGraphics,
         currentAnim: '',
         lastX: x,
         lastY: y,
@@ -936,28 +1037,55 @@ export class WorldScene extends Phaser.Scene {
 
     const hasMana = Number.isFinite(manaMax) && manaMax > 0;
     view.manaGraphics.setVisible(hasMana);
-    view.manaText.setVisible(hasMana);
     if (hasMana) {
       const clamped = Math.min(manaMax, Math.max(0, Number.isFinite(manaCurrent) ? manaCurrent : 0));
-      const manaLabel = `⚡ ${Math.floor(clamped)}/${Math.round(manaMax)}`;
-      if (view.manaText.text !== manaLabel) view.manaText.setText(manaLabel);
       const percent = (clamped / manaMax) * 100;
       const low = percent > 0 && percent < 25;
-      const signature = `${percent.toFixed(1)}:${manaLabel}`;
+      const signature = percent.toFixed(1);
       if (view.lastManaSignature !== signature) {
         view.lastManaSignature = signature;
         const g = view.manaGraphics;
         g.clear();
         g.fillStyle(0x0f172a, 0.82);
-        g.fillRoundedRect(-28, -84, 56, 7, 3.5);
+        g.fillRoundedRect(-28, -72, 56, 7, 3.5);
         g.lineStyle(1, 0x93c5fd, 0.55);
-        g.strokeRoundedRect(-28, -84, 56, 7, 3.5);
+        g.strokeRoundedRect(-28, -72, 56, 7, 3.5);
         const fillWidth = 54 * (percent / 100);
         if (fillWidth > 0.5) {
           g.fillStyle(low ? 0xfbbf24 : 0x60a5fa, 1);
-          g.fillRoundedRect(-27, -83, fillWidth, 5, 2.5);
+          g.fillRoundedRect(-27, -71, fillWidth, 5, 2.5);
         }
       }
+    }
+
+    const hasHealth = Number.isFinite(healthMax) && healthMax > 0;
+    view.healthGraphics.setVisible(hasHealth);
+    if (hasHealth) {
+      const clamped = Math.min(healthMax, Math.max(0, Number.isFinite(healthCurrent) ? healthCurrent : 0));
+      const percent = clamped / healthMax;
+      const healthSignature = percent.toFixed(3);
+      if (view.lastHealthSignature !== healthSignature) {
+        view.lastHealthSignature = healthSignature;
+        const g = view.healthGraphics;
+        g.clear();
+        g.fillStyle(0x0f172a, 0.82);
+        g.fillRoundedRect(-28, -63, 56, 7, 3.5);
+        g.lineStyle(1, 0x86efac, 0.45);
+        g.strokeRoundedRect(-28, -63, 56, 7, 3.5);
+        const fillWidth = 54 * percent;
+        if (fillWidth > 0.5) {
+          g.fillStyle(percent > 0.3 ? 0x22c55e : 0xfbbf24, 1);
+          g.fillRoundedRect(-27, -62, fillWidth, 5, 2.5);
+        }
+      }
+    }
+
+    const meditating = id === worldStore.playerId && !this.settings.reducedMotion && this.isLocalPlayerMeditating();
+    view.chargeGraphics.setVisible(meditating);
+    if (meditating) {
+      this.drawChargeShimmer(view.chargeGraphics, nowMs);
+    } else {
+      view.chargeGraphics.clear();
     }
 
     const { robeColor, hatColor } = appearance;
@@ -1000,6 +1128,27 @@ export class WorldScene extends Phaser.Scene {
     const hasFrostScarf = appearance.accessoryId === 'scarf_frost_knit';
     view.scarf.setVisible(hasFrostScarf && !seatId);
     void interiorId;
+  }
+
+  private isLocalPlayerMeditating(): boolean {
+    for (const effect of worldStore.spellEffects.values()) {
+      if (effect.effectKey === 'meditation' && effect.targetPlayerId === worldStore.playerId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private drawChargeShimmer(g: Phaser.GameObjects.Graphics, nowMs: number): void {
+    g.clear();
+    const phase = (nowMs % 1600) / 1600;
+    const bandX = -28 + phase * 56;
+    for (const barY of [-72, -63]) {
+      g.fillStyle(0xfde68a, 0.12);
+      g.fillRoundedRect(-28, barY, 56, 7, 3.5);
+      g.fillStyle(0xffffff, 0.55);
+      g.fillRoundedRect(bandX - 6, barY + 1, 12, 5, 2.5);
+    }
   }
 
   private renderEnemies(dt: number): void {
@@ -1083,6 +1232,50 @@ export class WorldScene extends Phaser.Scene {
       if (!activeIds.has(id)) {
         view.container.destroy();
         this.enemyViews.delete(id);
+      }
+    }
+  }
+
+  private renderLoot(): void {
+    if (worldStore.interiorId) {
+      for (const view of this.lootViews.values()) {
+        view.sprite.destroy();
+        view.shadow.destroy();
+      }
+      this.lootViews.clear();
+      return;
+    }
+
+    const nowMs = performance.now();
+    const activeIds = new Set<string>();
+    for (const [lootId, loot] of worldStore.loot) {
+      activeIds.add(lootId);
+      const position = vec2OrZero(loot.position);
+      let view = this.lootViews.get(lootId);
+      if (!view) {
+        const shadow = createGroundShadow(this, 28, 9);
+        const sprite = this.add.text(position.x, position.y - 14, '', {
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: '12px',
+          stroke: '#0f172a',
+          strokeThickness: 2,
+        }).setOrigin(0.5, 1);
+        view = { sprite, shadow };
+        this.lootViews.set(lootId, view);
+      }
+
+      const icon = loot.lootKind === 'galleon' ? '🪙' : '🧪';
+      if (view.sprite.text !== icon) view.sprite.setText(icon);
+      const bob = this.settings.reducedMotion ? 0 : Math.sin(nowMs / 320 + lootId.length) * 2;
+      view.shadow.setPosition(position.x, position.y).setDepth(worldDepth(position.y));
+      view.sprite.setPosition(position.x, position.y - 14 + bob).setDepth(worldDepth(position.y, 1));
+    }
+
+    for (const [lootId, view] of this.lootViews) {
+      if (!activeIds.has(lootId)) {
+        view.sprite.destroy();
+        view.shadow.destroy();
+        this.lootViews.delete(lootId);
       }
     }
   }
@@ -1223,9 +1416,14 @@ export class WorldScene extends Phaser.Scene {
 
   private enterInterior(interior: import('../generated/game').InteriorDescriptor): void {
     this.outdoor.setVisible(false);
+    this.forestStubs.setVisible(false);
     for (const npc of this.outdoorNpcs.values()) {
       npc.sprite.setVisible(false);
       npc.label.setVisible(false);
+    }
+    if (this.tutorialNpc) {
+      this.tutorialNpc.sprite.setVisible(false);
+      this.tutorialNpc.label.setVisible(false);
     }
     const building = this.findBuildingStyle(interior.buildingId);
     const info = this.interiorRenderer.show(interior, building);
@@ -1244,6 +1442,7 @@ export class WorldScene extends Phaser.Scene {
     this.interiorRenderer.hide();
     this.currentInteriorSize = { width: 0, height: 0 };
     this.outdoor.setVisible(true);
+    this.forestStubs.setVisible(true);
     this.updateOutdoorNpcVisibility();
     const cam = this.cameras.main;
     cam.setBounds(-10_000_000, -10_000_000, 20_000_000, 20_000_000);
@@ -1458,6 +1657,23 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
+    const guide = this.tutorialNpc;
+    if (guide && guide.sprite.visible && guide.label.visible) {
+      const gp = vec2OrZero(GUIDE_NPC.position);
+      const dist = Math.hypot(gp.x - pos.x, gp.y - pos.y);
+      if (dist < bestNpcDist) {
+        bestNpcDist = dist;
+        bestNpc = {
+          type: 'npc',
+          id: GUIDE_NPC.npcId,
+          label: 'Поговорить: ' + GUIDE_NPC.displayName,
+          x: gp.x,
+          y: gp.y,
+          npc: GUIDE_NPC,
+        };
+      }
+    }
+
     let bestPlayer: InteractionTarget | null = null;
     let bestPlayerDist = INTERACTION_RADIUS + 1;
     for (const [playerKey, player] of worldStore.players) {
@@ -1477,10 +1693,22 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
+    let bestLoot: InteractionTarget | null = null;
+    let bestLootDist = INTERACTION_RADIUS;
+    for (const loot of worldStore.loot.values()) {
+      const lp = vec2OrZero(loot.position);
+      const dist = Math.hypot(lp.x - pos.x, lp.y - pos.y);
+      if (dist <= INTERACTION_RADIUS && dist < bestLootDist) {
+        bestLootDist = dist;
+        bestLoot = { type: 'loot', id: loot.lootId, label: 'Подобрать добычу (E)', x: lp.x, y: lp.y };
+      }
+    }
+
     const candidates: Array<{ target: InteractionTarget; dist: number }> = [];
     if (bestDoor) candidates.push({ target: bestDoor, dist: bestDoorDist });
     if (bestNpc) candidates.push({ target: bestNpc, dist: bestNpcDist });
     if (bestPlayer) candidates.push({ target: bestPlayer, dist: bestPlayerDist });
+    if (bestLoot) candidates.push({ target: bestLoot, dist: bestLootDist });
     let best: { target: InteractionTarget; dist: number } | null = null;
     for (const candidate of candidates) {
       if (!best || candidate.dist < best.dist) best = candidate;
@@ -1775,6 +2003,7 @@ export class WorldScene extends Phaser.Scene {
     this.scale.off('resize', this.onResize, this);
     this.inputController?.destroy();
     this.outdoor?.destroy();
+    this.forestStubs?.destroy();
     this.interiorRenderer?.destroy();
     this.atmosphere?.destroy();
     for (const view of this.playerViews.values()) view.container.destroy();
@@ -1783,11 +2012,25 @@ export class WorldScene extends Phaser.Scene {
     this.enemyViews.clear();
     for (const npc of this.outdoorNpcs.values()) destroyNpcView(this, npc);
     this.outdoorNpcs.clear();
+    if (this.tutorialTween) {
+      this.tutorialTween.stop();
+      this.tutorialTween = null;
+    }
+    if (this.tutorialNpc) {
+      destroyNpcView(this, this.tutorialNpc);
+      this.tutorialNpc = null;
+    }
+    this.tutorialNpcLeaving = false;
     this.outdoorNpcLastUsedAt.clear();
     this.desiredOutdoorNpcs.clear();
     this.pendingOutdoorNpcs.clear();
     for (const view of this.spellEffectViews.values()) view.container.destroy();
     this.spellEffectViews.clear();
+    for (const view of this.lootViews.values()) {
+      view.sprite.destroy();
+      view.shadow.destroy();
+    }
+    this.lootViews.clear();
   }
 }
 

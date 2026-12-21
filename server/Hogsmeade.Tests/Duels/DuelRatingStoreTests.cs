@@ -85,6 +85,39 @@ public sealed class DuelRatingStoreTests
     }
 
     [Fact]
+    public async Task AddRatingAsync_CreatesDefaultRatingThenAddsDelta()
+    {
+        var store = new InMemoryDuelRatingStore();
+
+        var added = await store.AddRatingAsync("p_a", "Alice", DuelService.MobKillRatingDelta);
+
+        Assert.Equal(new DuelRatingRecord("p_a", "Alice", DuelService.DefaultRating + DuelService.MobKillRatingDelta, 0, 0), added);
+        Assert.Equal(added, await store.GetAsync("p_a"));
+
+        var second = await store.AddRatingAsync("p_a", string.Empty, DuelService.BossKillRatingDelta);
+
+        Assert.Equal(
+            new DuelRatingRecord("p_a", "Alice", DuelService.DefaultRating + DuelService.MobKillRatingDelta + DuelService.BossKillRatingDelta, 0, 0),
+            second);
+        Assert.Equal(second, await store.GetAsync("p_a"));
+    }
+
+    [Fact]
+    public async Task AddRatingAsync_UpdatesDisplayName_AndDoesNotChangeWinsOrLosses()
+    {
+        var store = new InMemoryDuelRatingStore();
+        await store.RecordResultAsync("p_a", "Alice", "p_b", "Bob", DuelService.WinnerRatingDelta);
+
+        var winner = await store.AddRatingAsync("p_a", "AliceRenamed", DuelService.BossKillRatingDelta);
+        var loser = await store.AddRatingAsync("p_b", string.Empty, DuelService.BossKillRatingDelta);
+
+        Assert.Equal(new DuelRatingRecord("p_a", "AliceRenamed", 1025 + DuelService.BossKillRatingDelta, 1, 0), winner);
+        Assert.Equal(new DuelRatingRecord("p_b", "Bob", DuelService.DefaultRating + DuelService.BossKillRatingDelta, 0, 1), loser);
+        Assert.Equal(winner, await store.GetAsync("p_a"));
+        Assert.Equal(loser, await store.GetAsync("p_b"));
+    }
+
+    [Fact]
     public async Task GetAllAsync_ReturnsSnapshotsDetachedFromSubsequentMutations()
     {
         var store = new InMemoryDuelRatingStore();

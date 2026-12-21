@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Direction, ErrorCode, InteractionKind } from '../generated/game';
-import { MAX_INPUT_HZ, TILE_SIZE_PX } from '../config';
+import { BROOM_SPEED_MULTIPLIER, MAX_INPUT_HZ, PLAYER_SPEED_PX_PER_SEC, TILE_SIZE_PX } from '../config';
 import { directionFromVector, directionVector, localTileFromWorld, vec2OrZero } from './math';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from './worldStore';
@@ -57,7 +57,7 @@ export class GameInputController {
   private lastSentFacing: Direction = Direction.DOWN;
   private lastSentAtMs = Number.NEGATIVE_INFINITY;
   private clientTick = 0n;
-  private lastSpellCastAtMs = Number.NEGATIVE_INFINITY;
+  private readonly lastSpellCastAtMsBySpell = new Map<string, number>();
   private facing: Direction = Direction.DOWN;
   private enabled = true;
   private readonly scratchWorldPoint = new Phaser.Math.Vector2();
@@ -90,7 +90,7 @@ export class GameInputController {
       mouseThrowHeld: this.mouseThrowHeld,
       snowballCooldownRemainingMs: this.snowballCooldown.remainingMs(performance.now()),
       selectedSpellId: worldStore.selectedSpellId,
-      spellCooldownRemainingMs: Math.max(0, Math.ceil(this.lastSpellCastAtMs + this.selectedSpellCooldownMs() - performance.now())),
+      spellCooldownRemainingMs: Math.max(0, Math.ceil((this.lastSpellCastAtMsBySpell.get(worldStore.selectedSpellId) ?? Number.NEGATIVE_INFINITY) + this.selectedSpellCooldownMs() - performance.now())),
       joystick: { x: this.joystickX, y: this.joystickY },
       keysDown: down,
       lastSentAgeMs: Number.isFinite(this.lastSentAtMs) ? Math.round(performance.now() - this.lastSentAtMs) : null,
@@ -281,6 +281,7 @@ export class GameInputController {
     const moving = Math.hypot(moveX, moveY) > 0.01;
     if (!seated && moving) {
       const frameDt = Math.min(0.05, Math.max(0, deltaMs) / 1000);
+      realtimeClient.predictor.speed = PLAYER_SPEED_PX_PER_SEC * (worldStore.broomActive ? BROOM_SPEED_MULTIPLIER : 1);
       realtimeClient.predictor.predictStep(
         moveX,
         moveY,
@@ -306,7 +307,7 @@ export class GameInputController {
       this.lastSentAtMs = nowMs;
       this.clientTick += 1n;
       const input = realtimeClient.predictor.recordInput(seated ? 0 : moveX, seated ? 0 : moveY, this.facing, dtSeconds, this.clientTick);
-      realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick);
+      realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick, worldStore.broomActive);
     }
   }
 
@@ -314,17 +315,21 @@ export class GameInputController {
     if (worldStore.seatId) return false;
     const spell = worldStore.getSelectedSpell();
     if (!spell && !this.snowballCooldown.canThrow(nowMs)) return false;
-    if (spell && nowMs - this.lastSpellCastAtMs < this.selectedSpellCooldownMs()) return false;
+    if (spell) {
+      const lastCast = this.lastSpellCastAtMsBySpell.get(spell.spellId) ?? Number.NEGATIVE_INFINITY;
+      if (nowMs - lastCast < this.selectedSpellCooldownMs()) return false;
+    }
     const dx = this.aim.worldX - fromX;
     const dy = this.aim.worldY - fromY;
-    if (Math.hypot(dx, dy) < 8) return true;
+    if (!spell && Math.hypot(dx, dy) < 8) return true;
     const throwDir = directionFromVector(dx, dy, this.facing);
     this.facing = throwDir;
     const seq = realtimeClient.predictor.lastIssuedSeq;
     const target = { x: Math.round(this.aim.worldX), y: Math.round(this.aim.worldY) };
     if (spell) {
       if (!worldStore.getActiveWand()) return true;
-      this.lastSpellCastAtMs = nowMs;
+      this.lastSpellCastAtMsBySpell.set(spell.spellId, nowMs);
+      worldStore.setSpellCooldown(spell.spellId, this.selectedSpellCooldownMs(), nowMs);
       realtimeClient.sendCastSpell(seq, spell.spellId, target, throwDir);
       this.callbacks.onSpellCast();
     } else {

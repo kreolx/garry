@@ -6,6 +6,7 @@ import {
   EnemyState,
   ErrorCode,
   InteriorDescriptor,
+  LootDropState,
   MagicState,
   ManaState,
   SpellDescriptor,
@@ -88,6 +89,8 @@ export interface WorldEvents {
   magic: MagicState;
   mana: ManaState;
   'magic-selection': { spellId: string };
+  'spell-bar': { spellBar: string[] };
+  'spell-cooldown': { spellId: string };
   'spell-effect': SpellEffect;
   purchase: PurchaseResult;
   action: ActionResult;
@@ -109,6 +112,9 @@ export class WorldStore {
   statusMessage = '';
   playerId = '';
   displayName = '';
+  broomActive = false;
+  readonly SPELL_BAR_SIZE = 6;
+  spellBar: string[] = new Array<string>(6).fill('');
   fencingSessionId = 0n;
   tickRateHz = 20;
   snapshotRateHz = 10;
@@ -129,6 +135,7 @@ export class WorldStore {
   manaUpdatedAtMs = 0;
   selectedSpellId = '';
   readonly spellEffects = new Map<string, SpellEffect>();
+  readonly spellCooldowns = new Map<string, { startedAt: number; endsAt: number }>();
   equippedCosmetics: Record<string, string> = {};
 
   interiorId = '';
@@ -140,6 +147,7 @@ export class WorldStore {
   readonly players = new Map<string, InterpolatedPlayer>();
   readonly snowballs = new Map<string, InterpolatedSnowball>();
   readonly enemies = new Map<string, EnemyState>();
+  readonly loot = new Map<string, LootDropState>();
   readonly interiors = new Map<string, InteriorDescriptor>();
   readonly activeEffects: ActiveEffect[] = [];
   minigame: MiniGameSession | null = null;
@@ -149,6 +157,8 @@ export class WorldStore {
   lastDuelEvent: DuelEvent | null = null;
   lastError: ServerErrorInfo | null = null;
   instanceNotice = '';
+
+  private spellBarLoaded = false;
 
   private readonly listeners: { [K in keyof WorldEvents]: Set<(payload: WorldEvents[K]) => void> } = {
     status: new Set(),
@@ -162,6 +172,8 @@ export class WorldStore {
     magic: new Set(),
     mana: new Set(),
     'magic-selection': new Set(),
+    'spell-bar': new Set(),
+    'spell-cooldown': new Set(),
     'spell-effect': new Set(),
     purchase: new Set(),
     action: new Set(),
@@ -195,6 +207,10 @@ export class WorldStore {
     this.emit('status', { status, message });
   }
 
+  setBroomActive(active: boolean): void {
+    this.broomActive = active;
+  }
+
   setInstance(info: InstanceInfo): void {
     const previous = this.instance?.instanceId;
     this.instance = info;
@@ -219,6 +235,9 @@ export class WorldStore {
 
   setMagic(state: MagicState): void {
     this.magic = state;
+    if (this.playerId) {
+      this.loadSpellBar(state);
+    }
     if (state.mana) {
       this.setMana(state.mana);
     }
@@ -260,8 +279,125 @@ export class WorldStore {
     return true;
   }
 
+  setSpellCooldown(spellId: string, cooldownMs: number, nowMs: number = performance.now()): void {
+    this.spellCooldowns.set(spellId, { startedAt: nowMs, endsAt: nowMs + cooldownMs });
+    this.emit('spell-cooldown', { spellId });
+  }
+
+  getSpellCooldown(spellId: string): { startedAt: number; endsAt: number } | null {
+    return this.spellCooldowns.get(spellId) ?? null;
+  }
+
   getSelectedSpell(): SpellDescriptor | null {
     return this.magic?.spells.find((spell) => spell.spellId === this.selectedSpellId && spell.learned) ?? null;
+  }
+
+  loadSpellBar(magic: MagicState): void {
+    if (this.spellBarLoaded) return;
+    this.spellBarLoaded = true;
+    this.magic = magic;
+    const learned = new Set(magic.spells.filter((spell) => spell.learned).map((spell) => spell.spellId));
+    const saved = this.readSavedSpellBar();
+    const next = new Array<string>(this.SPELL_BAR_SIZE).fill('');
+    if (saved) {
+      for (let i = 0; i < Math.min(saved.length, this.SPELL_BAR_SIZE); i += 1) {
+        const spellId = saved[i];
+        if (spellId && learned.has(spellId)) next[i] = spellId;
+      }
+    } else {
+      const auto = magic.spells.filter((spell) => spell.learned).slice(0, this.SPELL_BAR_SIZE);
+      for (let i = 0; i < auto.length; i += 1) {
+        next[i] = auto[i].spellId;
+      }
+    }
+    this.spellBar = next;
+    this.persistSpellBar();
+    this.emitSpellBar();
+  }
+
+  setBarSlot(index: number, spellId: string): void {
+    const target = this.normalizeBarIndex(index);
+    if (target === null) return;
+    if (spellId && !this.isLearnedSpell(spellId)) return;
+    this.spellBar[target] = spellId;
+    this.commitSpellBar();
+  }
+
+  clearBarSlot(index: number): void {
+    const target = this.normalizeBarIndex(index);
+    if (target === null) return;
+    this.spellBar[target] = '';
+    this.commitSpellBar();
+  }
+
+  moveBarSlot(from: number, to: number): void {
+    const source = this.normalizeBarIndex(from);
+    const target = this.normalizeBarIndex(to);
+    if (source === null || target === null || source === target) return;
+    const [entry] = this.spellBar.splice(source, 1);
+    this.spellBar.splice(target, 0, entry);
+    this.commitSpellBar();
+  }
+
+  addSpellToBar(spellId: string): boolean {
+    if (!this.isLearnedSpell(spellId)) return false;
+    const index = this.spellBar.indexOf('');
+    if (index === -1) return false;
+    this.spellBar[index] = spellId;
+    this.commitSpellBar();
+    return true;
+  }
+
+  selectBarSlot(index: number): void {
+    const target = this.normalizeBarIndex(index);
+    if (target === null) return;
+    this.selectSpell(this.spellBar[target] || '');
+  }
+
+  private commitSpellBar(): void {
+    this.persistSpellBar();
+    this.emitSpellBar();
+  }
+
+  private emitSpellBar(): void {
+    this.emit('spell-bar', { spellBar: [...this.spellBar] });
+  }
+
+  private normalizeBarIndex(index: number): number | null {
+    if (!Number.isFinite(index)) return null;
+    return Math.max(0, Math.min(this.SPELL_BAR_SIZE - 1, Math.trunc(index)));
+  }
+
+  private isLearnedSpell(spellId: string): boolean {
+    return this.magic?.spells.some((spell) => spell.spellId === spellId && spell.learned) ?? false;
+  }
+
+  private spellBarStorageKey(): string {
+    return `hogsmeade.spellBar.${this.playerId}`;
+  }
+
+  private readSavedSpellBar(): string[] | null {
+    if (!this.playerId) return null;
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem(this.spellBarStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return null;
+      return parsed.map((value) => (typeof value === 'string' ? value : ''));
+    } catch {
+      return null;
+    }
+  }
+
+  private persistSpellBar(): void {
+    if (!this.playerId) return;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(this.spellBarStorageKey(), JSON.stringify(this.spellBar));
+    } catch {
+      // ignore storage errors
+    }
   }
 
   getActiveWand(): WandDescriptor | null {

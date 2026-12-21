@@ -1,4 +1,4 @@
-import { test, expect, openPlayer, getDiag, walkTo, grantViaUi } from './helpers';
+import { test, expect, openPlayer, getDiag, walkTo, grantViaUi, openShopViaBarkeeper } from './helpers';
 
 test.describe('Регрессии аудита клиента (запуск после завершения soak)', () => {
   test('R1: одиночный клик даёт один снежок, удержание ЛКМ ограничено cooldown 550мс без fatal rate limit', async ({ browser, consoleGuard }) => {
@@ -46,7 +46,7 @@ test.describe('Регрессии аудита клиента (запуск по
     const a = await openPlayer(browser, consoleGuard, { name: 'Идемпотент' });
     try {
       await a.page.bringToFront();
-      await a.page.getByTestId('hud-shop').click();
+      await openShopViaBarkeeper(a.page);
       await expect(a.page.getByTestId('shop-buy-butterbeer')).toBeVisible();
 
       await a.page.getByTestId('shop-qty-butterbeer').fill('1');
@@ -56,7 +56,7 @@ test.describe('Регрессии аудита клиента (запуск по
       await a.page.keyboard.press('Escape');
       await grantViaUi(a.page, 30, 0);
 
-      await a.page.getByTestId('hud-shop').click();
+      await openShopViaBarkeeper(a.page);
       await a.page.getByTestId('shop-qty-butterbeer').fill('2');
       await a.page.getByTestId('shop-buy-butterbeer').click();
       await expect(a.page.getByTestId('toast').filter({ hasText: 'Куплено: Сливочное пиво ×2' }).first()).toBeVisible();

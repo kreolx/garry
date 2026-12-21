@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hogsmeade.Contracts.Protocol;
+using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Tests.Realtime;
@@ -48,7 +49,8 @@ public sealed class RealtimeEnemyTests
         EnemyRuntimeState enemy;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            Assert.True(instance.Enemies.Values.Count(value => value.EnemyId.Contains(":-2:0:", StringComparison.Ordinal)) <= 1);
+            var chunkMobCount = instance.Enemies.Values.Count(value => value.EnemyId.Contains(":-2:0:", StringComparison.Ordinal));
+            Assert.InRange(chunkMobCount, SimulationBackgroundService.MobsPerChunkMin, SimulationBackgroundService.MobsPerChunkMax);
             Assert.DoesNotContain(instance.Enemies.Values, value => WorldTopology.IsVillageChunk(
                 WorldMath.ChunkFromWorld(value.SpawnPosition.X, value.SpawnPosition.Y).ChunkX,
                 WorldMath.ChunkFromWorld(value.SpawnPosition.X, value.SpawnPosition.Y).ChunkY));
@@ -96,6 +98,68 @@ public sealed class RealtimeEnemyTests
         var deadEnemy = death.Enemies.Single(value => value.EnemyId == enemy.EnemyId);
         Assert.Equal(0.0, deadEnemy.HealthCurrent);
         Assert.Equal(220.0, deadEnemy.HealthMax);
+
+        await alice.SendAsync(MessageType.DuelLeaderboardRequest, new DuelLeaderboardRequest(), requestId: "board-after-wolf-kill");
+        var board = await alice.WaitForAsync(
+            MessageType.DuelLeaderboard,
+            DuelLeaderboard.Parser,
+            snapshot => snapshot.Self.Rating == DuelService.DefaultRating + DuelService.MobKillRatingDelta);
+        Assert.Equal(DuelService.DefaultRating + DuelService.MobKillRatingDelta, board.Self.Rating);
+        Assert.Equal(0, board.Self.Wins);
+        Assert.Equal(0, board.Self.Losses);
+    }
+
+    [Fact]
+    public async Task EnemySpawning_IsLazyAndLimitedToChunksNearPlayers()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("LazyScout");
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(alice.PlayerId)!;
+        Assert.True(simulation.TryGetInstance(player.InstanceId, out var instance));
+
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            Assert.Contains((-2, 0), instance.EnemyChunksInitialized);
+            Assert.DoesNotContain((4, 4), instance.EnemyChunksInitialized);
+            Assert.DoesNotContain(instance.Enemies.Values, enemy => enemy.EnemyId.Contains(":4:4:", StringComparison.Ordinal));
+        }
+
+        var farChunkCenter = new Vector2(
+            4 * WorldMath.ChunkSizePx + WorldMath.ChunkSizePx / 2f,
+            4 * WorldMath.ChunkSizePx + WorldMath.ChunkSizePx / 2f);
+        PlacePlayer(server, alice.PlayerId, farChunkCenter);
+        await WaitUntilAsync(
+            () =>
+            {
+                using (LockOrderGuard.EnterInstance(instance.Gate))
+                {
+                    return instance.EnemyChunksInitialized.Contains((4, 4));
+                }
+            },
+            TimeSpan.FromSeconds(5));
+
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            var farMobs = instance.Enemies.Values.Count(enemy => enemy.EnemyId.Contains(":4:4:", StringComparison.Ordinal));
+            Assert.InRange(farMobs, SimulationBackgroundService.MobsPerChunkMin, SimulationBackgroundService.MobsPerChunkMax);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.True(predicate(), "Timed out waiting for condition.");
     }
 
     private static Vector2 EnemyPosition(InstanceSimulation instance, EnemyRuntimeState enemy)

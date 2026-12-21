@@ -259,6 +259,30 @@ public sealed class EconomyServiceTests
     }
 
     [Fact]
+    public async Task GrantItemAsync_AddsToInventory_IsIdempotent_AndValidatesInput()
+    {
+        var (service, _) = CreateService();
+        var playerId = Guid.NewGuid();
+
+        Assert.True(await service.GrantItemAsync(playerId, "mana_potion", 2, "loot:a"));
+        Assert.True(await service.GrantItemAsync(playerId, "mana_potion", 2, "loot:a"));
+
+        var item = Assert.Single(await service.GetInventoryAsync(playerId));
+        Assert.Equal("mana_potion", item.ItemId);
+        Assert.Equal(2, item.Quantity);
+
+        Assert.True(await service.GrantItemAsync(playerId, "mana_potion", 1, "loot:b"));
+        Assert.Equal(3, Assert.Single(await service.GetInventoryAsync(playerId)).Quantity);
+        var entry = await service.GetLedgerEntryByKeyAsync(playerId, "loot:a");
+        Assert.NotNull(entry);
+        Assert.Equal("grant_item", entry!.Reason);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GrantItemAsync(Guid.Empty, "mana_potion", 1, "loot:empty-player"));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GrantItemAsync(playerId, "mana_potion", 0, "loot:zero-quantity"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GrantItemAsync(playerId, "mana_potion", 1, " "));
+    }
+
+    [Fact]
     public async Task Purchase_ValidatesInputAndOverflow()
     {
         var (service, _) = CreateService();

@@ -23,4 +23,14 @@ public interface IDuelRatingStore
         string loserName,
         int winnerRatingDelta,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ensures a row exists (default rating 1000), updates display name when non-empty and adds delta to rating only
+    /// (wins/losses unchanged); returns the updated record.
+    /// </summary>
+    Task<DuelRatingRecord> AddRatingAsync(
+        string playerId,
+        string displayName,
+        int delta,
+        CancellationToken cancellationToken = default);
 }

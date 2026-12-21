@@ -175,6 +175,13 @@ message EnemyState {
   string interior_id = 10; // enemies currently spawn outdoors only
 }
 
+message LootDropState {
+  string loot_id = 1;
+  string loot_kind = 2; // "galleon" | "mana_potion"
+  Vec2 position = 3;
+  uint64 spawned_server_tick = 4;
+}
+
 // ---------------------------------------------------------------------------
 // Deterministic chunk topology: roads, buildings, doors, collisions, decor, NPCs
 // ---------------------------------------------------------------------------
@@ -346,6 +353,7 @@ message InputCommand {
   Direction facing = 4;
   bool interact_pressed = 5;
   uint64 client_tick = 6;
+  bool broom_active = 7;
 }
 
 message Snapshot {
@@ -359,6 +367,8 @@ message Snapshot {
   repeated SnowDelta snow_updates = 8;
   repeated EnemyState enemies = 9;
   repeated string removed_enemy_ids = 10;
+  repeated LootDropState loot = 11;
+  repeated string removed_loot_ids = 12;
 }
 
 message SnapshotAck {
@@ -381,6 +391,7 @@ enum InteractionKind {
   INTERACTION_KIND_USE_OBJECT = 5;
   INTERACTION_KIND_LEARN_SPELL = 6;
   INTERACTION_KIND_DUEL_CHALLENGE = 7;
+  INTERACTION_KIND_PICKUP_LOOT = 8;
 }
 
 message InteractionRequest {

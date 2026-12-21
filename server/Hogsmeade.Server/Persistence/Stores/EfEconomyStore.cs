@@ -225,6 +225,37 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
+    public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            var wallet = await LockWalletForUpdateAsync(db, playerId, ct);
+            if (wallet is null)
+            {
+                await EnsureAccountAsync(db, playerId, null, now, ct);
+                wallet = InMemoryEconomyDatabase.CreateZeroWallet(playerId, now);
+                db.Wallets.Add(wallet);
+                await db.SaveChangesAsync(ct);
+            }
+
+            var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
+            var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+            var current = ManaDomain.ApplyRegeneration(
+                wallet.CurrentMana,
+                maxMana,
+                wallet.ManaUpdatedAtUtc,
+                now,
+                regenerationPercentPerMinute);
+            var percent = double.IsFinite(percentOfMax) ? Math.Max(0, percentOfMax) : 0;
+            var updated = Math.Min(maxMana, current + maxMana * percent / 100.0);
+            wallet.CurrentMana = updated;
+            wallet.ManaUpdatedAtUtc = now;
+            await db.SaveChangesAsync(ct);
+            return new ManaStateDto(updated, maxMana, regenerationPercentPerMinute);
+        }, logger, cancellationToken);
+    }
+
     private async Task<double> ComputeMaxManaAsync(HogsmeadeDbContext db, Guid playerId, CancellationToken cancellationToken)
     {
         var ownedItemIds = await db.InventoryItems
@@ -290,6 +321,62 @@ public sealed class EfEconomyStore(
                 new EconomySnapshot(wallet, existing, inventoryQty),
                 now),
             cancellationToken: cancellationToken);
+    }
+
+    public Task<bool> GrantItemAsync(
+        Guid playerId,
+        string itemId,
+        int quantity,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
+        {
+            var now = PostgresTransactionRunner.UtcNow();
+            await LockWalletForUpdateAsync(db, playerId, ct);
+            var existingEntry = await db.LedgerEntries
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.PlayerId == playerId && x.IdempotencyKey == idempotencyKey, ct);
+            if (existingEntry is not null)
+            {
+                return true;
+            }
+
+            await EnsureAccountAsync(db, playerId, null, now, ct);
+            var inventory = await db.InventoryItems
+                .SingleOrDefaultAsync(x => x.PlayerId == playerId && x.ItemId == itemId, ct);
+            if (inventory is null)
+            {
+                db.InventoryItems.Add(new InventoryItem
+                {
+                    Id = Guid.NewGuid(),
+                    PlayerId = playerId,
+                    ItemId = itemId,
+                    Quantity = quantity,
+                    AcquiredAtUtc = now,
+                    UpdatedAtUtc = now,
+                });
+            }
+            else
+            {
+                inventory.Quantity = checked(inventory.Quantity + quantity);
+                inventory.UpdatedAtUtc = now;
+            }
+
+            db.LedgerEntries.Add(new LedgerEntry
+            {
+                Id = Guid.NewGuid(),
+                PlayerId = playerId,
+                IdempotencyKey = idempotencyKey,
+                GalleonsDelta = 0,
+                TicketsDelta = 0,
+                Reason = "grant_item",
+                ReferenceId = itemId,
+                CreatedAtUtc = now,
+            });
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, logger, cancellationToken);
     }
 
     public async Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)

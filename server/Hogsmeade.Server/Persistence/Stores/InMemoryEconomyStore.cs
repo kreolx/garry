@@ -174,6 +174,26 @@ public sealed class InMemoryEconomyStore(
             new ManaStateDto(wallet.CurrentMana, maxMana, regenerationPercentPerMinute));
     }
 
+    public async Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = Now();
+        var wallet = GetOrCreateWallet(playerId, null, now);
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog);
+        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var current = ManaDomain.ApplyRegeneration(
+            wallet.CurrentMana,
+            maxMana,
+            wallet.ManaUpdatedAtUtc,
+            now,
+            regenerationPercentPerMinute);
+        var percent = double.IsFinite(percentOfMax) ? Math.Max(0, percentOfMax) : 0;
+        var updated = Math.Min(maxMana, current + maxMana * percent / 100.0);
+        wallet.CurrentMana = updated;
+        wallet.ManaUpdatedAtUtc = now;
+        return new ManaStateDto(updated, maxMana, regenerationPercentPerMinute);
+    }
+
     private ManaEconomySnapshot? CreateManaSnapshot(Wallet wallet, DateTimeOffset now)
     {
         var percent = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
@@ -253,6 +273,56 @@ public sealed class InMemoryEconomyStore(
 
         Apply(playerId, null, decision.UpdatedWallet, 0, decision.NewLedgerEntry, now);
         return decision.Result;
+    }
+
+    public async Task<bool> GrantItemAsync(
+        Guid playerId,
+        string itemId,
+        int quantity,
+        string idempotencyKey,
+        CancellationToken cancellationToken = default)
+    {
+        using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
+        var now = Now();
+        GetOrCreateWallet(playerId, null, now);
+        if (database.LedgerByKey.ContainsKey((playerId, idempotencyKey)))
+        {
+            return true;
+        }
+
+        var key = (playerId, itemId);
+        if (database.Inventory.TryGetValue(key, out var existing))
+        {
+            existing.Quantity = checked(existing.Quantity + quantity);
+            existing.UpdatedAtUtc = now;
+        }
+        else
+        {
+            database.Inventory[key] = new InventoryItem
+            {
+                Id = Guid.NewGuid(),
+                PlayerId = playerId,
+                ItemId = itemId,
+                Quantity = quantity,
+                AcquiredAtUtc = now,
+                UpdatedAtUtc = now,
+            };
+        }
+
+        var entry = new LedgerEntry
+        {
+            Id = Guid.NewGuid(),
+            PlayerId = playerId,
+            IdempotencyKey = idempotencyKey,
+            GalleonsDelta = 0,
+            TicketsDelta = 0,
+            Reason = "grant_item",
+            ReferenceId = itemId,
+            CreatedAtUtc = now,
+        };
+        database.LedgerByKey[(playerId, idempotencyKey)] = entry;
+        database.LedgerEntries.Add(entry);
+        return true;
     }
 
     public async Task<IReadOnlyList<InventoryItemDto>> GetInventoryAsync(Guid playerId, CancellationToken cancellationToken = default)

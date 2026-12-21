@@ -1,4 +1,4 @@
-import { test, expect, openPlayer, getDiag, grantViaUi } from './helpers';
+import { test, expect, openPlayer, getDiag, grantViaUi, openShopViaBarkeeper } from './helpers';
 import type { Page } from '@playwright/test';
 
 interface BroomHeroView {
@@ -27,7 +27,7 @@ test('метла только из магазина: покупка, надев�
     await expect.poll(async () => (await getDiag(player.page)).scene).toMatchObject({ broomActive: false });
 
     await grantViaUi(player.page, 1000, 0);
-    await player.page.getByTestId('hud-shop').click();
+    await openShopViaBarkeeper(player.page);
     await expect(player.page.locator('img[src="/icons/brooms/broom_oak.png"]')).toBeVisible();
     await player.page.getByTestId('shop-buy-broom_oak').click();
     await player.page.getByTestId('shop-buy-broom_frost').click();

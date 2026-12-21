@@ -27,7 +27,21 @@ public sealed class SimulationBackgroundService(
     IShopCatalog? catalog = null,
     IAccountManaNotifier? manaNotifier = null) : BackgroundService
 {
+    public const long RegularEnemyRespawnMs = 900_000;
+    public const int LootDropChancePercent = 25;
+    public const int LootPotionChancePercent = 75;
+    public const long LootLifetimeMs = 600_000;
+    public const long DownedRespawnMs = 3_000;
+    public const int DownedHealthPercent = 20;
+    public const double ShieldDamageReduction = 0.5;
+    public const int SpawnPointsPerChunk = 16;
+    public const int MobsPerChunkMin = 3;
+    public const int MobsPerChunkMax = 5;
+
+    private const float BroomSpeedMultiplier = 1.5f;
+
     private static readonly bool EnemySpawningEnabled = true;
+    private const int EnemySpawnChunkRadius = 2;
     private const float EnemySpawnRadiusPx = 18f;
     private const float BossSpawnRadiusPx = 26f;
 
@@ -460,6 +474,7 @@ public sealed class SimulationBackgroundService(
         var spatial = instance.PublishSpatialSnapshot(members);
         StepSnowballs(instance, spatial, nowMs);
         StepEnemies(instance, spatial, tick, nowMs);
+        StepLoot(instance, nowMs);
 
         foreach (var player in members)
         {
@@ -474,6 +489,13 @@ public sealed class SimulationBackgroundService(
         string? timedOutTransferId = null;
         ulong expiredFencing = 0;
         var expiredDisconnect = false;
+        var respawned = false;
+        double meditationRestorePercent = -1;
+        Guid meditationAccountId = Guid.Empty;
+        bool meditationCompleted = false;
+        bool meditationInterrupted = false;
+        string meditationEffectId = string.Empty;
+        Vector2 meditationPosition = Vector2.Zero;
 
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
@@ -505,6 +527,28 @@ public sealed class SimulationBackgroundService(
                 {
                     player.PendingHandoff = null;
                     timedOutTransferId = handoff.TransferId;
+                }
+            }
+            else if (player.IsDowned)
+            {
+                player.Velocity = Vector2.Zero;
+                player.Moving = false;
+                player.PendingInput = null;
+                player.MeditationStartedAtMs = -1;
+                if (player.DownedAtMs > 0 && nowMs - player.DownedAtMs >= DownedRespawnMs)
+                {
+                    player.Position = WorldTopology.GetVillageSpawnPoint();
+                    player.InteriorId = string.Empty;
+                    player.SeatId = string.Empty;
+                    player.Velocity = Vector2.Zero;
+                    player.Moving = false;
+                    player.HealthCurrent = player.HealthMax * DownedHealthPercent / 100.0;
+                    player.DownedAtMs = 0;
+                    player.ShieldUntilMs = 0;
+                    player.NeedsWorldSync = true;
+                    player.CheckpointDirty = true;
+                    player.ForceFullSnapshot = true;
+                    respawned = true;
                 }
             }
             else
@@ -557,7 +601,8 @@ public sealed class SimulationBackgroundService(
                     }
 
                     player.ActiveClearSnow = null;
-                    var desiredDelta = move * (_options.MoveSpeedPxPerSecond * dt);
+                    var speed = ComputeMoveSpeed(_options.MoveSpeedPxPerSecond, player.BroomActive);
+                    var desiredDelta = move * (speed * dt);
                     var newPosition = MovePlayerWithCollisions(player, desiredDelta);
 
                     if (string.IsNullOrEmpty(player.InteriorId))
@@ -579,7 +624,7 @@ public sealed class SimulationBackgroundService(
                 }
             }
 
-            if (player.JoinedWorld && player.PendingHandoff is null && player.PushRemainingPx > 0.01f)
+            if (player.JoinedWorld && player.PendingHandoff is null && !player.IsDowned && player.PushRemainingPx > 0.01f)
             {
                 var step = Math.Min(player.PushRemainingPx, player.PushSpeedPxPerSecond * dt);
                 var pushed = MovePlayerWithCollisions(player, player.PushDirection * step);
@@ -612,6 +657,57 @@ public sealed class SimulationBackgroundService(
                     player.NeedsWorldSync = true;
                 }
             }
+
+            if (player.MeditationStartedAtMs >= 0 && player.PendingHandoff is null && !player.IsDowned)
+            {
+                var totalMs = Math.Max(1L, player.MeditationEndsAtMs - player.MeditationStartedAtMs);
+                var progress = Math.Clamp((nowMs - player.MeditationStartedAtMs) / (double)totalMs, 0.0, 1.0);
+                var moved = Vector2.DistanceSquared(player.Position, player.MeditationOrigin) > 0.5f;
+                var damaged = player.HealthCurrent < player.MeditationHealthAtStart - 0.01;
+                if (moved || damaged || nowMs >= player.MeditationEndsAtMs)
+                {
+                    var completed = nowMs >= player.MeditationEndsAtMs;
+                    player.MeditationStartedAtMs = -1;
+                    player.MeditationEndsAtMs = -1;
+                    player.NeedsWorldSync = true;
+                    player.CheckpointDirty = true;
+                    var missingFraction = player.ManaMax > 0
+                        ? Math.Clamp((player.ManaMax - player.MeditationManaAtStart) / player.ManaMax, 0.0, 1.0)
+                        : 0.0;
+                    meditationRestorePercent = (completed ? 1.0 : progress) * missingFraction * 100.0;
+                    meditationAccountId = player.AccountId;
+                    meditationCompleted = completed;
+                    if (!completed && player.MeditationEffectId.Length > 0)
+                    {
+                        meditationInterrupted = true;
+                        meditationEffectId = player.MeditationEffectId;
+                        meditationPosition = player.Position;
+                    }
+                }
+                else
+                {
+                    player.ManaCurrent = Math.Min(player.ManaMax, player.MeditationManaAtStart + (player.ManaMax - player.MeditationManaAtStart) * progress);
+                    player.HealthCurrent = Math.Min(player.HealthMax, player.MeditationHealthAtStart + (player.HealthMax - player.MeditationHealthAtStart) * progress);
+                    player.NeedsWorldSync = true;
+                    player.CheckpointDirty = true;
+                }
+            }
+        }
+
+        if (respawned)
+        {
+            using (LockOrderGuard.EnterSnapshot(player.SnapshotGate))
+            {
+                player.KnownPlayers.Clear();
+                player.LastSentPlayers.Clear();
+                player.KnownSnowballs.Clear();
+                player.KnownEnemies.Clear();
+                player.KnownLoot.Clear();
+                player.SeenSnowChunks.Clear();
+                player.ForceFullSnapshot = true;
+            }
+
+            MarkPlayerSpaceChanged(player);
         }
 
         if (seatToRelease is not null && instanceToReleaseSeat is not null)
@@ -627,6 +723,60 @@ public sealed class SimulationBackgroundService(
         if (expiredDisconnect)
         {
             EnqueueIo(ct => RemoveExpiredPlayerAsync(player.PlayerId, expiredFencing, ct));
+        }
+
+        if (meditationRestorePercent >= 0)
+        {
+            if (meditationInterrupted && meditationEffectId.Length > 0)
+            {
+                player.ActiveSession?.Enqueue(MessageType.SpellEffect, new SpellEffect
+                {
+                    EffectId = meditationEffectId,
+                    OwnerPlayerId = player.PlayerId,
+                    SpellId = "meditation",
+                    EffectKey = "meditation",
+                    TargetPlayerId = player.PlayerId,
+                    Position = new Vec2 { X = meditationPosition.X, Y = meditationPosition.Y },
+                    ExpiresAtUnixMs = nowMs - 1000,
+                });
+            }
+            SendActionResult(
+                player,
+                string.Empty,
+                0,
+                meditationCompleted,
+                ErrorCode.Unspecified,
+                meditationCompleted
+                    ? "Медитация завершена: мана и здоровье восстановлены."
+                    : "Медитация прервана.");
+            var accountId = meditationAccountId;
+            var percent = meditationRestorePercent;
+            var capturedSession = player.ActiveSession;
+            EnqueueIo(async ct =>
+            {
+                try
+                {
+                    var mana = await economy.RestoreManaAsync(accountId, percent, ct).ConfigureAwait(false);
+                    using (LockOrderGuard.EnterPlayer(player.Gate))
+                    {
+                        player.ManaCurrent = mana.CurrentMana;
+                        player.ManaMax = mana.MaxMana;
+                        player.ManaRegenerationPercentPerMinute = mana.RegenerationPercentPerMinute;
+                    }
+                    var activeSession = player.ActiveSession;
+                    if (activeSession is not null && ReferenceEquals(activeSession, capturedSession))
+                    {
+                        activeSession.Enqueue(MessageType.ManaState, mana.ToProto());
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Meditation mana restore failed for player {PlayerId}.", player.PlayerId);
+                }
+            });
         }
     }
 
@@ -833,18 +983,34 @@ public sealed class SimulationBackgroundService(
     private void StepEnemies(InstanceSimulation instance, PlayerSpatialSnapshot[] spatial, ulong tick, long nowMs)
     {
         var targets = new List<EnemyTargetSnapshot>(spatial.Length);
+        var playerChunks = new HashSet<(int ChunkX, int ChunkY)>();
         foreach (var entry in spatial)
         {
-            if (entry.PlayerId.Length > 0 && entry.InteriorId.Length == 0)
+            if (entry.PlayerId.Length == 0 || entry.InteriorId.Length != 0)
             {
-                targets.Add(new EnemyTargetSnapshot(entry.PlayerId, entry.Position));
+                continue;
             }
+
+            bool downed;
+            using (LockOrderGuard.EnterPlayer(entry.Player.Gate))
+            {
+                downed = entry.Player.IsDowned;
+            }
+
+            if (downed)
+            {
+                continue;
+            }
+
+            targets.Add(new EnemyTargetSnapshot(entry.PlayerId, entry.Position));
+            var (chunkX, chunkY) = WorldMath.ChunkFromWorld(entry.Position.X, entry.Position.Y);
+            playerChunks.Add((chunkX, chunkY));
         }
 
         var dt = 1f / ProtocolConstants.SimulationTickRateHz;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            EnsureEnemiesInitialized(instance, tick);
+            EnsureNearbyEnemiesInitialized(instance, tick, playerChunks);
             foreach (var enemy in instance.Enemies.Values)
             {
                 var hitPlayerId = EnemySimulation.Step(
@@ -864,61 +1030,219 @@ public sealed class SimulationBackgroundService(
                 {
                     using (LockOrderGuard.EnterPlayer(target.Gate))
                     {
-                        target.HealthCurrent = Math.Max(1.0, target.HealthCurrent - enemy.Definition.AttackDamage);
+                        if (target.HealthCurrent <= 0)
+                        {
+                            continue;
+                        }
+
+                        var amount = enemy.Definition.AttackDamage
+                            * (nowMs < target.ShieldUntilMs ? (1.0 - ShieldDamageReduction) : 1.0);
+                        target.HealthCurrent = Math.Max(0.0, target.HealthCurrent - amount);
+                        if (target.HealthCurrent <= 0)
+                        {
+                            target.DownedAtMs = nowMs;
+                            target.Velocity = Vector2.Zero;
+                            target.Moving = false;
+                            target.PendingInput = null;
+                            target.ActiveClearSnow = null;
+                        }
+
                         target.CheckpointDirty = true;
                         target.NeedsWorldSync = true;
                     }
                 }
             }
+
+            var deadToRemove = new List<EnemyRuntimeState>();
+            foreach (var enemy in instance.Enemies.Values)
+            {
+                if (enemy.Animation == EnemyAnimation.Death && nowMs - enemy.DeadAtMs >= EnemySimulation.DeathAnimationMs)
+                {
+                    deadToRemove.Add(enemy);
+                }
+            }
+
+            foreach (var enemy in deadToRemove)
+            {
+                instance.Enemies.Remove(enemy.EnemyId);
+                instance.PendingEnemyRespawns.Add(enemy);
+            }
+
+            for (var i = instance.PendingEnemyRespawns.Count - 1; i >= 0; i--)
+            {
+                var enemy = instance.PendingEnemyRespawns[i];
+                if (nowMs - enemy.DeadAtMs >= enemy.Definition.RespawnMs)
+                {
+                    instance.PendingEnemyRespawns.RemoveAt(i);
+                    EnemySimulation.Respawn(enemy, tick);
+                    instance.Enemies[enemy.EnemyId] = enemy;
+                }
+            }
         }
     }
 
-    private void EnsureEnemiesInitialized(InstanceSimulation instance, ulong tick)
+    private void StepLoot(InstanceSimulation instance, long nowMs)
     {
-        if (instance.EnemiesInitialized)
+        using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            return;
-        }
+            if (instance.Loot.Count == 0)
+            {
+                return;
+            }
 
-        instance.EnemiesInitialized = true;
+            List<string>? expired = null;
+            foreach (var (lootId, loot) in instance.Loot)
+            {
+                if (loot.ExpiresAtMs <= nowMs)
+                {
+                    (expired ??= new List<string>()).Add(lootId);
+                }
+            }
+
+            if (expired is null)
+            {
+                return;
+            }
+
+            foreach (var lootId in expired)
+            {
+                instance.Loot.Remove(lootId);
+            }
+        }
+    }
+
+    private void EnsureNearbyEnemiesInitialized(
+        InstanceSimulation instance,
+        ulong tick,
+        IEnumerable<(int ChunkX, int ChunkY)> playerChunks)
+    {
         if (!EnemySpawningEnabled)
         {
             return;
         }
 
-        var nextOrdinal = new Dictionary<(int ChunkX, int ChunkY), int>();
-        var forestIndex = 0;
-        var castleIndex = 0;
-        for (var chunkY = WorldTopology.ChunkMinY; chunkY <= WorldTopology.ChunkMaxY; chunkY++)
+        var targetChunks = new HashSet<(int ChunkX, int ChunkY)>();
+        foreach (var (playerChunkX, playerChunkY) in playerChunks)
         {
-            for (var chunkX = WorldTopology.ChunkMinX; chunkX <= WorldTopology.ChunkMaxX; chunkX++)
+            for (var dy = -EnemySpawnChunkRadius; dy <= EnemySpawnChunkRadius; dy++)
             {
-                var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
-                if (chunkKind == WorldChunkKind.OutOfBounds || chunkKind == WorldChunkKind.Village)
+                for (var dx = -EnemySpawnChunkRadius; dx <= EnemySpawnChunkRadius; dx++)
                 {
-                    continue;
-                }
-
-                if (chunkKind == WorldChunkKind.Forest)
-                {
-                    var forestKind = EnemyCatalog.ForestEnemyKinds[forestIndex % EnemyCatalog.ForestEnemyKinds.Length];
-                    forestIndex++;
-                    SpawnEnemyGroup(instance, forestKind, chunkX, chunkY, ChunkCenter(chunkX, chunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, EnemySpawnRadiusPx);
-                }
-                else if (chunkKind == WorldChunkKind.CastleRuins)
-                {
-                    var castleKind = EnemyCatalog.CastleEnemyKinds[castleIndex % EnemyCatalog.CastleEnemyKinds.Length];
-                    castleIndex++;
-                    SpawnEnemyGroup(instance, castleKind, chunkX, chunkY, ChunkCenter(chunkX, chunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, EnemySpawnRadiusPx);
+                    targetChunks.Add((playerChunkX + dx, playerChunkY + dy));
                 }
             }
         }
 
-        SpawnEnemyGroup(instance, EnemyCatalog.CursedForestHeartKind, ForestHeartChunkX, ForestHeartChunkY, ChunkCenter(ForestHeartChunkX, ForestHeartChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
-        SpawnEnemyGroup(instance, EnemyCatalog.WebThicketMotherKind, WebThicketMotherChunkX, WebThicketMotherChunkY, ChunkCenter(WebThicketMotherChunkX, WebThicketMotherChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
-        SpawnEnemyGroup(instance, EnemyCatalog.UnbendingCastellanKind, CastellanChunkX, CastellanChunkY, ChunkCenter(CastellanChunkX, CastellanChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
-        SpawnEnemyGroup(instance, EnemyCatalog.EmptyHallsKingKind, EmptyHallsKingChunkX, EmptyHallsKingChunkY, ChunkCenter(EmptyHallsKingChunkX, EmptyHallsKingChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
-        SpawnEnemyGroup(instance, EnemyCatalog.CitadelChimeraKind, CitadelChimeraChunkX, CitadelChimeraChunkY, ChunkCenter(CitadelChimeraChunkX, CitadelChimeraChunkY), RegularSpawnOffsets, 1, tick, nextOrdinal, BossSpawnRadiusPx);
+        var nextOrdinal = new Dictionary<(int ChunkX, int ChunkY), int>();
+        foreach (var (chunkX, chunkY) in targetChunks)
+        {
+            var chunkKind = WorldTopology.GetChunkKind(chunkX, chunkY);
+            if (chunkKind != WorldChunkKind.Forest && chunkKind != WorldChunkKind.CastleRuins)
+            {
+                continue;
+            }
+
+            if (!instance.EnemyChunksInitialized.Add((chunkX, chunkY)))
+            {
+                continue;
+            }
+
+            if (chunkKind == WorldChunkKind.Forest)
+            {
+                var kindIndex = WorldMath.FloorMod(chunkX + chunkY * 2, EnemyCatalog.ForestEnemyKinds.Length);
+                var forestKind = EnemyCatalog.ForestEnemyKinds[kindIndex];
+                SpawnRegularMobsInChunk(instance, forestKind, chunkX, chunkY, tick, nextOrdinal);
+            }
+            else
+            {
+                var kindIndex = WorldMath.FloorMod(chunkX * 2 + chunkY, EnemyCatalog.CastleEnemyKinds.Length);
+                var castleKind = EnemyCatalog.CastleEnemyKinds[kindIndex];
+                SpawnRegularMobsInChunk(instance, castleKind, chunkX, chunkY, tick, nextOrdinal);
+            }
+
+            if (TryGetBossKindForChunk(chunkX, chunkY) is { } bossKind)
+            {
+                SpawnEnemyGroup(
+                    instance,
+                    bossKind,
+                    chunkX,
+                    chunkY,
+                    ChunkCenter(chunkX, chunkY),
+                    RegularSpawnOffsets,
+                    1,
+                    tick,
+                    nextOrdinal,
+                    BossSpawnRadiusPx);
+            }
+        }
+    }
+
+    private static string? TryGetBossKindForChunk(int chunkX, int chunkY) =>
+        (chunkX, chunkY) switch
+        {
+            (ForestHeartChunkX, ForestHeartChunkY) => EnemyCatalog.CursedForestHeartKind,
+            (WebThicketMotherChunkX, WebThicketMotherChunkY) => EnemyCatalog.WebThicketMotherKind,
+            (CastellanChunkX, CastellanChunkY) => EnemyCatalog.UnbendingCastellanKind,
+            (EmptyHallsKingChunkX, EmptyHallsKingChunkY) => EnemyCatalog.EmptyHallsKingKind,
+            (CitadelChimeraChunkX, CitadelChimeraChunkY) => EnemyCatalog.CitadelChimeraKind,
+            _ => null,
+        };
+
+    private void SpawnRegularMobsInChunk(
+        InstanceSimulation instance,
+        string kind,
+        int chunkX,
+        int chunkY,
+        ulong tick,
+        Dictionary<(int ChunkX, int ChunkY), int> nextOrdinal)
+    {
+        var countSpread = MobsPerChunkMax - MobsPerChunkMin + 1;
+        var mobCount = MobsPerChunkMin + (int)((uint)Math.Abs(chunkX * 31 + chunkY * 17) % countSpread);
+        var cell = WorldMath.ChunkSizePx / 4f;
+        var originX = chunkX * WorldMath.ChunkSizePx;
+        var originY = chunkY * WorldMath.ChunkSizePx;
+        var created = 0;
+        for (var candidate = 0; candidate < SpawnPointsPerChunk && created < mobCount; candidate++)
+        {
+            var gridIndex = (candidate * 5) % SpawnPointsPerChunk;
+            var col = gridIndex % 4;
+            var row = gridIndex / 4;
+            var spawn = new Vector2(
+                originX + (col + 0.5f) * cell,
+                originY + (row + 0.5f) * cell);
+            if (!chunkCache.IsCircleFreeOutdoor(spawn, EnemySpawnRadiusPx))
+            {
+                continue;
+            }
+
+            var chunkKey = (chunkX, chunkY);
+            var ordinal = nextOrdinal.TryGetValue(chunkKey, out var current) ? current : 0;
+            var enemy = EnemySimulation.Create(kind, chunkX, chunkY, spawn, tick, ordinal);
+            nextOrdinal[chunkKey] = ordinal + 1;
+            if (!instance.Enemies.TryAdd(enemy.EnemyId, enemy))
+            {
+                logger.LogWarning(
+                    "Skipped spawning {Kind} in chunk ({ChunkX}, {ChunkY}): duplicate enemy id {EnemyId}.",
+                    kind,
+                    chunkX,
+                    chunkY,
+                    enemy.EnemyId);
+                continue;
+            }
+
+            created++;
+        }
+
+        if (created < mobCount)
+        {
+            logger.LogWarning(
+                "Created {Created} of {Target} {Kind} enemies in chunk ({ChunkX}, {ChunkY}).",
+                created,
+                mobCount,
+                kind,
+                chunkX,
+                chunkY);
+        }
     }
 
     private static Vector2 ChunkCenter(int chunkX, int chunkY) =>
@@ -1011,6 +1335,9 @@ public sealed class SimulationBackgroundService(
             metrics.SimulationSnapshotDurationMs.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
+
+    internal static float ComputeMoveSpeed(float baseSpeed, bool broomActive) =>
+        baseSpeed * (broomActive ? BroomSpeedMultiplier : 1f);
 
     internal static ulong ComputeSnapshotAckGraceTicks(double graceSeconds)
     {
@@ -1134,6 +1461,7 @@ public sealed class SimulationBackgroundService(
 
             List<SnowballRuntimeState> spaceSnowballs = new();
             List<EnemyRuntimeState> spaceEnemies = new();
+            List<LootRuntimeState> spaceLoot = new();
             using (LockOrderGuard.EnterInstance(instance.Gate))
             {
                 foreach (var snowball in instance.Snowballs)
@@ -1147,6 +1475,7 @@ public sealed class SimulationBackgroundService(
                 if (interiorId.Length == 0)
                 {
                     spaceEnemies.AddRange(instance.Enemies.Values);
+                    spaceLoot.AddRange(instance.Loot.Values);
                 }
             }
 
@@ -1300,6 +1629,34 @@ public sealed class SimulationBackgroundService(
 
                     viewer.KnownEnemies.Clear();
                     viewer.KnownEnemies.UnionWith(currentEnemyIds);
+
+                    var currentLootIds = viewer.CurrentLootIdsBuffer;
+                    currentLootIds.Clear();
+                    foreach (var loot in spaceLoot)
+                    {
+                        if (Vector2.DistanceSquared(loot.Position, viewerPos) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
+                        {
+                            currentLootIds.Add(loot.LootId);
+                            snapshot.Loot.Add(loot.ToProto());
+                        }
+                    }
+
+                    viewer.RemovedLootIdsBuffer.Clear();
+                    foreach (var knownLootId in viewer.KnownLoot)
+                    {
+                        if (!currentLootIds.Contains(knownLootId))
+                        {
+                            viewer.RemovedLootIdsBuffer.Add(knownLootId);
+                        }
+                    }
+
+                    foreach (var removedLootId in viewer.RemovedLootIdsBuffer)
+                    {
+                        snapshot.RemovedLootIds.Add(removedLootId);
+                    }
+
+                    viewer.KnownLoot.Clear();
+                    viewer.KnownLoot.UnionWith(currentLootIds);
 
                     if (full)
                     {
@@ -1711,6 +2068,7 @@ public sealed class SimulationBackgroundService(
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
             player.KnownEnemies.Clear();
+            player.KnownLoot.Clear();
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = true;
         }
@@ -1774,6 +2132,7 @@ public sealed class SimulationBackgroundService(
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
             player.KnownEnemies.Clear();
+            player.KnownLoot.Clear();
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = true;
         }
@@ -2043,11 +2402,13 @@ public sealed class SimulationBackgroundService(
 
         var snowballs = new List<SnowballRuntimeState>();
         var enemies = new List<EnemyRuntimeState>();
+        var lootDrops = new List<LootRuntimeState>();
         if (_instances.TryGetValue(instanceId, out var snowInstance))
         {
             using (LockOrderGuard.EnterInstance(snowInstance.Gate))
             {
-                EnsureEnemiesInitialized(snowInstance, clock.CurrentTick);
+                var (viewerChunkX, viewerChunkY) = WorldMath.ChunkFromWorld(position.X, position.Y);
+                EnsureNearbyEnemiesInitialized(snowInstance, clock.CurrentTick, [(viewerChunkX, viewerChunkY)]);
                 foreach (var snowball in snowInstance.Snowballs)
                 {
                     if (string.Equals(snowball.InteriorId, interiorId, StringComparison.Ordinal))
@@ -2059,6 +2420,7 @@ public sealed class SimulationBackgroundService(
                 if (interiorId.Length == 0)
                 {
                     enemies.AddRange(snowInstance.Enemies.Values);
+                    lootDrops.AddRange(snowInstance.Loot.Values);
                 }
             }
         }
@@ -2073,6 +2435,14 @@ public sealed class SimulationBackgroundService(
             if (Vector2.DistanceSquared(enemy.Position, position) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
             {
                 snapshot.Enemies.Add(enemy.ToProto());
+            }
+        }
+
+        foreach (var loot in lootDrops)
+        {
+            if (Vector2.DistanceSquared(loot.Position, position) <= _options.AoiRadiusPx * _options.AoiRadiusPx)
+            {
+                snapshot.Loot.Add(loot.ToProto());
             }
         }
 
@@ -2110,6 +2480,14 @@ public sealed class SimulationBackgroundService(
                 }
             }
 
+            foreach (var knownLootId in player.KnownLoot)
+            {
+                if (!snapshot.Loot.Any(l => l.LootId == knownLootId))
+                {
+                    snapshot.RemovedLootIds.Add(knownLootId);
+                }
+            }
+
             player.KnownPlayers.Clear();
             player.KnownPlayers.UnionWith(currentIds);
             player.LastSentPlayers.Clear();
@@ -2122,6 +2500,8 @@ public sealed class SimulationBackgroundService(
             player.KnownSnowballs.UnionWith(snapshot.Snowballs.Select(s => s.SnowballId));
             player.KnownEnemies.Clear();
             player.KnownEnemies.UnionWith(snapshot.Enemies.Select(e => e.EnemyId));
+            player.KnownLoot.Clear();
+            player.KnownLoot.UnionWith(snapshot.Loot.Select(l => l.LootId));
             player.LastSnapshotTick = clock.CurrentTick;
             player.SeenSnowChunks.Clear();
             player.ForceFullSnapshot = false;

@@ -46,11 +46,18 @@ public sealed class PlayerRuntimeState
     public InputCommand? PendingInput { get; set; }
     public long LastInputAtMs { get; set; }
     public bool InteractPressed { get; set; }
+    public bool BroomActive { get; set; }
 
     public ulong SnowballHits { get; set; }
     public ulong SnowballsThrown { get; set; }
     public long LastSnowballThrownAtMs { get; set; } = -1;
-    public long LastSpellCastAtMs { get; set; } = -1;
+    public Dictionary<string, long> LastSpellCastAtMsBySpell { get; } = new(StringComparer.Ordinal);
+    public long MeditationStartedAtMs { get; set; } = -1;
+    public long MeditationEndsAtMs { get; set; }
+    public Vector2 MeditationOrigin { get; set; }
+    public double MeditationHealthAtStart { get; set; }
+    public double MeditationManaAtStart { get; set; }
+    public string MeditationEffectId { get; set; } = string.Empty;
     public long LastSpellCastReservationSeq { get; set; }
     public string ActiveWandId { get; set; } = "wand_rowan";
     public HashSet<string> MagicItems { get; } = new(StringComparer.Ordinal);
@@ -59,6 +66,9 @@ public sealed class PlayerRuntimeState
     public double ManaRegenerationPercentPerMinute { get; set; }
     public double HealthCurrent { get; set; } = 100.0;
     public double HealthMax { get; set; } = 100.0;
+    public bool IsDowned => HealthCurrent <= 0;
+    public long ShieldUntilMs { get; set; }
+    public long DownedAtMs { get; set; }
     public Vector2 PushDirection { get; set; }
     public float PushSpeedPxPerSecond { get; set; }
     public float PushRemainingPx { get; set; }
@@ -85,6 +95,7 @@ public sealed class PlayerRuntimeState
     public Dictionary<string, PlayerSnapshotMarker> LastSentPlayers { get; } = new(StringComparer.Ordinal);
     public HashSet<string> KnownSnowballs { get; } = new(StringComparer.Ordinal);
     public HashSet<string> KnownEnemies { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> KnownLoot { get; } = new(StringComparer.Ordinal);
     public ulong LastSnapshotTick { get; set; }
     public SnowVersionTracker SeenSnowChunks { get; set; } = new(256);
     public bool ForceFullSnapshot { get; set; } = true;
@@ -94,9 +105,11 @@ public sealed class PlayerRuntimeState
     public HashSet<string> CurrentPlayerIdsBuffer { get; } = new(StringComparer.Ordinal);
     public HashSet<string> CurrentSnowballIdsBuffer { get; } = new(StringComparer.Ordinal);
     public HashSet<string> CurrentEnemyIdsBuffer { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> CurrentLootIdsBuffer { get; } = new(StringComparer.Ordinal);
     public List<string> RemovedIdsBuffer { get; } = new();
     public List<string> RemovedSnowballIdsBuffer { get; } = new();
     public List<string> RemovedEnemyIdsBuffer { get; } = new();
+    public List<string> RemovedLootIdsBuffer { get; } = new();
 
     public string SpaceKey => $"{InstanceId}|{InteriorId}";
 
@@ -248,6 +261,23 @@ public sealed class SnowballRuntimeState
     };
 }
 
+public sealed class LootRuntimeState
+{
+    public required string LootId { get; init; }
+    public required string LootKind { get; init; }
+    public Vector2 Position { get; init; }
+    public ulong SpawnedServerTick { get; init; }
+    public long ExpiresAtMs { get; init; }
+
+    public LootDropState ToProto() => new()
+    {
+        LootId = LootId,
+        LootKind = LootKind,
+        Position = new Vec2 { X = Position.X, Y = Position.Y },
+        SpawnedServerTick = SpawnedServerTick,
+    };
+}
+
 public sealed class InstanceSimulation(string instanceId, DistrictKey district)
 {
     public string InstanceId { get; } = instanceId;
@@ -256,7 +286,9 @@ public sealed class InstanceSimulation(string instanceId, DistrictKey district)
     public Dictionary<string, PlayerRuntimeState> Members { get; } = new(StringComparer.Ordinal);
     public List<SnowballRuntimeState> Snowballs { get; } = new();
     public Dictionary<string, EnemyRuntimeState> Enemies { get; } = new(StringComparer.Ordinal);
-    public bool EnemiesInitialized { get; set; }
+    public List<EnemyRuntimeState> PendingEnemyRespawns { get; } = new();
+    public Dictionary<string, LootRuntimeState> Loot { get; } = new(StringComparer.Ordinal);
+    public HashSet<(int ChunkX, int ChunkY)> EnemyChunksInitialized { get; } = new();
     public Dictionary<string, string> SeatOccupants { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> SeatByPlayer { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, SpatialHashGrid> Grids { get; } = new(StringComparer.Ordinal);

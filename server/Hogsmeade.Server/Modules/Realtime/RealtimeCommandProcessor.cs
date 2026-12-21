@@ -595,6 +595,7 @@ public sealed class RealtimeCommandProcessor(
             player.LastSentPlayers.Clear();
             player.KnownSnowballs.Clear();
             player.KnownEnemies.Clear();
+            player.KnownLoot.Clear();
             player.SeenSnowChunks.Clear();
         }
 
@@ -764,6 +765,7 @@ public sealed class RealtimeCommandProcessor(
 
             player.LastReceivedInputSeq = input.InputSeq;
             player.PendingInput = input.Clone();
+            player.BroomActive = input.BroomActive;
             player.LastInputAtMs = nowMs;
         }
     }
@@ -955,10 +957,153 @@ public sealed class RealtimeCommandProcessor(
             case InteractionKind.DuelChallenge:
                 HandleDuelChallenge(session, player, request, requestId);
                 break;
+            case InteractionKind.PickupLoot:
+                await HandlePickupLootAsync(session, player, request, requestId, ct).ConfigureAwait(false);
+                break;
             default:
                 SendActionResult(session, player, requestId, 0, false, ErrorCode.InvalidPayload, "Неподдерживаемый тип взаимодействия.");
                 break;
         }
+    }
+
+    private async Task HandlePickupLootAsync(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        InteractionRequest request,
+        string requestId,
+        CancellationToken ct)
+    {
+        Vector2 playerPosition;
+        string instanceId;
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            playerPosition = player.Position;
+            instanceId = player.InstanceId;
+        }
+
+        if (!simulation.TryGetInstance(instanceId, out var instance))
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Добыча не найдена.");
+            return;
+        }
+
+        LootRuntimeState? loot;
+        using (LockOrderGuard.EnterInstance(instance.Gate))
+        {
+            if (!instance.Loot.TryGetValue(request.TargetId, out loot))
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.NotFound, "Добыча не найдена.");
+                return;
+            }
+
+            if (Vector2.Distance(playerPosition, loot.Position) > _options.InteractionRangePx + 16f)
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к добыче.");
+                return;
+            }
+
+            instance.Loot.Remove(request.TargetId);
+        }
+
+        var idempotencyKey = $"loot:{loot.LootId}";
+        if (string.Equals(loot.LootKind, "galleon", StringComparison.Ordinal))
+        {
+            var grant = await economy.GrantAsync(
+                player.AccountId,
+                new GrantRequestDto(1, 0, "loot", idempotencyKey),
+                ct).ConfigureAwait(false);
+            if (!grant.Success)
+            {
+                SendActionResult(session, player, requestId, 0, false, grant.ErrorCode, grant.Message ?? "Не удалось подобрать добычу.");
+                return;
+            }
+
+            session.Enqueue(MessageType.WalletBalance, grant.Wallet.ToProto(clock.CurrentTick));
+            SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Добыча подобрана.");
+            return;
+        }
+
+        if (string.Equals(loot.LootKind, "mana_potion", StringComparison.Ordinal))
+        {
+            var granted = false;
+            try
+            {
+                granted = await economy.GrantItemAsync(player.AccountId, "mana_potion", 1, idempotencyKey, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to grant loot item {LootId} to player {PlayerId}", loot.LootId, player.PlayerId);
+            }
+
+            if (!granted)
+            {
+                SendActionResult(session, player, requestId, 0, false, ErrorCode.Internal, "Не удалось подобрать добычу.");
+                return;
+            }
+
+            SendActionResult(session, player, requestId, 0, true, ErrorCode.Unspecified, "Добыча подобрана.");
+            return;
+        }
+
+        SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Неизвестный вид добычи.");
+    }
+
+    private void TrySpawnLoot(InstanceSimulation instance, EnemyRuntimeState enemy, long nowMs, ulong serverTick)
+    {
+        var lootKind = ResolveLootDrop(Random.Shared.Next(0, 100), Random.Shared.Next(0, 100));
+        if (lootKind is null)
+        {
+            return;
+        }
+
+        var loot = new LootRuntimeState
+        {
+            LootId = $"loot-{Guid.NewGuid():N}",
+            LootKind = lootKind,
+            Position = enemy.Position,
+            SpawnedServerTick = serverTick,
+            ExpiresAtMs = nowMs + SimulationBackgroundService.LootLifetimeMs,
+        };
+        instance.Loot[loot.LootId] = loot;
+    }
+
+    private async Task AwardEnemyKillRatingAsync(
+        InstanceSimulation instance,
+        EnemyRuntimeState enemy,
+        PlayerRuntimeState killer,
+        CancellationToken ct)
+    {
+        if (!enemy.Definition.IsBoss)
+        {
+            await _duels.AddRatingAsync(killer.PlayerId, killer.DisplayName, DuelService.MobKillRatingDelta, ct).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var contributorId in enemy.DamageContributors)
+        {
+            var name = instance.Members.TryGetValue(contributorId, out var member) ? member.DisplayName : string.Empty;
+            await _duels.AddRatingAsync(contributorId, name, DuelService.BossKillRatingDelta, ct).ConfigureAwait(false);
+        }
+    }
+
+    internal static string? ResolveLootDrop(int dropRoll, int kindRoll)
+    {
+        if (dropRoll < 0 || dropRoll >= 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(dropRoll));
+        }
+
+        if (dropRoll >= SimulationBackgroundService.LootDropChancePercent)
+        {
+            return null;
+        }
+
+        if (kindRoll < 0 || kindRoll >= 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kindRoll));
+        }
+
+        return kindRoll < SimulationBackgroundService.LootPotionChancePercent ? "mana_potion" : "galleon";
     }
 
     private void HandleDuelChallenge(RealtimeSession session, PlayerRuntimeState player, InteractionRequest request, string requestId)
@@ -984,6 +1129,8 @@ public sealed class RealtimeCommandProcessor(
         string playerSeatId;
         bool playerJoinedWorld;
         string playerDisplayName;
+        bool playerHasFullHealth;
+        bool playerHasAttackSpell;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             playerPosition = player.Position;
@@ -992,6 +1139,8 @@ public sealed class RealtimeCommandProcessor(
             playerSeatId = player.SeatId;
             playerJoinedWorld = player.JoinedWorld;
             playerDisplayName = player.DisplayName;
+            playerHasFullHealth = player.HealthCurrent >= player.HealthMax;
+            playerHasAttackSpell = MagicCatalog.Spells.Any(s => s.Category == MagicCatalog.CategoryDamage && player.MagicItems.Contains(s.ItemId));
         }
 
         Vector2 targetPosition;
@@ -1000,6 +1149,8 @@ public sealed class RealtimeCommandProcessor(
         string targetSeatId;
         bool targetJoinedWorld;
         string targetDisplayName;
+        bool targetHasFullHealth;
+        bool targetHasAttackSpell;
         RealtimeSession? targetSession;
         using (LockOrderGuard.EnterPlayer(target.Gate))
         {
@@ -1009,6 +1160,8 @@ public sealed class RealtimeCommandProcessor(
             targetSeatId = target.SeatId;
             targetJoinedWorld = target.JoinedWorld;
             targetDisplayName = target.DisplayName;
+            targetHasFullHealth = target.HealthCurrent >= target.HealthMax;
+            targetHasAttackSpell = MagicCatalog.Spells.Any(s => s.Category == MagicCatalog.CategoryDamage && target.MagicItems.Contains(s.ItemId));
             targetSession = target.ActiveSession;
         }
 
@@ -1037,6 +1190,30 @@ public sealed class RealtimeCommandProcessor(
         if (Vector2.DistanceSquared(playerPosition, targetPosition) > range * range)
         {
             SendActionResult(session, player, requestId, 0, false, ErrorCode.PermissionDenied, "Подойдите ближе к игроку, чтобы начать дуэль.");
+            return;
+        }
+
+        if (!targetHasFullHealth)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Нельзя вызвать на дуэль игрока с неполным здоровьем.");
+            return;
+        }
+
+        if (!targetHasAttackSpell)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "У игрока нет изученных атакующих заклинаний.");
+            return;
+        }
+
+        if (!playerHasFullHealth)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "Нельзя вызвать на дуэль игрока с неполным здоровьем.");
+            return;
+        }
+
+        if (!playerHasAttackSpell)
+        {
+            SendActionResult(session, player, requestId, 0, false, ErrorCode.Conflict, "У игрока нет изученных атакующих заклинаний.");
             return;
         }
 
@@ -1791,7 +1968,7 @@ public sealed class RealtimeCommandProcessor(
             }
 
             cooldownMs = Math.Max(250f, spell.CooldownMs / wand.Speed);
-            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            if (player.LastSpellCastAtMsBySpell.TryGetValue(spell.SpellId, out var lastCastAtMs) && nowMs - lastCastAtMs < cooldownMs)
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
                 return;
@@ -1850,18 +2027,19 @@ public sealed class RealtimeCommandProcessor(
 
         // Резервируем cooldown до await, чтобы параллельные касты не обходили перезарядку,
         // и откатываем резерв при отказе списания маны или исключении.
-        long previousLastSpellCastAtMs;
+        long previousLastSpellCastAtMs = -1;
+        bool hadPreviousLastCast = false;
         long reservationSeq;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
-            if (player.LastSpellCastAtMs >= 0 && nowMs - player.LastSpellCastAtMs < cooldownMs)
+            hadPreviousLastCast = player.LastSpellCastAtMsBySpell.TryGetValue(spell.SpellId, out previousLastSpellCastAtMs);
+            if (hadPreviousLastCast && nowMs - previousLastSpellCastAtMs < cooldownMs)
             {
                 SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.RateLimited, "Палочка ещё перезаряжается.");
                 return;
             }
 
-            previousLastSpellCastAtMs = player.LastSpellCastAtMs;
-            player.LastSpellCastAtMs = nowMs;
+            player.LastSpellCastAtMsBySpell[spell.SpellId] = nowMs;
             reservationSeq = ++player.LastSpellCastReservationSeq;
         }
 
@@ -1871,27 +2049,57 @@ public sealed class RealtimeCommandProcessor(
             {
                 if (player.LastSpellCastReservationSeq == reservationSeq)
                 {
-                    player.LastSpellCastAtMs = previousLastSpellCastAtMs;
+                    if (hadPreviousLastCast)
+                    {
+                        player.LastSpellCastAtMsBySpell[spell.SpellId] = previousLastSpellCastAtMs;
+                    }
+                    else
+                    {
+                        player.LastSpellCastAtMsBySpell.Remove(spell.SpellId);
+                    }
                 }
             }
         }
 
         ManaSpendResultDto spend;
-        try
+        if (spell.EffectKey == "meditation")
         {
-            spend = await economy.SpendManaAsync(player.AccountId, spell.SpellId, wand.ItemId, ct).ConfigureAwait(false);
+            try
+            {
+                var currentMana = await economy.GetManaAsync(player.AccountId, ct).ConfigureAwait(false);
+                spend = new ManaSpendResultDto(true, ErrorCode.Unspecified, currentMana, null);
+            }
+            catch (OperationCanceledException)
+            {
+                RollbackCooldownReservation();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RollbackCooldownReservation();
+                logger.LogWarning(ex, "Mana read failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось прочитать манну. Попробуйте ещё раз.");
+                return;
+            }
         }
-        catch (OperationCanceledException)
+        else
         {
-            RollbackCooldownReservation();
-            throw;
-        }
-        catch (Exception ex)
-        {
-            RollbackCooldownReservation();
-            logger.LogWarning(ex, "Mana spend failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
-            SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось потратить магическую силу. Попробуйте ещё раз.");
-            return;
+            try
+            {
+                spend = await economy.SpendManaAsync(player.AccountId, spell.SpellId, wand.ItemId, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                RollbackCooldownReservation();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RollbackCooldownReservation();
+                logger.LogWarning(ex, "Mana spend failed for player {PlayerId} spell {SpellId}", player.PlayerId, spell.SpellId);
+                SendActionResult(session, player, requestId, request.InputSeq, false, ErrorCode.Internal, "Не удалось потратить магическую силу. Попробуйте ещё раз.");
+                return;
+            }
         }
 
         using (LockOrderGuard.EnterPlayer(player.Gate))
@@ -1928,7 +2136,21 @@ public sealed class RealtimeCommandProcessor(
         PlayerRuntimeState? duelLoser = null;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
-            if (spell.EffectKey == "push")
+            if (spell.EffectKey == "meditation")
+            {
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    player.MeditationStartedAtMs = nowMs;
+                    player.MeditationEndsAtMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.MeditationOrigin = player.Position;
+                    player.MeditationHealthAtStart = player.HealthCurrent;
+                    player.MeditationManaAtStart = player.ManaCurrent;
+                    player.MeditationEffectId = effect.EffectId;
+                    player.NeedsWorldSync = true;
+                }
+                effect.TargetPlayerId = player.PlayerId;
+            }
+            else if (spell.EffectKey == "push")
             {
                 PlayerRuntimeState? pushTarget = null;
                 var bestDistance = 48f * 48f;
@@ -1987,7 +2209,13 @@ public sealed class RealtimeCommandProcessor(
 
                 if (enemyTarget is not null)
                 {
-                    EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                    enemyTarget.DamageContributors.Add(player.PlayerId);
+                    var killed = EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                    if (killed)
+                    {
+                        TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
+                        await AwardEnemyKillRatingAsync(instance, enemyTarget, player, ct).ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -2095,6 +2323,16 @@ public sealed class RealtimeCommandProcessor(
 
                 effect.TargetPlayerId = healTarget.PlayerId;
             }
+            else if (spell.Category == MagicCatalog.CategoryProtection)
+            {
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    player.ShieldUntilMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.NeedsWorldSync = true;
+                }
+
+                effect.TargetPlayerId = player.PlayerId;
+            }
 
             foreach (var member in instance.Members.Values)
             {
@@ -2121,7 +2359,8 @@ public sealed class RealtimeCommandProcessor(
             await SettleDuelAsync(duelVictory, duelWinner, duelLoser, ct).ConfigureAwait(false);
         }
 
-        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified, string.Empty);
+        SendActionResult(session, player, requestId, request.InputSeq, true, ErrorCode.Unspecified,
+            spell.EffectKey == "meditation" ? "Медитация началась: не двигайтесь 30 секунд." : string.Empty);
     }
 
     private async Task SettleDuelAsync(DuelState duel, PlayerRuntimeState winner, PlayerRuntimeState loser, CancellationToken ct)
@@ -2144,6 +2383,35 @@ public sealed class RealtimeCommandProcessor(
         if (completion is null)
         {
             return;
+        }
+
+        var teleportLoser = false;
+        using (LockOrderGuard.EnterPlayer(loser.Gate))
+        {
+            if (string.IsNullOrEmpty(loser.InteriorId))
+            {
+                var (loserChunkX, loserChunkY) = WorldMath.ChunkFromWorld(loser.Position.X, loser.Position.Y);
+                if (WorldTopology.GetChunkKind(loserChunkX, loserChunkY) != WorldChunkKind.Village)
+                {
+                    loser.Position = WorldTopology.GetVillageSpawnPoint();
+                    loser.InteriorId = string.Empty;
+                    loser.SeatId = string.Empty;
+                    loser.Velocity = Vector2.Zero;
+                    loser.Moving = false;
+                    loser.NeedsWorldSync = true;
+                    loser.CheckpointDirty = true;
+                    loser.ForceFullSnapshot = true;
+                    teleportLoser = true;
+                }
+            }
+        }
+
+        if (teleportLoser)
+        {
+            simulation.ReleaseSeat(loser);
+            simulation.MarkPlayerSpaceChanged(loser);
+            simulation.SyncWorldState(loser, updateSafeState: true);
+            simulation.BroadcastFullSnapshotNow(loser);
         }
 
         WalletDto? wallet = null;

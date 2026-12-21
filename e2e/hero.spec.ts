@@ -1,4 +1,4 @@
-import { test, expect, openPlayer, getDiag, grantViaUi } from './helpers';
+import { test, expect, openPlayer, getDiag, grantViaUi, openShopViaBarkeeper } from './helpers';
 import type { Page } from '@playwright/test';
 
 interface HeroView {
@@ -80,7 +80,7 @@ test('мантия, колпак и активная палочка меняют
     await expect.poll(async () => (await heroView(player.page)).robeTexture).toContain('hero-female-robe-plum');
     await expect.poll(async () => (await heroView(player.page)).hatTexture).toContain('hero-female-hat-snow');
 
-    await player.page.getByTestId('hud-shop').click();
+    await openShopViaBarkeeper(player.page);
     await player.page.getByTestId('shop-buy-wand_elder').click();
     await expect.poll(async () => (await getDiag(player.page)).magic?.activeWandId).toBe('wand_elder');
     await player.page.keyboard.press('Escape');
