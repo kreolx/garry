@@ -87,6 +87,23 @@ ${PUBLIC_DOMAIN} {
 }
 EOF
 
+  if [[ -n "${GRAFANA_AUTH_HASH:-}" ]]; then
+    cat >> "$tmp" <<EOF
+
+grafana.${PUBLIC_DOMAIN} {
+	encode zstd gzip
+	basic_auth {
+		${GRAFANA_AUTH_USER:-admin} ${GRAFANA_AUTH_HASH}
+	}
+	reverse_proxy ${COMPOSE_PROJECT_NAME}-grafana:3000
+	log {
+		output stdout
+		format json
+	}
+}
+EOF
+  fi
+
   chmod 644 "$tmp"
   mv -f "$tmp" "$target"
 }
