@@ -136,12 +136,27 @@ export class Hud {
     this.spellCooldownOverlays = [];
     for (let i = 0; i < worldStore.SPELL_BAR_SIZE; i += 1) {
       const index = i;
-      const slot = button('', 'hud-spellbar__slot', () => {
+      let suppressNextClick = false;
+      const chooseSlot = (): void => {
         if ((worldStore.spellBar[index] || '') !== '') {
           worldStore.selectBarSlot(index);
         } else {
           this.actions.onOpenSpells();
         }
+      };
+      const slot = button('', 'hud-spellbar__slot', () => {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          return;
+        }
+        chooseSlot();
+      });
+      slot.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse') return;
+        suppressNextClick = true;
+        event.preventDefault();
+        event.stopPropagation();
+        chooseSlot();
       });
       slot.dataset.testid = `hud-spellbar-slot-${index}`;
       const icon = el('span', 'hud-spellbar__icon');
@@ -153,7 +168,22 @@ export class Hud {
       this.spellBarSlots.push(slot);
     }
 
-    this.spellButton = button('', 'btn hud-spell-btn', () => this.actions.onOpenSpells());
+    let suppressSpellClick = false;
+    const openSpells = (): void => this.actions.onOpenSpells();
+    this.spellButton = button('', 'btn hud-spell-btn', () => {
+      if (suppressSpellClick) {
+        suppressSpellClick = false;
+        return;
+      }
+      openSpells();
+    });
+    this.spellButton.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse') return;
+      suppressSpellClick = true;
+      event.preventDefault();
+      event.stopPropagation();
+      openSpells();
+    });
     const spellIcon = el('span', 'hud-nav__icon', '📖');
     spellIcon.setAttribute('aria-hidden', 'true');
     this.spellButton.append(spellIcon);

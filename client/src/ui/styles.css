@@ -683,6 +683,7 @@ body {
   border: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(6px);
+  touch-action: manipulation;
 }
 
 .hud-spellbar__slot {
@@ -701,6 +702,7 @@ body {
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .hud-spellbar__slot:hover {
@@ -737,6 +739,7 @@ body {
   min-width: 42px;
   min-height: 42px;
   border-radius: 10px;
+  touch-action: manipulation;
 }
 
 html.touch-device .hud-spellbar {

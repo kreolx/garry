@@ -28,18 +28,19 @@ public sealed class SimulationBackgroundService(
     IAccountManaNotifier? manaNotifier = null) : BackgroundService
 {
     public const long RegularEnemyRespawnMs = 900_000;
-    public const int LootDropChancePercent = 25;
+    public const int LootDropChancePercent = 90;
     public const int LootPotionChancePercent = 75;
     public const long LootLifetimeMs = 600_000;
     public const long DownedRespawnMs = 3_000;
     public const int DownedHealthPercent = 20;
     public const double ShieldDamageReduction = 0.5;
     public const double EnemyPlayerDamageMultiplier = 0.5;
-    public const int SpawnPointsPerChunk = 16;
-    public const int MobsPerChunkMin = 3;
-    public const int MobsPerChunkMax = 5;
+    public const int SpawnPointsPerChunk = 64;
+    public const int MobsPerChunkMin = 30;
+    public const int MobsPerChunkMax = 50;
 
     private const float BroomSpeedMultiplier = 1.5f;
+    private const int SpawnGridSide = 8;
 
     private static readonly bool EnemySpawningEnabled = true;
     private const int EnemySpawnChunkRadius = 2;
@@ -1199,15 +1200,15 @@ public sealed class SimulationBackgroundService(
     {
         var countSpread = MobsPerChunkMax - MobsPerChunkMin + 1;
         var mobCount = MobsPerChunkMin + (int)((uint)Math.Abs(chunkX * 31 + chunkY * 17) % countSpread);
-        var cell = WorldMath.ChunkSizePx / 4f;
+        var cell = WorldMath.ChunkSizePx / (float)SpawnGridSide;
         var originX = chunkX * WorldMath.ChunkSizePx;
         var originY = chunkY * WorldMath.ChunkSizePx;
         var created = 0;
         for (var candidate = 0; candidate < SpawnPointsPerChunk && created < mobCount; candidate++)
         {
             var gridIndex = (candidate * 5) % SpawnPointsPerChunk;
-            var col = gridIndex % 4;
-            var row = gridIndex / 4;
+            var col = gridIndex % SpawnGridSide;
+            var row = gridIndex / SpawnGridSide;
             var spawn = new Vector2(
                 originX + (col + 0.5f) * cell,
                 originY + (row + 0.5f) * cell);
