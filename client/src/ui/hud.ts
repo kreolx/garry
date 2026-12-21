@@ -16,7 +16,6 @@ export interface HudActions {
   paymentsLabel?: string | null;
   paymentsTestId?: string;
   onInteract: () => void;
-  onClearPreferredInstance: () => void;
 }
 
 export class Hud {
@@ -25,10 +24,6 @@ export class Hud {
   private readonly actions: HudActions;
   private statusDot!: HTMLElement;
   private statusText!: HTMLElement;
-  private healthChip!: HTMLElement;
-  private latencyChip!: HTMLElement;
-  private instanceChip!: HTMLButtonElement;
-  private instanceNotice!: HTMLElement;
   private galleonsText!: HTMLElement;
   private ticketsText!: HTMLElement;
   private spellBarSlots: HTMLButtonElement[] = [];
@@ -51,11 +46,6 @@ export class Hud {
   private isTouchMode = false;
   private lastStatusDotClass = '';
   private lastStatusText = '';
-  private lastLatencyText = '— ms';
-  private lastHealthText = '';
-  private lastInstanceChipText = '';
-  private lastInstanceNoticeText = '';
-  private lastInstanceNoticeHidden: boolean | null = null;
   private lastGalleonsText = '';
   private lastTicketsText = '';
   private downedAtMs: number | null = null;
@@ -91,22 +81,8 @@ export class Hud {
     this.statusText = el('span', '', 'Подключение…');
     statusChip.append(this.statusDot, this.statusText);
 
-    this.healthChip = el('div', 'chip', '❤ —/—');
-    this.healthChip.dataset.testid = 'hud-health';
-
-    this.latencyChip = el('div', 'chip hud-latency', '— ms');
-    this.instanceChip = button('Экземпляр: …', 'chip chip--button', () => this.showInstanceInfo());
-    this.instanceChip.title = 'Нажмите, чтобы скопировать ID экземпляра';
-    this.instanceChip.dataset.testid = 'hud-instance';
-
-    const clearInstanceBtn = button('Сменить / без друга', 'chip chip--button', () => this.actions.onClearPreferredInstance());
-    clearInstanceBtn.title = 'Войти без предпочитаемого экземпляра';
-    clearInstanceBtn.dataset.testid = 'hud-clear-instance';
-
-    chipRow.append(statusChip, this.healthChip, this.latencyChip, this.instanceChip, clearInstanceBtn);
-    this.instanceNotice = el('div', 'hud-instance-notice');
-    this.instanceNotice.hidden = true;
-    topLeft.append(chipRow, this.instanceNotice);
+    chipRow.append(statusChip);
+    topLeft.append(chipRow);
 
     const topRight = el('div', 'hud-top-right');
     const hudWallet = el('div', 'hud-wallet');
@@ -245,7 +221,6 @@ export class Hud {
 
     this.unsubscribers.push(
       worldStore.on('status', () => this.refreshStatus()),
-      worldStore.on('instance', () => this.refreshInstance()),
       worldStore.on('wallet', () => this.refreshWallet()),
       worldStore.on('magic', () => this.refreshMagic()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
@@ -257,7 +232,6 @@ export class Hud {
         } else if (err.code === ErrorCode.INSUFFICIENT_MANA) {
           this.toast('Недостаточно маны для заклинания. Подождите восстановления или используйте еду и зелья.', 'warning');
         } else if (err.code === ErrorCode.INSTANCE_FULL || err.code === ErrorCode.INSTANCE_NOT_FOUND) {
-          this.refreshInstance();
           this.toast(worldStore.instanceNotice, 'warning');
         } else if (err.fatal) {
           this.toast(err.message, 'error');
@@ -284,8 +258,6 @@ export class Hud {
     );
 
     this.refreshStatus();
-    this.refreshHealth();
-    this.refreshInstance();
     this.refreshWallet();
     this.refreshMagic();
     this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
@@ -404,14 +376,6 @@ export class Hud {
         this.effectsBox.append(el('div', 'effect-badge', `${effect.text} (${remain}с)`));
       }
     }
-    if (worldStore.status === 'connected' && worldStore.latencyMs > 0) {
-      const latencyText = `${worldStore.latencyMs} ms`;
-      if (latencyText !== this.lastLatencyText) {
-        this.lastLatencyText = latencyText;
-        this.latencyChip.textContent = latencyText;
-      }
-    }
-    this.refreshHealth();
     this.updateDownedOverlay(now);
   }
 
@@ -473,19 +437,6 @@ export class Hud {
     }
   }
 
-  private refreshHealth(): void {
-    const self = worldStore.selfState;
-    let healthText = '❤ —/—';
-    if (self && Number.isFinite(self.healthMax) && self.healthMax > 0) {
-      const clamped = Math.min(self.healthMax, Math.max(0, self.healthCurrent ?? 0));
-      healthText = `❤ ${Math.floor(clamped)}/${Math.round(self.healthMax)}`;
-    }
-    if (healthText !== this.lastHealthText) {
-      this.lastHealthText = healthText;
-      this.healthChip.textContent = healthText;
-    }
-  }
-
   private refreshStatus(): void {
     const { status, statusMessage } = worldStore;
     const ok = status === 'connected';
@@ -496,37 +447,11 @@ export class Hud {
       this.statusDot.className = dotClass;
     }
     const label = ok
-      ? `В сети · ${worldStore.connectedPlayers || 1} игр.`
+      ? 'В сети'
       : statusMessage || 'Нет соединения';
     if (label !== this.lastStatusText) {
       this.lastStatusText = label;
       this.statusText.textContent = label;
-    }
-  }
-
-  private refreshInstance(): void {
-    const inst = worldStore.instance;
-    const chipText = inst ? `📍 ${inst.instanceId}` : '📍 Нет экземпляра';
-    if (chipText !== this.lastInstanceChipText) {
-      this.lastInstanceChipText = chipText;
-      this.instanceChip.textContent = chipText;
-    }
-    let noticeText = '';
-    let noticeHidden = true;
-    if (worldStore.instanceNotice) {
-      noticeHidden = false;
-      noticeText = worldStore.instanceNotice;
-    } else if (worldStore.preferredInstanceId && inst && inst.instanceId !== worldStore.preferredInstanceId) {
-      noticeHidden = false;
-      noticeText = `Запрошенный экземпляр «${worldStore.preferredInstanceId}» недоступен или отличается от назначенного «${inst.instanceId}».`;
-    }
-    if (noticeHidden !== this.lastInstanceNoticeHidden) {
-      this.lastInstanceNoticeHidden = noticeHidden;
-      this.instanceNotice.hidden = noticeHidden;
-    }
-    if (!noticeHidden && noticeText !== this.lastInstanceNoticeText) {
-      this.lastInstanceNoticeText = noticeText;
-      this.instanceNotice.textContent = noticeText;
     }
   }
 
@@ -540,17 +465,6 @@ export class Hud {
     if (tickets !== this.lastTicketsText) {
       this.lastTicketsText = tickets;
       this.ticketsText.textContent = tickets;
-    }
-  }
-
-  private async showInstanceInfo(): Promise<void> {
-    const inst = worldStore.instance;
-    if (!inst) return;
-    try {
-      await navigator.clipboard.writeText(inst.instanceId);
-      this.toast(`ID экземпляра «${inst.instanceId}» скопирован. Передайте его другу для совместной игры!`, 'success');
-    } catch {
-      this.toast(`ID вашего экземпляра: ${inst.instanceId} (район ${inst.districtId}).`, 'info', 7000);
     }
   }
 

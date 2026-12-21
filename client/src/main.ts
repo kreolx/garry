@@ -265,7 +265,6 @@ class HogsmeadeApp {
       paymentsLabel: null,
       paymentsTestId: 'hud-payments',
       onInteract: () => this.worldScene?.performInteraction(),
-      onClearPreferredInstance: () => this.changeInstance(''),
     });
     this.hud = hud;
     hud.mount();
@@ -386,15 +385,6 @@ class HogsmeadeApp {
     this.touchControls = new TouchControls(this.touchRoot, this.worldScene.getInputController());
     this.touchControls.mount();
     this.hud?.setTouchMode(true);
-  }
-
-  private changeInstance(preferredInstanceId: string): void {
-    worldStore.preferredInstanceId = preferredInstanceId;
-    localStorage.setItem('hogsmeade.preferredInstance', preferredInstanceId);
-    worldStore.instanceNotice = '';
-    worldStore.setStatus('connecting', 'Переподключение к World Director…');
-    realtimeClient.disconnect();
-    realtimeClient.connect({ preferredInstanceId });
   }
 
   private async logout(): Promise<void> {
