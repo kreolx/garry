@@ -349,23 +349,6 @@ function buildCharacters(atlas: WinterAtlas): void {
     }
   }
 
-  const npcConfigs: Array<[string, string, string, string]> = [
-    ['npc_barkeeper', '#5b3a29', '#e5e7eb', '#7f1d1d'],
-    ['npc_shopkeeper', '#3f6212', '#fef3c7', '#365314'],
-    ['npc_resident', '#6d28d9', '#e9d5ff', '#4c1d95'],
-    ['npc_patron', '#374151', '#d1d5db', '#1f2937'],
-    ['npc_villager', '#1e40af', '#dbeafe', '#1e3a8a'],
-    ['npc_spell_teacher', '#6d28d9', '#fef08a', '#4c1d95'],
-    ['npc_guide', '#b45309', '#fef3c7', '#7c2d12'],
-  ];
-  for (const [key, coat, apron, hat] of npcConfigs) {
-    atlas.add(key, 32, 48, (ctx, ox, oy) => {
-      drawWizardBody(ctx, ox, oy, 'down', 'idle', { robe: coat, dark: '#1f2937', light: apron });
-      drawWizardScarf(ctx, ox, oy, 'down', 'idle', { scarf: apron, scarfStripe: hat });
-      drawWizardHat(ctx, ox, oy, 'down', 'idle', { hat, hatLight: apron });
-    });
-  }
-
   atlas.add('fx_foam_moustache', 16, 8, (ctx, ox, oy) => {
     rect(ctx, '#fffbeb', ox + 2, oy + 2, 12, 4);
     rect(ctx, '#ffffff', ox + 1, oy + 3, 14, 3);

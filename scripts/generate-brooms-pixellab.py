@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import base64
 import importlib.util
 import json
@@ -73,9 +74,11 @@ def generate_icons(token):
 
 
 def generate_gender(gender, token):
-    raw_dir = ROOT / "assets/hero" / f"pixellab-{gender}"
+    raw_dir = hero.raw_directory(gender)
     state_path = raw_dir / "pixellab-jobs.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
+    state.setdefault("broom_animation_version", 2)
+    hero.save_state(state_path, state)
     base_id = state["base_character_id"]
     brooms = state.setdefault("brooms", {})
     jobs = state.setdefault("broom_generation_jobs", {})
@@ -120,14 +123,134 @@ def generate_gender(gender, token):
     print(f"{gender} brooms exported", flush=True)
 
 
+def dress_flight_variants(gender, state, state_path, token, action, state_key):
+    base_id = state["base_character_id"]
+    group_id = state["actions"][action]["group_id"]
+    item_ids = []
+    for variants in (state["robes"], state["hats"], state["wands"], state["brooms"]):
+        for item_id in variants.values():
+            if item_id not in item_ids:
+                item_ids.append(item_id)
+    dress_jobs = state.setdefault(state_key, {})
+    for item_id in item_ids:
+        if dress_jobs.get(item_id):
+            continue
+        try:
+            response = gen.api_request(
+                f"/characters/{base_id}/equipment/animations/{group_id}",
+                token,
+                {"item_ids": [item_id]},
+            )
+        except RuntimeError as error:
+            if "HTTP 409" not in str(error) or "already on" not in str(error):
+                raise
+            dress_jobs[item_id] = "already-on"
+            hero.save_state(state_path, state)
+            print(f"flight already dressed {gender}/{item_id}", flush=True)
+            continue
+        job_id = response.get("background_job_id") or response.get("job_id")
+        if not job_id and response.get("background_job_ids"):
+            job_id = response["background_job_ids"][0]
+        if not job_id:
+            raise RuntimeError(f"No flight dress job for {gender}/{item_id}: {json.dumps(response)}")
+        dress_jobs[item_id] = job_id
+        hero.save_state(state_path, state)
+        print(f"dressing flight {gender}/{item_id}: {job_id}", flush=True)
+    gen.wait_jobs([job for job in dress_jobs.values() if job != "already-on"], token)
+
+
+def regenerate_flight(gender, token):
+    raw_dir = hero.raw_directory(gender)
+    state_path = raw_dir / "pixellab-jobs.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    if state.get("broom_animation_version") != 2:
+        previous = state.get("actions", {}).get("broom")
+        if previous and not state.get("broom_action_v1"):
+            state["broom_action_v1"] = previous
+        state["actions"]["broom"] = {}
+        state["broom_animation_version"] = 2
+        state.pop("broom_dress_jobs", None)
+        state.pop("broom_variant_dress_jobs", None)
+        hero.save_state(state_path, state)
+
+    base_id = state["base_character_id"]
+    reference = base64.b64encode((raw_dir / "source-down.png").read_bytes()).decode("ascii")
+    hero.queue_animations(
+        base_id, state["prompt"], reference, state, state_path, token, action_names=("broom",),
+    )
+    hero.dress_animations(base_id, state, state_path, token, action_names=("broom",))
+
+    dress_flight_variants(gender, state, state_path, token, "broom", "broom_variant_dress_jobs")
+
+    shutil.rmtree(raw_dir / "equipment", ignore_errors=True)
+    hero.export_equipment(base_id, raw_dir, token)
+    hero.process_equipment(gender)
+    hero.save_state(state_path, state)
+    print(f"{gender} flight animation regenerated", flush=True)
+
+
+def regenerate_vertical(gender, token):
+    raw_dir = hero.raw_directory(gender)
+    state_path = raw_dir / "pixellab-jobs.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    base_id = state["base_character_id"]
+    state["actions"].pop("broom_south", None)
+    state["actions"].setdefault("broom_vertical", {})
+    side_frame = 5 if gender == "female" else 6
+    frame_choices = state.setdefault("broom_frame_choices", {})
+    frame_choices.setdefault("west", side_frame)
+    frame_choices.setdefault("east", side_frame)
+    frame_choices.setdefault("south", 4)
+    frame_choices.setdefault("north", 6)
+    if gender == "male":
+        south_choices = state.setdefault("broom_variant_frame_choices", {}).setdefault("south", {})
+        south_choices.setdefault("frost", 3)
+        south_choices.setdefault("emerald", 3)
+        state["broom_variant_frame_choices"].setdefault("north", {}).setdefault("frost", 3)
+    hero.save_state(state_path, state)
+    reference = base64.b64encode((raw_dir / "source-down.png").read_bytes()).decode("ascii")
+    hero.queue_animations(
+        base_id,
+        state["prompt"],
+        reference,
+        state,
+        state_path,
+        token,
+        action_names=("broom_vertical",),
+        direction_names=("south", "north"),
+    )
+    hero.dress_animations(base_id, state, state_path, token, action_names=("broom_vertical",))
+    dress_flight_variants(gender, state, state_path, token, "broom_vertical", "broom_vertical_variant_dress_jobs")
+    shutil.rmtree(raw_dir / "equipment", ignore_errors=True)
+    hero.export_equipment(base_id, raw_dir, token)
+    hero.process_equipment(gender)
+    hero.save_state(state_path, state)
+    print(f"{gender} vertical flight animation regenerated", flush=True)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("genders", nargs="*", choices=("female", "male"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--regenerate-animation", action="store_true")
+    mode.add_argument("--regenerate-vertical", action="store_true")
+    args = parser.parse_args()
     token = os.environ.get("PIXELLAB_API_KEY")
     if not token:
         raise SystemExit("PIXELLAB_API_KEY is required")
-    generate_icons(token)
-    for gender in ("female", "male"):
-        print(f"Generating {gender} brooms", flush=True)
-        generate_gender(gender, token)
+    genders = args.genders or ["female", "male"]
+    if not args.regenerate_animation and not args.regenerate_vertical:
+        generate_icons(token)
+    for gender in genders:
+        if args.regenerate_animation:
+            print(f"Regenerating {gender} flight", flush=True)
+            regenerate_flight(gender, token)
+        elif args.regenerate_vertical:
+            print(f"Regenerating {gender} vertical flight", flush=True)
+            regenerate_vertical(gender, token)
+        else:
+            print(f"Generating {gender} brooms", flush=True)
+            generate_gender(gender, token)
 
 
 if __name__ == "__main__":

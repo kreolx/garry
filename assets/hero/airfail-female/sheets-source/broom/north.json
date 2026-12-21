@@ -1,0 +1,14 @@
+[
+  {
+    "uid": "b95b95aa-e1b4-4f55-b04b-5eb8770749eb",
+    "content": "Create one animation sprite sheet with exactly eight poses arranged in exactly four equal columns and two equal rows, read left to right, top row then bottom row. The heroine is facing north away from the camera, showing her back. Fly while visibly SITTING ASTRIDE one wooden broom, never standing and never sitting beside it. Her pelvis rests directly on the broom shaft between her bent legs, both knees are bent at roughly ninety degrees and both feet are off the ground. One hand grips the shaft in front and the other holds the wand. The broom must pass directly beneath her crotch, not lie at her feet. Show only restrained vertical hover bobbing with a stable rider and broom. Keep the broom vertical on screen with the front handle above the rider and bristles below her. Show successive motion phases from frame 1 to frame 8 and make the motion readable. Preserve exactly the same adult witch heroine from the reference: friendly determined face, long auburn hair, midnight-blue pointed wizard hat, floor-length navy robe, dark boots and slim brown rowan wand. High-quality hand-crafted 16-bit pixel art, refined readable details, crisp dark pixel outlines, deliberate pixel clusters and consistent colours. Exactly one character per cell, full body visible, identical character size, proportions, centre and baseline in every cell. Pure solid black background, no transparency checkerboard, no ground, no scenery, no cast shadow, no text, no UI, no borders, no grid lines, no duplicate character inside a cell, no extra limbs, no changing accessories.",
+    "file": "https://storage.yandexcloud.net/air-messages/model_file_96032c7e-2638-4a85-9acc-1914dd3a6931_991f2a0d-076c-40bd-a15a-37b9f5dc8e21.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=YCAJEgjjLbF-FmmsWfD5_6v5k%2F20261220%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261220T023550Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=e961183bb820a4034e567efe8dfcbe934736750874d7f18958c0d0e467f47f9c",
+    "from_model": true,
+    "model": "Grok Image",
+    "created_at": "2026-12-20T05:35:50.548015+03:00",
+    "elapsed_time": "00:00:09.565847",
+    "is_favourite": false,
+    "is_sent": true,
+    "info": {}
+  }
+]

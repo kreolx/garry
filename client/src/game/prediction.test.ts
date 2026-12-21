@@ -28,6 +28,27 @@ describe('LocalPredictor', () => {
     expect(pos.y).toBeCloseTo(7.071, 2);
   });
 
+  it('does not treat idle heartbeat inputs as pending movement', () => {
+    const predictor = new LocalPredictor();
+    const noColliders = fixedProvider([]);
+    predictor.reset(0, 0);
+
+    predictor.recordInput(0, 0, Direction.UP, 0, 1n);
+    expect(predictor.pendingCount).toBe(1);
+    expect(predictor.hasPendingMovement).toBe(false);
+
+    predictor.recordInput(0, -1, Direction.UP, 0.05, 2n);
+    expect(predictor.hasPendingMovement).toBe(true);
+
+    predictor.reconcile(0, 0, 1n, false, noColliders);
+    expect(predictor.pendingCount).toBe(1);
+    expect(predictor.hasPendingMovement).toBe(true);
+
+    predictor.reconcile(0, 0, 2n, false, noColliders);
+    expect(predictor.pendingCount).toBe(0);
+    expect(predictor.hasPendingMovement).toBe(false);
+  });
+
   it('predictStep advances continuously frame-by-frame without adding pending inputs', () => {
     const predictor = new LocalPredictor();
     const noColliders = fixedProvider([]);

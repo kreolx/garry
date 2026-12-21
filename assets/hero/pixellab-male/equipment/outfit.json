@@ -1408,6 +1408,234 @@
           ]
         }
       }
+    },
+    {
+      "animation_group_id": "48f87914-b949-4c8f-bff8-db5054f51980",
+      "name": "broom",
+      "folder": "broom-48f87914",
+      "framing": {
+        "east": {
+          "dx": 6,
+          "dy": 6,
+          "width": 128,
+          "height": 128
+        },
+        "west": {
+          "dx": 6,
+          "dy": 6,
+          "width": 128,
+          "height": 128
+        },
+        "north": {
+          "dx": 2,
+          "dy": 2,
+          "width": 120,
+          "height": 120
+        },
+        "south": {
+          "dx": 2,
+          "dy": 2,
+          "width": 120,
+          "height": 120
+        }
+      },
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "e8c5141e-21b1-4e13-aa84-3098cfe22093",
+      "name": "broom",
+      "folder": "broom-e8c5141e",
+      "framing": {
+        "north": {
+          "dx": 2,
+          "dy": 2,
+          "width": 120,
+          "height": 120
+        },
+        "south": {
+          "dx": 2,
+          "dy": 2,
+          "width": 120,
+          "height": 120
+        }
+      },
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "014d9532-158d-43b1-a066-fae9a443586e",
+            "09a94a94-75c0-4819-be22-2b0736f26908",
+            "1508f2bb-9ab1-44d0-97d3-b5b22c1cb508",
+            "3f892f25-d9e9-4bf1-8685-c69e69b8d322",
+            "54fff401-6595-4487-8eb7-498db9d235f2",
+            "6c36fd70-c48e-4a17-a705-009519e7472e",
+            "6d9a7c3e-59d2-49c7-874a-f23607c121f0",
+            "80220936-8d34-4289-94c6-b2eb1eedf3f3",
+            "89e42789-3a2f-4bba-82a2-bd96a34e7d94",
+            "910bc0f1-1541-4b5b-b51a-f1b1c84840f7",
+            "97a29494-d3c2-4431-a82a-5b29526d8c0d",
+            "a6f6815e-3c5a-4a8e-84bd-49f9c9ba9300",
+            "aa30ea59-f45e-4fd9-982d-c2c1a999df77",
+            "b67126b2-0afe-4455-8e5b-0a1d9207cd24",
+            "bc32958d-0262-4789-a7fb-fd9ded4a4289",
+            "de395999-abd4-4a58-8a68-2146b28e6333",
+            "f316191e-6d1d-4119-82de-dfeac020b6be",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:top:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:hair:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:head:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:held:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:shoes:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:waist:item",
+            "7b38bcad-ac56-42d8-b800-9df38cc3fa62:bottoms:item"
+          ]
+        }
+      }
     }
   ]
 }

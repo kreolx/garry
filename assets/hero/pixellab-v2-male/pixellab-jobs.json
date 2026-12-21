@@ -1,0 +1,176 @@
+{
+  "prompt": "Create one adult wizard game hero with a friendly determined face, short brown hair visible beneath the hat, a simple floor-length navy wizard robe, one midnight-blue pointed wizard hat, plain dark boots and one slim brown rowan wand held in his right hand. Keep the robe and hat shapes simple so they can be separated into equipment layers.\n\nRender as high-quality hand-crafted retro pixel art: refined readable silhouette, expressive face, 32–48 colors, deliberate clusters, crisp dark pixel outlines, detailed cloth folds, hair, hands and footwear, subtle shaded highlights and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes.",
+  "asset_version": "v2",
+  "quality": "pro",
+  "source_character_id": "074bcbd9-d882-4993-a187-5d1b9017e089",
+  "source_job_id": "8c91004d-0e9c-4da2-8008-075efa40c68f",
+  "base_character_id": "6a1277bf-4450-40c7-ae17-98806a0809fd",
+  "paperdoll_job_id": "f1015954-aff2-4dfe-ab42-9a37726c398a",
+  "default_items": {
+    "robe": "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+    "hat": "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+    "wand": "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item"
+  },
+  "actions": {
+    "idle": {
+      "group_id": "95207d43-455b-4bc5-aeb0-1a94e17f3e66",
+      "job_ids": [
+        "4bae5dba-9f4e-4463-93f1-524a14b05b31",
+        "86aa0a0e-5a9d-45d2-8cca-3f6887665153",
+        "d501c96f-75df-43ae-80e5-9bee134364a4",
+        "ba619b6b-f6f4-486d-9445-4e9360ae0e01"
+      ],
+      "dress_job_id": "6cfb1d51-b861-40b4-a366-7ca979e19d9a"
+    },
+    "walk": {
+      "group_id": "6a68faf8-b506-4231-a7f0-a598291d7f04",
+      "job_ids": [
+        "d96f869e-8630-47fa-a937-c8a4e0fc3011",
+        "2883c82e-55dd-49dc-a753-36007b8f6e45",
+        "ac269bae-4ba7-4905-a7c2-1e9ea568e65c",
+        "7aff5457-e98d-4edc-9a49-d219b2e9b50d"
+      ],
+      "dress_job_id": "dc23957a-48fc-4a39-bd76-f77a0935fbd2"
+    },
+    "attack": {
+      "group_id": "37e928e2-e68e-451a-8a39-279821f2a8fa",
+      "job_ids": [
+        "8a8416a8-925e-43ce-94c2-287caf86cd5e",
+        "009f11e7-4956-4954-8718-b1adccf1aaef",
+        "5fa00072-db36-41ae-951b-64a179d061d9",
+        "83119bd2-176a-496e-b258-30c0145dd712"
+      ],
+      "dress_job_id": "a125012f-60e0-4c56-83e2-c7742256ed72"
+    },
+    "death": {
+      "group_id": "3ec0ce9e-0b72-4e67-bc6e-ea7084f6b3af",
+      "job_ids": [
+        "88531497-9496-4c05-92ea-e2cdd0925744",
+        "88c05642-92bb-4cb2-bb90-b678956d6520",
+        "d1570166-6c79-4a56-a279-ea161ed19418",
+        "770b2a84-f830-4d25-86c9-2f322b6a88bb"
+      ],
+      "dress_job_id": "6ec933bf-f129-4740-b8d3-8e693eb0640b"
+    },
+    "broom": {
+      "group_id": "e085ebb7-cb8f-4b88-82c7-b42d3c487ad4",
+      "job_ids": [
+        "5ca5468d-2f2f-4e9d-b96b-20596848d9b4",
+        "2e734392-78ef-4e8e-a75c-aa132dd51fe5",
+        "3d568201-c63d-434d-8090-b28fc6531978",
+        "65255eb3-bf8a-4adb-b897-189e23e0722f"
+      ],
+      "dress_job_id": "2a55fe1f-8e89-49a3-ad1f-2c8e4afb4261"
+    },
+    "broom_vertical": {
+      "group_id": "5fb6cfb7-b144-48cd-9f87-0631093702a5",
+      "job_ids": [
+        "6cb2afce-525e-45e5-98c1-fc24f91b69fb",
+        "cfc2e4d3-4e22-40b3-99fb-0ac757c3593d"
+      ],
+      "dress_job_id": "1a2c767a-b5bd-4507-bf9c-bd762ac84a35"
+    }
+  },
+  "robes": {
+    "navy": "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+    "festive_burgundy": "7e74d080-c580-4487-a289-7155c63a7b80",
+    "emerald": "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+    "plum": "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+    "midnight_snow": "76845f0b-4a7f-4190-be30-d6fd5e058b88"
+  },
+  "hats": {
+    "midnight": "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+    "burgundy": "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+    "forest": "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+    "plum": "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+    "snow": "5a8d5250-cdec-4c86-9587-dd6eb272c230"
+  },
+  "wands": {
+    "rowan": "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+    "willow": "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+    "holly": "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+    "yew": "504a7352-318d-4006-8940-2b0b3d28dec7",
+    "elder": "0bf9cce3-f819-42d4-87f1-328c2f8dc00a"
+  },
+  "broom_animation_version": 2,
+  "brooms": {
+    "oak": "1638c30a-3f19-460f-9413-9c7ad40d8072",
+    "frost": "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+    "emerald": "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+    "nocturne": "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+    "phoenix": "7a1303cb-3825-4c19-8292-dda937e7aaf0"
+  },
+  "broom_generation_jobs": {
+    "oak": "a984e034-c981-4550-8b96-9e35696f946f",
+    "frost": "b223c8ab-f8ca-4e5e-9f51-c53242452837",
+    "emerald": "c67a45fe-d6bf-41a8-aadf-ffc8d7f19207",
+    "nocturne": "8d35de67-114a-4def-84a3-48ff088d6f74",
+    "phoenix": "f5ae71d2-12ad-4a6b-ae67-e9ec32cf1fa6"
+  },
+  "broom_dress_jobs": {
+    "oak": "a7dadef5-e69e-418d-be4a-f4e57c277384",
+    "frost": "68806952-4b67-446d-8e98-dc65dc35e72f",
+    "emerald": "778b90f3-02c5-4b86-a67a-e156446ebce0",
+    "nocturne": "cbef3687-c2ee-40b9-992b-ac68f1a54e07",
+    "phoenix": "2965b953-0247-4d62-8ffd-e13c4c5e1798"
+  },
+  "broom_variant_dress_jobs": {
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item": "already-on",
+    "7e74d080-c580-4487-a289-7155c63a7b80": "already-on",
+    "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f": "already-on",
+    "d04ad34e-4155-4e03-b0ab-92763fb208a3": "already-on",
+    "76845f0b-4a7f-4190-be30-d6fd5e058b88": "already-on",
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item": "already-on",
+    "192aee62-0ebb-4354-ac3b-22d37065fb7f": "already-on",
+    "cd539af6-789e-42ab-aa63-7bbe52bcc20d": "already-on",
+    "4d820280-e61d-4ef6-8f5f-f64c09b0bf41": "already-on",
+    "5a8d5250-cdec-4c86-9587-dd6eb272c230": "already-on",
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item": "already-on",
+    "ca6cf837-4caa-41ec-89ff-d82690e36b07": "already-on",
+    "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d": "already-on",
+    "504a7352-318d-4006-8940-2b0b3d28dec7": "already-on",
+    "0bf9cce3-f819-42d4-87f1-328c2f8dc00a": "already-on",
+    "1638c30a-3f19-460f-9413-9c7ad40d8072": "already-on",
+    "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e": "already-on",
+    "d43d3499-b593-4909-a8f7-3bb0f17b4854": "already-on",
+    "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2": "already-on",
+    "7a1303cb-3825-4c19-8292-dda937e7aaf0": "already-on"
+  },
+  "broom_frame_choices": {
+    "west": 6,
+    "east": 6,
+    "south": 4,
+    "north": 6
+  },
+  "broom_variant_frame_choices": {
+    "south": {
+      "frost": 3,
+      "emerald": 3
+    },
+    "north": {
+      "frost": 3
+    }
+  },
+  "broom_vertical_variant_dress_jobs": {
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item": "9fe929b9-7667-462f-acdf-6fa5f44f7b84",
+    "7e74d080-c580-4487-a289-7155c63a7b80": "571429a9-e5ff-40ea-95f4-665aa9f538ee",
+    "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f": "5860c2f3-72b0-43a3-bc30-7121f522eec4",
+    "d04ad34e-4155-4e03-b0ab-92763fb208a3": "6b4392a4-3028-4a87-9d69-2f8b5a931d9c",
+    "76845f0b-4a7f-4190-be30-d6fd5e058b88": "already-on",
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item": "fe4dded1-9fd8-4392-85f6-1b3a1c5551d6",
+    "192aee62-0ebb-4354-ac3b-22d37065fb7f": "ef4145bf-1421-4333-90c6-3ed7c387ecf6",
+    "cd539af6-789e-42ab-aa63-7bbe52bcc20d": "f43bf2e7-9a50-413d-bee3-867e6bd64686",
+    "4d820280-e61d-4ef6-8f5f-f64c09b0bf41": "d8a478c4-a80d-4c73-abcd-458bfe466a59",
+    "5a8d5250-cdec-4c86-9587-dd6eb272c230": "already-on",
+    "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item": "3d466dce-625c-4562-8236-5084e974835c",
+    "ca6cf837-4caa-41ec-89ff-d82690e36b07": "be8206f9-80b7-4d21-b681-a0da92880b59",
+    "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d": "702cc319-bea4-445b-b35f-f0191aa9cad5",
+    "504a7352-318d-4006-8940-2b0b3d28dec7": "597e9bc8-d8c0-44ac-a3d5-d08c15f296fe",
+    "0bf9cce3-f819-42d4-87f1-328c2f8dc00a": "already-on",
+    "1638c30a-3f19-460f-9413-9c7ad40d8072": "47d18e07-e2aa-45e6-b78b-d54c10ed3fa9",
+    "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e": "3ed62a5f-9415-4a51-a92b-6224897e6dd3",
+    "d43d3499-b593-4909-a8f7-3bb0f17b4854": "8a01f70b-cf35-470a-8c3a-de6bcca270c8",
+    "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2": "1237c124-58f0-4c7e-b04a-51242854679a",
+    "7a1303cb-3825-4c19-8292-dda937e7aaf0": "already-on"
+  }
+}

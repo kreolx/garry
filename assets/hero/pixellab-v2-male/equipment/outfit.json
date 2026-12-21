@@ -1,0 +1,813 @@
+{
+  "character": "Create one adult wizard game hero with a friendly determined face, short brown hair visible beneath the hat, a simple floor-length navy wizard robe, one midnight-blue pointed wizard hat, plain dark boots and one slim brown rowan wand held in his right hand. Keep the robe and hat shapes simple so they can be separated into equipment layers.\n\nRender as high-quality hand-crafted retro pixel art: refined readable silhouette, expressive face, 32\u201348 colors, deliberate clusters, crisp dark pixel outlines, detailed cloth folds, hair, hands and footwear, subtle shaded highlights and no antialiasing. Exactly one character per frame, no duplicate copies, no grid, no contact sheet. Keep identical size, proportions, center and baseline in every view and frame. Transparent background, full character visible, no ground, no scenery, no cast shadow, no text, no UI, no border. No photorealism, smooth gradients, extra limbs, changing accessories, camera rotation, perspective changes, cropping or frame-to-frame scale changes. (paperdoll)",
+  "canvas": {
+    "width": 96,
+    "height": 96
+  },
+  "directions": [
+    "south",
+    "south-east",
+    "east",
+    "north-east",
+    "north",
+    "north-west",
+    "west",
+    "south-west"
+  ],
+  "draw_order": [
+    "shoes",
+    "top",
+    "back",
+    "hair",
+    "head",
+    "held"
+  ],
+  "slot_order_reference": [
+    "bottoms",
+    "shoes",
+    "knees",
+    "top",
+    "dress",
+    "waist",
+    "back",
+    "hands",
+    "arms",
+    "shoulders",
+    "hair",
+    "head",
+    "held",
+    "legwear",
+    "barding",
+    "saddle",
+    "tack"
+  ],
+  "files": {
+    "dressed": "dressed/rotations/<direction>.png and dressed/animations/<animation>/<direction>/frame_NNN.png: the character wearing the worn items",
+    "bare": "bare/...: the same without any item",
+    "items": "items/<slot>-<name>-<id>/rotations/<direction>.png and .../animations/<animation>/<direction>/frame_NNN.png: one item alone, aligned with the bare pictures; stack them bottom to top in draw_order"
+  },
+  "items": [
+    {
+      "item_id": "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item",
+      "slot": "shoes",
+      "name": "plain dark boots",
+      "description": "plain dark boots",
+      "worn": true,
+      "folder": "items/shoes-plain-dark-boots-77176713",
+      "covers_hair": false
+    },
+    {
+      "item_id": "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+      "slot": "top",
+      "name": "simple floor-length navy wizard robe",
+      "description": "simple floor-length navy wizard robe",
+      "worn": false,
+      "folder": "items/top-simple-floor-length-navy-wizard-robe-5362010c",
+      "covers_hair": false
+    },
+    {
+      "item_id": "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+      "slot": "hair",
+      "name": "short brown hair",
+      "description": "short brown hair",
+      "worn": true,
+      "folder": "items/hair-short-brown-hair-28e54eda",
+      "covers_hair": false
+    },
+    {
+      "item_id": "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+      "slot": "head",
+      "name": "midnight-blue pointed wizard hat",
+      "description": "midnight-blue pointed wizard hat",
+      "worn": false,
+      "folder": "items/head-midnight-blue-pointed-wizard-hat-5c26c683",
+      "covers_hair": true
+    },
+    {
+      "item_id": "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+      "slot": "held",
+      "name": "slim brown rowan wand",
+      "description": "slim brown rowan wand",
+      "worn": false,
+      "folder": "items/held-slim-brown-rowan-wand-52ccf666",
+      "covers_hair": false
+    },
+    {
+      "item_id": "7e74d080-c580-4487-a289-7155c63a7b80",
+      "slot": "top",
+      "name": "simple floor-length maroon wizard robe",
+      "description": "simple floor-length maroon wizard robe",
+      "worn": false,
+      "folder": "items/top-simple-floor-length-maroon-wizard-robe-0510c419",
+      "covers_hair": false
+    },
+    {
+      "item_id": "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+      "slot": "top",
+      "name": "simple floor-length dark green wizard robe",
+      "description": "simple floor-length dark green wizard robe",
+      "worn": false,
+      "folder": "items/top-simple-floor-length-dark-green-wizard-ro-8d41f863",
+      "covers_hair": false
+    },
+    {
+      "item_id": "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+      "slot": "top",
+      "name": "simple floor-length navy wizard robe",
+      "description": "simple floor-length navy wizard robe",
+      "worn": false,
+      "folder": "items/top-simple-floor-length-navy-wizard-robe-ce95ca75",
+      "covers_hair": false
+    },
+    {
+      "item_id": "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+      "slot": "top",
+      "name": "simple floor-length black wizard robe",
+      "description": "simple floor-length black wizard robe",
+      "worn": true,
+      "folder": "items/top-simple-floor-length-black-wizard-robe-ddc7ab02",
+      "covers_hair": false
+    },
+    {
+      "item_id": "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+      "slot": "head",
+      "name": "midnight-maroon pointed wizard hat",
+      "description": "midnight-maroon pointed wizard hat",
+      "worn": false,
+      "folder": "items/head-midnight-maroon-pointed-wizard-hat-0864e263",
+      "covers_hair": true
+    },
+    {
+      "item_id": "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+      "slot": "head",
+      "name": "midnight-dark green pointed wizard hat",
+      "description": "midnight-dark green pointed wizard hat",
+      "worn": false,
+      "folder": "items/head-midnight-dark-green-pointed-wizard-hat-4341aaa3",
+      "covers_hair": true
+    },
+    {
+      "item_id": "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+      "slot": "head",
+      "name": "midnight-navy pointed wizard hat",
+      "description": "midnight-navy pointed wizard hat",
+      "worn": false,
+      "folder": "items/head-midnight-navy-pointed-wizard-hat-5340d9a1",
+      "covers_hair": true
+    },
+    {
+      "item_id": "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+      "slot": "head",
+      "name": "midnight-light grey pointed wizard hat",
+      "description": "midnight-light grey pointed wizard hat",
+      "worn": true,
+      "folder": "items/head-midnight-light-grey-pointed-wizard-hat-58b82f41",
+      "covers_hair": true
+    },
+    {
+      "item_id": "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+      "slot": "held",
+      "name": "slim tan rowan wand",
+      "description": "slim tan rowan wand",
+      "worn": false,
+      "folder": "items/held-slim-tan-rowan-wand-0bbf402c",
+      "covers_hair": false
+    },
+    {
+      "item_id": "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+      "slot": "held",
+      "name": "slim dark brown rowan wand",
+      "description": "slim dark brown rowan wand",
+      "worn": false,
+      "folder": "items/held-slim-dark-brown-rowan-wand-5eee0db7",
+      "covers_hair": false
+    },
+    {
+      "item_id": "504a7352-318d-4006-8940-2b0b3d28dec7",
+      "slot": "held",
+      "name": "slim dark brown rowan wand",
+      "description": "slim dark brown rowan wand",
+      "worn": false,
+      "folder": "items/held-slim-dark-brown-rowan-wand-c3bf6961",
+      "covers_hair": false
+    },
+    {
+      "item_id": "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+      "slot": "held",
+      "name": "slim beige rowan wand",
+      "description": "slim beige rowan wand",
+      "worn": true,
+      "folder": "items/held-slim-beige-rowan-wand-77c9f69b",
+      "covers_hair": false
+    },
+    {
+      "item_id": "1638c30a-3f19-460f-9413-9c7ad40d8072",
+      "slot": "back",
+      "name": "\u0414\u0443\u0431\u043e\u0432\u044b\u0439 \u0441\u0442\u0440\u0430\u043d\u043d\u0438\u043a",
+      "description": "one simple flying broom with a straight warm oak handle, broad golden straw bristles and one dark leather band",
+      "worn": false,
+      "folder": "items/back-item-4267cefa",
+      "covers_hair": false
+    },
+    {
+      "item_id": "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+      "slot": "back",
+      "name": "\u041c\u043e\u0440\u043e\u0437\u043d\u0430\u044f \u0441\u0442\u0440\u0435\u043b\u0430",
+      "description": "one slender flying broom with a pale silver handle, icy cyan crystal bristles and two small frost-blue bands",
+      "worn": false,
+      "folder": "items/back-item-30eea4b9",
+      "covers_hair": false
+    },
+    {
+      "item_id": "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+      "slot": "back",
+      "name": "\u0418\u0437\u0443\u043c\u0440\u0443\u0434\u043d\u044b\u0439 \u0432\u0438\u0445\u0440\u044c",
+      "description": "one elegant flying broom with a deep emerald polished handle, leaf-shaped green bristles and one muted gold band",
+      "worn": false,
+      "folder": "items/back-item-2efa4d0d",
+      "covers_hair": false
+    },
+    {
+      "item_id": "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+      "slot": "back",
+      "name": "\u041f\u043e\u043b\u0443\u043d\u043e\u0447\u043d\u0430\u044f \u043a\u043e\u043c\u0435\u0442\u0430",
+      "description": "one magical flying broom with a slightly crooked black-violet handle, indigo bristles and one small silver crescent ornament",
+      "worn": false,
+      "folder": "items/back-item-879fee5f",
+      "covers_hair": false
+    },
+    {
+      "item_id": "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+      "slot": "back",
+      "name": "\u041e\u0433\u043d\u0435\u043d\u043d\u044b\u0439 \u0445\u0432\u043e\u0441\u0442",
+      "description": "one dramatic flying broom with a curved crimson handle, orange-gold feather-shaped bristles and a dark copper band",
+      "worn": true,
+      "folder": "items/back-item-7f70426b",
+      "covers_hair": false
+    }
+  ],
+  "animations": [
+    {
+      "animation_group_id": "95207d43-455b-4bc5-aeb0-1a94e17f3e66",
+      "name": "idle",
+      "folder": "idle-95207d43",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "6a68faf8-b506-4231-a7f0-a598291d7f04",
+      "name": "walk",
+      "folder": "walk-6a68faf8",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "37e928e2-e68e-451a-8a39-279821f2a8fa",
+      "name": "attack",
+      "folder": "attack-37e928e2",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "3ec0ce9e-0b72-4e67-bc6e-ea7084f6b3af",
+      "name": "death",
+      "folder": "death-3ec0ce9e",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "e085ebb7-cb8f-4b88-82c7-b42d3c487ad4",
+      "name": "broom",
+      "folder": "broom-e085ebb7",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "east": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "west": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    },
+    {
+      "animation_group_id": "5fb6cfb7-b144-48cd-9f87-0631093702a5",
+      "name": "broom",
+      "folder": "broom-5fb6cfb7",
+      "framing": {},
+      "directions": {
+        "south": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        },
+        "north": {
+          "frames": 8,
+          "items_on": [
+            "0bf9cce3-f819-42d4-87f1-328c2f8dc00a",
+            "1638c30a-3f19-460f-9413-9c7ad40d8072",
+            "192aee62-0ebb-4354-ac3b-22d37065fb7f",
+            "41e2393c-5c9e-4d76-ba1b-f77ecc9c6e3e",
+            "4d820280-e61d-4ef6-8f5f-f64c09b0bf41",
+            "504a7352-318d-4006-8940-2b0b3d28dec7",
+            "5a8d5250-cdec-4c86-9587-dd6eb272c230",
+            "76845f0b-4a7f-4190-be30-d6fd5e058b88",
+            "7a1303cb-3825-4c19-8292-dda937e7aaf0",
+            "7e74d080-c580-4487-a289-7155c63a7b80",
+            "93b3c9a5-6a4f-4e4f-8ba0-d9fe0eecf25f",
+            "b4fcefad-ac6d-4a7f-adee-17cfc91e55a2",
+            "ca6cf837-4caa-41ec-89ff-d82690e36b07",
+            "cd539af6-789e-42ab-aa63-7bbe52bcc20d",
+            "ce7c78a5-f1ed-4ffa-b4ed-1c4d0c54512d",
+            "d04ad34e-4155-4e03-b0ab-92763fb208a3",
+            "d43d3499-b593-4909-a8f7-3bb0f17b4854",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:top:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:hair:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:head:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:held:item",
+            "ece4e755-6875-4981-baf6-41ef0ada0e06:shoes:item"
+          ]
+        }
+      }
+    }
+  ]
+}
