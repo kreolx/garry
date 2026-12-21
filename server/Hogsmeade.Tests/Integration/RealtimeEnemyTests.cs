@@ -3,17 +3,23 @@ using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Duels;
 using Hogsmeade.Server.Modules.Realtime;
 using Hogsmeade.Server.Modules.World;
+using Hogsmeade.Server.Persistence.Stores;
 using Hogsmeade.Tests.Realtime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Hogsmeade.Tests.Integration;
 
 public sealed class RealtimeEnemyTests
 {
     [Fact]
-    public async Task ThornWolf_ManuallyCreatedWolfTakesSpellDamageAndDies()
+    public async Task ThornWolf_AsyncRatingUpdateDoesNotStallSimulation()
     {
-        using var server = new RealtimeServerFixture();
+        using var server = new RealtimeServerFixture(configureServices: services =>
+        {
+            services.RemoveAll<IDuelRatingStore>();
+            services.AddSingleton<IDuelRatingStore>(new YieldingDuelRatingStore(new InMemoryDuelRatingStore()));
+        });
         var (cookie, _, _) = await server.LoginAsync("WolfHunter");
         await using var alice = await server.ConnectAsync(cookie);
         await alice.HelloAsync();
@@ -107,6 +113,10 @@ public sealed class RealtimeEnemyTests
         Assert.Equal(DuelService.DefaultRating + DuelService.MobKillRatingDelta, board.Self.Rating);
         Assert.Equal(0, board.Self.Wins);
         Assert.Equal(0, board.Self.Losses);
+
+        var tickAfterKill = simulation.Clock.CurrentTick;
+        await WaitUntilAsync(() => simulation.Clock.CurrentTick > tickAfterKill, TimeSpan.FromSeconds(2));
+        Assert.DoesNotContain(server.ServerLogs, log => log.Contains(nameof(SynchronizationLockException), StringComparison.Ordinal));
     }
 
     [Fact]
@@ -184,6 +194,37 @@ public sealed class RealtimeEnemyTests
             player.LastSafePosition = position;
             player.LastSafeInteriorId = string.Empty;
             simulation.SyncWorldState(player, updateSafeState: true);
+        }
+    }
+
+    private sealed class YieldingDuelRatingStore(IDuelRatingStore inner) : IDuelRatingStore
+    {
+        public Task<DuelRatingRecord?> GetAsync(string playerId, CancellationToken cancellationToken = default) =>
+            inner.GetAsync(playerId, cancellationToken);
+
+        public Task<IReadOnlyList<DuelRatingRecord>> GetAllAsync(CancellationToken cancellationToken = default) =>
+            inner.GetAllAsync(cancellationToken);
+
+        public Task<DuelRatingRecord> EnsureAsync(string playerId, string displayName, CancellationToken cancellationToken = default) =>
+            inner.EnsureAsync(playerId, displayName, cancellationToken);
+
+        public Task<(DuelRatingRecord Winner, DuelRatingRecord Loser)> RecordResultAsync(
+            string winnerId,
+            string winnerName,
+            string loserId,
+            string loserName,
+            int winnerRatingDelta,
+            CancellationToken cancellationToken = default) =>
+            inner.RecordResultAsync(winnerId, winnerName, loserId, loserName, winnerRatingDelta, cancellationToken);
+
+        public async Task<DuelRatingRecord> AddRatingAsync(
+            string playerId,
+            string displayName,
+            int delta,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            return await inner.AddRatingAsync(playerId, displayName, delta, cancellationToken);
         }
     }
 }

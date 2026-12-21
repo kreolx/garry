@@ -47,6 +47,13 @@ import { ForestStubRenderer } from './forestStubRenderer';
 import { InteriorRenderer } from './interiorRenderer';
 import { TwilightAtmosphere, TWILIGHT_BACKGROUND_COLOR } from './twilightAtmosphere';
 
+const SHIELD_GLOW: Record<string, { frame: 'fx_glow_warm' | 'fx_glow_cool'; tint?: number }> = {
+  shield_gold: { frame: 'fx_glow_warm' },
+  shield_amber: { frame: 'fx_glow_warm', tint: 0xf59e0b },
+  shield_green: { frame: 'fx_glow_cool', tint: 0x34d399 },
+  shield_blue: { frame: 'fx_glow_cool' },
+};
+
 export interface InteractionTarget {
   type: 'door' | 'exit' | 'npc' | 'seat' | 'bar' | 'info' | 'player' | 'loot';
   id: string;
@@ -1385,6 +1392,25 @@ export class WorldScene extends Phaser.Scene {
         .setBlendMode(Phaser.BlendModes.ADD)
         .setAlpha(0.85);
       children.push(glow);
+    }
+    if (effect.effectKey.startsWith('shield_')) {
+      const config = SHIELD_GLOW[effect.effectKey] ?? { frame: 'fx_glow_warm' as const };
+      const glow = this.add.image(0, -22, ATLAS_KEY, config.frame)
+        .setScale(0.95)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.4);
+      if (config.tint !== undefined) glow.setTint(config.tint);
+      children.push(glow);
+      if (!this.settings.reducedMotion) {
+        this.tweens.add({
+          targets: glow,
+          alpha: 0.62,
+          duration: 720,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut',
+        });
+      }
     }
     const icon = this.add.text(0, effect.effectKey === 'light' ? -44 : -24, spell?.iconKey ?? '✨', {
       fontFamily: 'system-ui, sans-serif',

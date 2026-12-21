@@ -1067,25 +1067,6 @@ public sealed class RealtimeCommandProcessor(
         instance.Loot[loot.LootId] = loot;
     }
 
-    private async Task AwardEnemyKillRatingAsync(
-        InstanceSimulation instance,
-        EnemyRuntimeState enemy,
-        PlayerRuntimeState killer,
-        CancellationToken ct)
-    {
-        if (!enemy.Definition.IsBoss)
-        {
-            await _duels.AddRatingAsync(killer.PlayerId, killer.DisplayName, DuelService.MobKillRatingDelta, ct).ConfigureAwait(false);
-            return;
-        }
-
-        foreach (var contributorId in enemy.DamageContributors)
-        {
-            var name = instance.Members.TryGetValue(contributorId, out var member) ? member.DisplayName : string.Empty;
-            await _duels.AddRatingAsync(contributorId, name, DuelService.BossKillRatingDelta, ct).ConfigureAwait(false);
-        }
-    }
-
     internal static string? ResolveLootDrop(int dropRoll, int kindRoll)
     {
         if (dropRoll < 0 || dropRoll >= 100)
@@ -2134,6 +2115,8 @@ public sealed class RealtimeCommandProcessor(
         DuelState? duelVictory = null;
         PlayerRuntimeState? duelWinner = null;
         PlayerRuntimeState? duelLoser = null;
+        List<(string PlayerId, string DisplayName)>? killRatingAwards = null;
+        var killRatingDelta = 0;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
             if (spell.EffectKey == "meditation")
@@ -2214,7 +2197,22 @@ public sealed class RealtimeCommandProcessor(
                     if (killed)
                     {
                         TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
-                        await AwardEnemyKillRatingAsync(instance, enemyTarget, player, ct).ConfigureAwait(false);
+                        killRatingDelta = enemyTarget.Definition.IsBoss
+                            ? DuelService.BossKillRatingDelta
+                            : DuelService.MobKillRatingDelta;
+                        killRatingAwards = [];
+                        if (enemyTarget.Definition.IsBoss)
+                        {
+                            foreach (var contributorId in enemyTarget.DamageContributors)
+                            {
+                                var name = instance.Members.TryGetValue(contributorId, out var member) ? member.DisplayName : string.Empty;
+                                killRatingAwards.Add((contributorId, name));
+                            }
+                        }
+                        else
+                        {
+                            killRatingAwards.Add((player.PlayerId, player.DisplayName));
+                        }
                     }
                 }
                 else
@@ -2346,6 +2344,14 @@ public sealed class RealtimeCommandProcessor(
                         recipients.Add(member.ActiveSession);
                     }
                 }
+            }
+        }
+
+        if (killRatingAwards is not null)
+        {
+            foreach (var (playerId, displayName) in killRatingAwards)
+            {
+                await _duels.AddRatingAsync(playerId, displayName, killRatingDelta, ct).ConfigureAwait(false);
             }
         }
 

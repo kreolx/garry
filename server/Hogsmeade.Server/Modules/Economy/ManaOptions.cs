@@ -4,7 +4,7 @@ namespace Hogsmeade.Server.Modules.Economy;
 
 public sealed class ManaOptions
 {
-    public const double DefaultRegenerationPercentPerMinute = 1.0;
+    public const double DefaultRegenerationPercentPerMinute = 100.0 / 3.0; // 100% маны за 3 минуты (~33.33%/мин)
 
     public double RegenerationPercentPerMinute { get; set; } = DefaultRegenerationPercentPerMinute;
 

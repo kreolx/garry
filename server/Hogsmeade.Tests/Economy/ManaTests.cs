@@ -55,7 +55,7 @@ public sealed class ManaTests
 
         Assert.Equal(100.0, mana.CurrentMana, 6);
         Assert.Equal(100.0, mana.MaxMana, 6);
-        Assert.Equal(1.0, mana.RegenerationPercentPerMinute, 6);
+        Assert.Equal(ManaOptions.DefaultRegenerationPercentPerMinute, mana.RegenerationPercentPerMinute, 6);
     }
 
     [Fact]
@@ -231,7 +231,8 @@ public sealed class ManaTests
     [Fact]
     public async Task SpendMana_DeductsCost_AndRegeneratesFromTimestamp()
     {
-        var (service, time, _) = CreateService();
+        var (service, time, options) = CreateService();
+        options.CurrentValue.RegenerationPercentPerMinute = 1.0;
         var playerId = Guid.NewGuid();
 
         var first = await service.SpendManaAsync(playerId, MagicCatalog.LightSpellId, MagicCatalog.StarterWandId);
@@ -251,7 +252,8 @@ public sealed class ManaTests
     [Fact]
     public async Task Regeneration_KeepsFractionalRemainder()
     {
-        var (service, time, _) = CreateService();
+        var (service, time, options) = CreateService();
+        options.CurrentValue.RegenerationPercentPerMinute = 1.0;
         var playerId = Guid.NewGuid();
         await service.SpendManaAsync(playerId, MagicCatalog.LightSpellId, MagicCatalog.StarterWandId);
 
@@ -288,13 +290,13 @@ public sealed class ManaTests
         options.CurrentValue.RegenerationPercentPerMinute = -5.0;
         time.Advance(TimeSpan.FromMinutes(1));
         mana = await service.GetManaAsync(playerId);
-        Assert.Equal(1.0, mana.RegenerationPercentPerMinute, 6);
-        Assert.Equal(99.0, mana.CurrentMana, 6);
+        Assert.Equal(ManaOptions.DefaultRegenerationPercentPerMinute, mana.RegenerationPercentPerMinute, 6);
+        Assert.Equal(100.0, mana.CurrentMana, 6);
 
         options.CurrentValue.RegenerationPercentPerMinute = double.NaN;
         time.Advance(TimeSpan.FromMinutes(10));
         mana = await service.GetManaAsync(playerId);
-        Assert.Equal(1.0, mana.RegenerationPercentPerMinute, 6);
+        Assert.Equal(ManaOptions.DefaultRegenerationPercentPerMinute, mana.RegenerationPercentPerMinute, 6);
         Assert.Equal(100.0, mana.CurrentMana, 6);
     }
 
