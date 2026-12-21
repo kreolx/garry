@@ -3343,7 +3343,7 @@ html.touch-device .hud-spellbar .hud-spell-btn {
   position: fixed;
   inset: 0;
   z-index: 60;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: manipulation;
 }
 
@@ -3363,6 +3363,7 @@ html.touch-device .hud-spellbar .hud-spell-btn {
 .onboarding-hints__callout {
   position: fixed;
   z-index: 2;
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;

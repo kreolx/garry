@@ -19,11 +19,13 @@ import {
 } from '../config';
 import type { CachedChunk, SnowTileRef } from '../game/chunkCache';
 import { chunkOriginPx, getBaseSnowState, hash2D, parseChunkKey, rectOrZero, tileOrZero, vec2OrZero } from '../game/math';
+import { npcSpriteSheetContent } from '../game/content';
 import { npcDirection, npcTextureKey } from '../game/npcs';
 import { WORLD_GROUND_DEPTH, worldDepth } from '../game/renderDepth';
 import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
 import { getOrCreateBuildingVisual } from '../art/buildings';
 import { ClientSettings } from '../settings';
+import { GameContentLoader } from './GameContentLoader';
 
 export const SUBTILE_TILES = 16;
 export const SUBTILE_PX = SUBTILE_TILES * TILE_SIZE_PX;
@@ -130,14 +132,14 @@ export function createNpcView(
   npc: NpcDescriptor,
   atlas: WinterAtlas,
   interiorId: string,
+  content: GameContentLoader,
 ): NpcView {
   const pos = vec2OrZero(npc.position);
-  const animationKey = npcAnimationKey(npc);
-  const sprite = scene.add.sprite(pos.x, pos.y, animationKey, 0)
+  const direction = npcDirection(npc.facing);
+  const sprite = scene.add.sprite(pos.x, pos.y, ATLAS_KEY, `char_body_navy_${direction}_idle`)
     .setOrigin(0.5, 0.82)
     .setScale(0.75)
     .setDepth(worldDepth(pos.y));
-  sprite.play(animationKey);
   const label = scene.add.text(pos.x, pos.y - 66, npc.displayName, {
     fontFamily: 'system-ui, sans-serif',
     fontSize: '10px',
@@ -145,8 +147,25 @@ export function createNpcView(
     stroke: '#0f172a',
     strokeThickness: 3,
   }).setOrigin(0.5, 1).setDepth(worldDepth(pos.y, 1));
+  const view = { npcId: npc.npcId, descriptor: npc, sprite, label, interiorId };
+  refreshNpcView(scene, view, content);
   void atlas;
-  return { npcId: npc.npcId, descriptor: npc, sprite, label, interiorId };
+  return view;
+}
+
+export function refreshNpcView(scene: Phaser.Scene, view: NpcView, content: GameContentLoader): void {
+  const animationKey = npcAnimationKey(view.descriptor);
+  content.ensure(npcSpriteSheetContent(view.descriptor));
+  if (scene.anims.exists(animationKey)) {
+    if (view.sprite.anims.currentAnim?.key !== animationKey) view.sprite.play(animationKey);
+    return;
+  }
+  const direction = npcDirection(view.descriptor.facing);
+  const frame = `char_body_navy_${direction}_idle`;
+  if (view.sprite.texture.key !== ATLAS_KEY || view.sprite.frame.name !== frame) {
+    view.sprite.stop();
+    view.sprite.setTexture(ATLAS_KEY, frame);
+  }
 }
 
 export function npcAnimationKey(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId'>): string {
@@ -231,6 +250,17 @@ export class OutdoorRenderer {
     });
 
     let didWork = false;
+    for (const view of this.workViews) {
+      while (view.decorCursor < view.decorTasks.length) {
+        const task = view.decorTasks[view.decorCursor];
+        if (task.kind === 'decor') break;
+        if (didWork && performance.now() >= deadline) return;
+        view.decorCursor += 1;
+        this.runDecorTask(view, task);
+        didWork = true;
+      }
+    }
+
     for (const view of this.workViews) {
       if (!view.active || !view.entry) continue;
 

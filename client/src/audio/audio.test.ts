@@ -160,7 +160,7 @@ describe('background music', () => {
     expect(musicInstances).toBe(1);
     expect(music.src).toBe(BACKGROUND_MUSIC_URL);
     expect(music.loop).toBe(true);
-    expect(music.preload).toBe('auto');
+    expect(music.preload).toBe('none');
     expect(music.volume).toBeCloseTo(0.7 * 0.22);
     expect(music.play).toHaveBeenCalledTimes(1);
 

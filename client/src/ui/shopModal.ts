@@ -4,6 +4,7 @@ import { IdempotencyController, isRetryableOperationError } from '../net/idempot
 import { SettingsSync } from '../net/settingsSync';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
+import { contentUrl } from '../game/content';
 import { ClientSettings, parseCosmeticSlot } from '../settings';
 import { WinterAtlas } from '../art/atlas';
 import { AudioManager } from '../audio/audio';
@@ -173,7 +174,7 @@ export class EconomyModal {
   private applyItemIcon(host: HTMLElement, iconKey: string, scale: number): void {
     if (iconKey.startsWith('icon_broom_')) {
       const image = document.createElement('img');
-      image.src = `/icons/brooms/${iconKey.slice('icon_'.length)}.png`;
+      image.src = contentUrl(`/icons/brooms/${iconKey.slice('icon_'.length)}.png`);
       image.alt = '';
       const size = Math.round(32 * scale);
       image.width = size;

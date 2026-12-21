@@ -8,6 +8,8 @@ RUN npm ci --no-audit --no-fund --maxsockets=2 --fetch-retries=5 --fetch-retry-m
 COPY shared/proto shared/proto
 COPY scripts scripts
 COPY client client
+ARG VITE_CDN_URL=
+ENV VITE_CDN_URL=${VITE_CDN_URL}
 RUN npm run build --workspace client
 
 FROM nginx:1.27-alpine AS runtime

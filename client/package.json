@@ -7,7 +7,7 @@
     "predev": "node ../scripts/generate-proto.mjs",
     "dev": "vite",
     "prebuild": "node ../scripts/generate-proto.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node ../scripts/compress-client-dist.mjs dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

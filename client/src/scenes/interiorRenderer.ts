@@ -4,8 +4,9 @@ import { TILE_SIZE_PX } from '../config';
 import { vec2OrZero } from '../game/math';
 import { WORLD_GROUND_DEPTH } from '../game/renderDepth';
 import { ATLAS_KEY, WinterAtlas } from '../art/atlas';
-import { createNpcView, destroyNpcView, NpcView } from './chunkRenderer';
+import { createNpcView, destroyNpcView, NpcView, refreshNpcView } from './chunkRenderer';
 import { ClientSettings } from '../settings';
+import { GameContentLoader } from './GameContentLoader';
 
 export class InteriorRenderer {
   private readonly scene: Phaser.Scene;
@@ -16,15 +17,21 @@ export class InteriorRenderer {
   private npcs: NpcView[] = [];
   private glows: Phaser.GameObjects.Image[] = [];
   private settings: ClientSettings;
+  private readonly content: GameContentLoader;
 
-  constructor(scene: Phaser.Scene, atlas: WinterAtlas, settings: ClientSettings) {
+  constructor(scene: Phaser.Scene, atlas: WinterAtlas, settings: ClientSettings, content: GameContentLoader) {
     this.scene = scene;
     this.atlas = atlas;
     this.settings = settings;
+    this.content = content;
   }
 
   get interiorId(): string {
     return this.currentId;
+  }
+
+  update(): void {
+    for (const npc of this.npcs) refreshNpcView(this.scene, npc, this.content);
   }
 
   show(interior: InteriorDescriptor, buildingStyle: BuildingStyle): { width: number; height: number; collisions: readonly CollisionRect[] } {
@@ -112,7 +119,7 @@ export class InteriorRenderer {
     }
 
     for (const npc of interior.npcs) {
-      const view = createNpcView(this.scene, npc, this.atlas, interior.interiorId);
+      const view = createNpcView(this.scene, npc, this.atlas, interior.interiorId, this.content);
       this.npcs.push(view);
     }
 
