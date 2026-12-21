@@ -14,7 +14,7 @@ export interface AimState {
 
 export interface InputCallbacks {
   onEscape: () => void;
-  onToggleMenu: () => void;
+  onToggleMap: () => void;
   onToggleInventory: () => void;
   onToggleSpellbook: () => void;
   onToggleBroom: () => void;
@@ -28,8 +28,10 @@ const MIN_INPUT_INTERVAL_MS = 1000 / MAX_INPUT_HZ + 1;
 const IDLE_INPUT_REFRESH_MS = 500;
 
 export class GameInputController {
+  private static readonly AUTO_TARGET_RANGE_PX = 320;
   private readonly scene: Phaser.Scene;
   private readonly callbacks: InputCallbacks;
+  private readonly autoTarget: boolean;
   private keys: Record<string, Phaser.Input.Keyboard.Key> = {};
   private joystickX = 0;
   private joystickY = 0;
@@ -97,9 +99,10 @@ export class GameInputController {
     };
   }
 
-  constructor(scene: Phaser.Scene, callbacks: InputCallbacks) {
+  constructor(scene: Phaser.Scene, callbacks: InputCallbacks, autoTarget = false) {
     this.scene = scene;
     this.callbacks = callbacks;
+    this.autoTarget = autoTarget;
 
     if (scene.input.keyboard) {
       this.keys = scene.input.keyboard.addKeys({
@@ -120,7 +123,7 @@ export class GameInputController {
       }) as Record<string, Phaser.Input.Keyboard.Key>;
       this.bindKeyDown('E', () => { this.interactQueued = true; });
       this.bindKeyDown('ESC', () => this.callbacks.onEscape());
-      this.bindKeyDown('M', () => this.callbacks.onToggleMenu());
+      this.bindKeyDown('M', () => this.callbacks.onToggleMap());
       this.bindKeyDown('I', () => this.callbacks.onToggleInventory());
       this.bindKeyDown('B', () => this.callbacks.onToggleSpellbook());
       this.bindKeyDown('F', () => this.callbacks.onToggleBroom());
@@ -319,13 +322,16 @@ export class GameInputController {
       const lastCast = this.lastSpellCastAtMsBySpell.get(spell.spellId) ?? Number.NEGATIVE_INFINITY;
       if (nowMs - lastCast < this.selectedSpellCooldownMs()) return false;
     }
-    const dx = this.aim.worldX - fromX;
-    const dy = this.aim.worldY - fromY;
+    const autoTarget = this.autoTarget && spell && spell.category === 'damage'
+      ? this.resolveNearestEnemyTarget(fromX, fromY)
+      : null;
+    const target = autoTarget ?? { x: Math.round(this.aim.worldX), y: Math.round(this.aim.worldY) };
+    const dx = target.x - fromX;
+    const dy = target.y - fromY;
     if (!spell && Math.hypot(dx, dy) < 8) return true;
     const throwDir = directionFromVector(dx, dy, this.facing);
     this.facing = throwDir;
     const seq = realtimeClient.predictor.lastIssuedSeq;
-    const target = { x: Math.round(this.aim.worldX), y: Math.round(this.aim.worldY) };
     if (spell) {
       if (!worldStore.getActiveWand()) return true;
       this.lastSpellCastAtMsBySpell.set(spell.spellId, nowMs);
@@ -337,6 +343,24 @@ export class GameInputController {
       realtimeClient.sendThrowSnowball(seq, target, throwDir);
     }
     return true;
+  }
+
+  private resolveNearestEnemyTarget(fromX: number, fromY: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestDist = GameInputController.AUTO_TARGET_RANGE_PX * GameInputController.AUTO_TARGET_RANGE_PX;
+    for (const enemy of worldStore.enemies.values()) {
+      if ((enemy.interiorId || '') !== worldStore.interiorId) continue;
+      if (enemy.healthCurrent <= 0) continue;
+      const pos = vec2OrZero(enemy.position);
+      const dx = pos.x - fromX;
+      const dy = pos.y - fromY;
+      const dist = dx * dx + dy * dy;
+      if (dist <= bestDist) {
+        best = { x: Math.round(pos.x), y: Math.round(pos.y) };
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   private selectedSpellCooldownMs(): number {

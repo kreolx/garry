@@ -1,16 +1,12 @@
 import { ClientSettings, QualityLevel } from '../settings';
 import { AudioManager } from '../audio/audio';
 import { worldStore } from '../game/worldStore';
-import { api, ApiError } from '../net/http';
 import { button, clear, createRulesLink, el } from './dom';
 
 export interface MenuActions {
   onApplySettings: (settings: ClientSettings) => void;
-  onChangeInstance: (preferredInstanceId: string) => void;
   onLogout: () => void;
   onResumeMatch: () => void;
-  onOpenLeaderboard: () => void;
-  onDisplayNameChanged: (displayName: string) => void;
 }
 
 export class MenuModal {
@@ -77,78 +73,6 @@ export class MenuModal {
     volumeRow.append(volumeLabel, volumeInput);
     body.append(volumeRow);
 
-    const nicknameField = el('div', 'field');
-    nicknameField.style.marginTop = '16px';
-    nicknameField.append(el('label', 'field__label', 'Никнейм'));
-    const nicknameInput = el('input', 'input') as HTMLInputElement;
-    nicknameInput.type = 'text';
-    nicknameInput.maxLength = 64;
-    nicknameInput.autocomplete = 'off';
-    nicknameInput.value = worldStore.displayName;
-    nicknameInput.dataset.testid = 'menu-nickname';
-    const nicknameStatus = el('div', 'hint');
-    nicknameStatus.dataset.testid = 'menu-nickname-status';
-    nicknameStatus.hidden = true;
-    const nicknameSaveBtn = button('Сохранить никнейм', 'btn btn--ghost', () => void saveNickname());
-    nicknameSaveBtn.dataset.testid = 'menu-nickname-save';
-    nicknameSaveBtn.style.marginTop = '8px';
-
-    const saveNickname = async (): Promise<void> => {
-      if (nicknameSaveBtn.disabled) return;
-      const trimmed = nicknameInput.value.trim();
-      if (!trimmed) {
-        nicknameStatus.hidden = false;
-        nicknameStatus.className = 'error-text';
-        nicknameStatus.textContent = 'Введите никнейм.';
-        return;
-      }
-      nicknameSaveBtn.disabled = true;
-      nicknameStatus.hidden = true;
-      nicknameStatus.textContent = '';
-      try {
-        const result = await api.updateProfile(trimmed);
-        nicknameInput.value = result.displayName;
-        nicknameStatus.hidden = false;
-        nicknameStatus.className = 'hint';
-        nicknameStatus.textContent = 'Никнейм обновлён.';
-        this.actions.onDisplayNameChanged(result.displayName);
-      } catch (error) {
-        nicknameStatus.hidden = false;
-        nicknameStatus.className = 'error-text';
-        if (error instanceof ApiError && error.message) {
-          nicknameStatus.textContent = error.message;
-        } else if (error instanceof Error && error.message) {
-          nicknameStatus.textContent = error.message;
-        } else {
-          nicknameStatus.textContent = 'Не удалось изменить никнейм.';
-        }
-      } finally {
-        nicknameSaveBtn.disabled = false;
-      }
-    };
-
-    nicknameField.append(nicknameInput, nicknameSaveBtn, nicknameStatus);
-    body.append(nicknameField);
-
-    const instField = el('div', 'field');
-    instField.style.marginTop = '16px';
-    instField.append(el('label', 'field__label', 'ID экземпляра друга'));
-    const instInput = el('input', 'input') as HTMLInputElement;
-    instInput.type = 'text';
-    instInput.placeholder = 'Пусто = автоматический выбор';
-    instInput.value = worldStore.preferredInstanceId;
-    const currentInst = worldStore.instance;
-    const instHint = el('div', 'hint', currentInst
-      ? `Текущий экземпляр: ${currentInst.instanceId} (район ${currentInst.districtId}). Смена ID переподключит вас к World Director.`
-      : 'Экземпляр ещё не назначен.');
-    const applyInstBtn = button('Перейти в экземпляр', 'btn btn--ghost', () => {
-      this.actions.onChangeInstance(instInput.value.trim());
-      this.close();
-    });
-    applyInstBtn.style.marginTop = '8px';
-    instField.append(instInput, instHint, applyInstBtn);
-    body.append(instField);
-
     if (worldStore.minigame && !worldStore.minigame.end) {
       const resumeBtn = button('🎲 Вернуться в активную мини-игру', 'btn btn--primary', () => {
         this.close();
@@ -159,15 +83,6 @@ export class MenuModal {
       body.append(resumeBtn);
     }
 
-    const leaderboardBtn = button('🏆 Мировой рейтинг дуэлянтов', 'btn btn--ghost', () => {
-      this.close();
-      this.actions.onOpenLeaderboard();
-    });
-    leaderboardBtn.dataset.testid = 'menu-leaderboard';
-    leaderboardBtn.style.width = '100%';
-    leaderboardBtn.style.marginBottom = '12px';
-    body.append(leaderboardBtn);
-
     const controlsTitle = el('h3', '', 'Управление');
     controlsTitle.style.marginTop = '16px';
     const controls = el('div', 'controls-grid');
@@ -176,7 +91,8 @@ export class MenuModal {
       ['E', 'Войти в дверь, поговорить, сесть, вызвать игрока на дуэль'],
       ['ЛКМ / мышь', 'Прицеливание и бросок снежка'],
       ['ПКМ (удерживать)', 'Расчистка снега под прицелом мыши (отпустить — отмена)'],
-      ['I / M', 'Инвентарь / меню'],
+      ['I', 'Инвентарь'],
+      ['M', 'Карта'],
       ['Esc', 'Закрыть окно или открыть меню'],
       ['Тач-экран', 'Левый стик — ходьба, правый стик — прицел и бросок'],
     ];

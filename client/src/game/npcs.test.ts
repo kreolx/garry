@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Direction } from '../generated/game';
+import { Direction, NpcGender } from '../generated/game';
 import { HERO_DIRECTIONS } from './hero';
-import { NPC_MODELS, npcAssetPath, npcDirection, npcModelForId, npcModelTextureKey, npcTextureKey } from './npcs';
+import {
+  NPC_MODELS,
+  NPC_MODELS_FEMALE,
+  NPC_MODELS_MALE,
+  npcAssetPath,
+  npcDirection,
+  npcModelForId,
+  npcModelTextureKey,
+  npcTextureKey,
+} from './npcs';
 
 describe('NPC models', () => {
   it('provides ten distinct professor models', () => {
@@ -34,6 +43,49 @@ describe('NPC models', () => {
       expect(npcModelForId(npcId, dialogueId)).toBe(model);
       expect(npcTextureKey(npcId, 'down', dialogueId)).toBe(npcModelTextureKey(model, 'down'));
     }
+  });
+
+  it('keeps teacher models consistent with the requested gender', () => {
+    for (const [dialogueId, model] of Object.entries({
+      village_tricks: 'mira-thorn',
+      forest_growth: 'rowan-reeve',
+      lake_ice: 'aline-frost',
+      mountain_echo: 'selene-ash',
+      mountain_healing: 'elara-gold',
+      castle_transfiguration: 'mira-thorn',
+      castle_healing: 'elara-gold',
+    })) {
+      const npcId = `npc_teacher_${dialogueId}_0_0`;
+      expect(npcModelForId(npcId, dialogueId, NpcGender.FEMALE)).toBe(model);
+    }
+    for (const [dialogueId, model] of Object.entries({
+      village_charms: 'cedric-flint',
+      village_dueling: 'osric-night',
+      forest_creatures: 'bramble-oak',
+      forest_combat: 'felix-emerald',
+      lake_water: 'martin-snow',
+      mountain_wind: 'felix-emerald',
+      castle_illusions: 'martin-snow',
+    })) {
+      const npcId = `npc_teacher_${dialogueId}_0_0`;
+      expect(npcModelForId(npcId, dialogueId, NpcGender.MALE)).toBe(model);
+    }
+  });
+
+  it('picks only female models for female NPCs across a sample of ids', () => {
+    for (let index = 0; index < 100; index += 1) {
+      const model = npcModelForId(`npc-x-${index}`, undefined, NpcGender.FEMALE);
+      expect(NPC_MODELS_FEMALE).toContain(model);
+    }
+    expect(new Set(Array.from({ length: 100 }, (_, index) => npcModelForId(`npc-x-${index}`, undefined, NpcGender.FEMALE))).size).toBeGreaterThan(1);
+  });
+
+  it('picks only male models for male NPCs across a sample of ids', () => {
+    for (let index = 0; index < 100; index += 1) {
+      const model = npcModelForId(`npc-x-${index}`, undefined, NpcGender.MALE);
+      expect(NPC_MODELS_MALE).toContain(model);
+    }
+    expect(new Set(Array.from({ length: 100 }, (_, index) => npcModelForId(`npc-x-${index}`, undefined, NpcGender.MALE))).size).toBeGreaterThan(1);
   });
 
   it('uses the generated directional idle sheets', () => {

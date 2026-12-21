@@ -84,8 +84,8 @@ export function heroSpriteSheetContent(
   };
 }
 
-export function npcSpriteSheetContent(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId'>): SpriteSheetContent {
-  const model = npcModelForId(npc.npcId, npc.dialogueId);
+export function npcSpriteSheetContent(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId' | 'gender'>): SpriteSheetContent {
+  const model = npcModelForId(npc.npcId, npc.dialogueId, npc.gender);
   const direction = npcDirection(npc.facing);
   return {
     key: npcModelTextureKey(model, direction),

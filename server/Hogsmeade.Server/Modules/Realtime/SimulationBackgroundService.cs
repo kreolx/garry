@@ -34,6 +34,7 @@ public sealed class SimulationBackgroundService(
     public const long DownedRespawnMs = 3_000;
     public const int DownedHealthPercent = 20;
     public const double ShieldDamageReduction = 0.5;
+    public const double EnemyPlayerDamageMultiplier = 0.5;
     public const int SpawnPointsPerChunk = 16;
     public const int MobsPerChunkMin = 3;
     public const int MobsPerChunkMax = 5;
@@ -1035,7 +1036,7 @@ public sealed class SimulationBackgroundService(
                             continue;
                         }
 
-                        var amount = enemy.Definition.AttackDamage
+                        var amount = enemy.Definition.AttackDamage * EnemyPlayerDamageMultiplier
                             * (nowMs < target.ShieldUntilMs ? (1.0 - ShieldDamageReduction) : 1.0);
                         target.HealthCurrent = Math.Max(0.0, target.HealthCurrent - amount);
                         if (target.HealthCurrent <= 0)

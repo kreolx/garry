@@ -16,6 +16,7 @@ import {
   MagicState,
   ManaState,
   MessageType,
+  NpcGender,
   SpellDescriptor,
 } from './generated/game.js';
 import { HttpClient } from './http-client.js';
@@ -420,6 +421,7 @@ test('duel spell teacher discovery supports cached indoor NPCs and builds a door
         displayName: 'Dueling Teacher',
         role: 'spell_teacher',
         dialogueId: 'village_dueling',
+        gender: NpcGender.MALE,
         position: { x: 112, y: 48 },
       }],
     }],

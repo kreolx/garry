@@ -302,6 +302,7 @@ public sealed class CustomWorldMapTests
         var teacher = Assert.Single(interior.Npcs, n => n.Role == "spell_teacher");
         Assert.Equal("Test Teacher", teacher.DisplayName);
         Assert.Equal("village_charms", teacher.DialogueId);
+        Assert.Equal(NpcGender.Male, teacher.Gender);
         Assert.Equal(Direction.Down, teacher.Facing);
         Assert.False(string.IsNullOrWhiteSpace(teacher.NpcId));
         Assert.StartsWith($"{interior.InteriorId}_custom_", teacher.NpcId, StringComparison.Ordinal);
@@ -353,6 +354,122 @@ public sealed class CustomWorldMapTests
             teacher.Position.Y,
             WorldCollision.DefaultPlayerRadiusPx,
             chunk.Collisions));
+    }
+
+    [Fact]
+    public void Generator_CustomOutdoorSpellTeacher_ExplicitGenderOverridesTeacherGender()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(1, 0);
+        var npcX = checked((int)originX + 40);
+        var npcY = checked((int)originY + 40);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "1,0": {
+                  "buildings": [],
+                  "decor": [],
+                  "paths": [],
+                  "npcs": [
+                    { "role": "spell_teacher", "name": "Explicit Gender Teacher", "dialogueId": "village_dueling", "gender": "female", "x": {{npcX}}, "y": {{npcY}}, "facing": "down" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+        Assert.True(map.TryGetChunk(1, 0, out var customChunk));
+        var customNpc = Assert.Single(customChunk.Npcs);
+        Assert.Equal("female", customNpc.Gender);
+
+        var chunk = new ChunkGenerator(map).Generate(Seed, Version, 1, 0);
+        var teacher = Assert.Single(chunk.Npcs, n => n.Role == "spell_teacher");
+        Assert.Equal("Explicit Gender Teacher", teacher.DisplayName);
+        Assert.Equal("village_dueling", teacher.DialogueId);
+        Assert.Equal(NpcGender.Female, teacher.Gender);
+    }
+
+    [Fact]
+    public void Generator_CustomInteriorSpellTeacher_WithoutGender_DerivesGenderFromTeacher()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(-1, -1);
+        var houseX = checked((int)originX + 10);
+        var houseY = checked((int)originY + 20);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "-1,-1": {
+                  "buildings": [
+                    {
+                      "template": "house",
+                      "variant": 4,
+                      "x": {{houseX}},
+                      "y": {{houseY}},
+                      "facing": "down",
+                      "npcs": [
+                        { "role": "spell_teacher", "name": "Derived Female Teacher", "dialogueId": "village_tricks" }
+                      ]
+                    }
+                  ],
+                  "decor": [],
+                  "paths": []
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+        Assert.True(map.TryGetChunk(-1, -1, out var customChunk));
+        var customBuilding = Assert.Single(customChunk.Buildings);
+        var customNpc = Assert.Single(customBuilding.Npcs);
+        Assert.Null(customNpc.Gender);
+
+        var chunk = new ChunkGenerator(map).Generate(Seed, Version, -1, -1);
+        var interior = Assert.Single(chunk.Interiors);
+        var teacher = Assert.Single(interior.Npcs, n => n.Role == "spell_teacher");
+        Assert.Equal("Derived Female Teacher", teacher.DisplayName);
+        Assert.Equal("village_tricks", teacher.DialogueId);
+        Assert.Equal(NpcGender.Female, teacher.Gender);
+
+        AssertInteriorTeacherCollisionFreeAndReachable(interior, teacher);
+    }
+
+    [Fact]
+    public void Generator_CustomNonTeacherNpc_WithoutGender_HasUnspecifiedGender()
+    {
+        var (originX, originY) = WorldMath.ChunkOriginTile(1, 0);
+        var npcX = checked((int)originX + 40);
+        var npcY = checked((int)originY + 40);
+        var json = $$"""
+            {
+              "version": 1,
+              "enabled": true,
+              "chunks": {
+                "1,0": {
+                  "buildings": [],
+                  "decor": [],
+                  "paths": [],
+                  "npcs": [
+                    { "role": "villager", "name": "Custom Villager", "x": {{npcX}}, "y": {{npcY}}, "facing": "down" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var map = CustomWorldMapLoader.Parse(json);
+        Assert.True(map.Enabled);
+
+        var chunk = new ChunkGenerator(map).Generate(Seed, Version, 1, 0);
+        var villager = Assert.Single(chunk.Npcs, n => n.Role == "villager");
+        Assert.Equal("Custom Villager", villager.DisplayName);
+        Assert.Equal(NpcGender.Unspecified, villager.Gender);
     }
 
     [Theory]

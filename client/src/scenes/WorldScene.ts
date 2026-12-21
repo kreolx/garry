@@ -59,11 +59,12 @@ export interface InteractionTarget {
 }
 
 export interface WorldSceneHooks {
+  isTouch: boolean;
   onReady?: (scene: WorldScene) => void;
   onInteractionTarget: (target: InteractionTarget | null) => void;
   onNpcDialogue: (npc: NpcDescriptor) => void;
   onEscape: () => void;
-  onToggleMenu: () => void;
+  onToggleMap: () => void;
   onToggleInventory: () => void;
   onToggleSpellbook: () => void;
 }
@@ -272,7 +273,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.inputController = new GameInputController(this, {
       onEscape: () => this.hooks.onEscape(),
-      onToggleMenu: () => this.hooks.onToggleMenu(),
+      onToggleMap: () => this.hooks.onToggleMap(),
       onToggleInventory: () => this.hooks.onToggleInventory(),
       onToggleSpellbook: () => this.hooks.onToggleSpellbook(),
       onToggleBroom: () => {
@@ -292,7 +293,7 @@ export class WorldScene extends Phaser.Scene {
         this.heroAttackUntil.set(worldStore.playerId, performance.now() + 800);
         this.audio.play('spell');
       },
-    });
+    }, this.hooks.isTouch);
 
     this.unsubscribers.push(
       worldStore.on('snow', ({ chunkKeys, changes }) => {
@@ -1220,6 +1221,9 @@ export class WorldScene extends Phaser.Scene {
       if (this.anims.exists(animationKey) && view.animationSignature !== signature) {
         view.sprite.play(animationKey);
         view.animationSignature = signature;
+        if (animation === 'attack') {
+          this.audio.play('enemy-attack', definition.boss ? 1.15 : 0.85);
+        }
       }
 
       if (animation === 'death') {
@@ -2099,7 +2103,8 @@ function isSameNpcDescriptor(current: NpcDescriptor, next: NpcDescriptor): boole
     && currentPos.y === nextPos.y
     && current.displayName === next.displayName
     && current.role === next.role
-    && current.facing === next.facing;
+    && current.facing === next.facing
+    && current.gender === next.gender;
 }
 
 function directionToName(direction: Direction): 'down' | 'left' | 'right' | 'up' {

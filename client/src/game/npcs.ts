@@ -1,4 +1,4 @@
-import { Direction } from '../generated/game';
+import { Direction, NpcGender } from '../generated/game';
 import type { HeroDirection } from './hero';
 
 export const NPC_MODELS = [
@@ -12,6 +12,22 @@ export const NPC_MODELS = [
   'osric-night',
   'felix-emerald',
   'martin-snow',
+] as const;
+
+export const NPC_MODELS_FEMALE = [
+  'aline-frost',
+  'mira-thorn',
+  'selene-ash',
+  'elara-gold',
+  'rowan-reeve',
+] as const;
+
+export const NPC_MODELS_MALE = [
+  'cedric-flint',
+  'osric-night',
+  'felix-emerald',
+  'martin-snow',
+  'bramble-oak',
 ] as const;
 
 export type NpcModel = typeof NPC_MODELS[number];
@@ -34,14 +50,19 @@ export const TEACHER_NPC_MODELS: Readonly<Record<string, NpcModel>> = {
   castle_healing: 'elara-gold',
 };
 
-export function npcModelForId(npcId: string, dialogueId?: string): NpcModel {
+export function npcModelForId(npcId: string, dialogueId?: string, gender?: NpcGender): NpcModel {
   const teacherModel = dialogueId ? TEACHER_NPC_MODELS[dialogueId] : undefined;
   if (teacherModel) return teacherModel;
   let hash = 0x811c9dc5;
   for (let index = 0; index < npcId.length; index += 1) {
     hash = Math.imul(hash ^ npcId.charCodeAt(index), 0x01000193);
   }
-  return NPC_MODELS[(hash >>> 0) % NPC_MODELS.length];
+  const pool: readonly NpcModel[] = gender === NpcGender.FEMALE
+    ? NPC_MODELS_FEMALE
+    : gender === NpcGender.MALE
+      ? NPC_MODELS_MALE
+      : NPC_MODELS;
+  return pool[(hash >>> 0) % pool.length];
 }
 
 export function npcDirection(direction: Direction): HeroDirection {
@@ -57,8 +78,8 @@ export function npcModelTextureKey(model: NpcModel, direction: HeroDirection): s
   return `npc-${model}-${direction}-idle`;
 }
 
-export function npcTextureKey(npcId: string, direction: HeroDirection, dialogueId?: string): string {
-  return npcModelTextureKey(npcModelForId(npcId, dialogueId), direction);
+export function npcTextureKey(npcId: string, direction: HeroDirection, dialogueId?: string, gender?: NpcGender): string {
+  return npcModelTextureKey(npcModelForId(npcId, dialogueId, gender), direction);
 }
 
 export function npcAssetPath(model: NpcModel, direction: HeroDirection): string {

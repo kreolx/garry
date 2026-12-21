@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Direction } from '../generated/game';
+import { Direction, NpcGender } from '../generated/game';
 import { VILLAGE_SPAWN } from './worldTopology';
 import {
   GUIDE_NPC,
@@ -57,6 +57,7 @@ describe('tutorial content and flags', () => {
     expect(GUIDE_NPC.role).toBe(GUIDE_ROLE);
     expect(GUIDE_NPC.npcId).toBe('npc_tutorial_guide');
     expect(GUIDE_NPC.facing).toBe(Direction.DOWN);
+    expect(GUIDE_NPC.gender).toBe(NpcGender.MALE);
     expect(GUIDE_NPC.position).toBeDefined();
     expect(Math.hypot((GUIDE_NPC.position?.x ?? 0) - VILLAGE_SPAWN.x, (GUIDE_NPC.position?.y ?? 0) - VILLAGE_SPAWN.y)).toBeLessThan(200);
   });

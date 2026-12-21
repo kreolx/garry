@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { NpcDescriptor } from '../generated/game';
+import { NpcDescriptor, NpcGender } from '../generated/game';
 import { resolveBarInteraction } from './interactions';
 
 function npc(id: string, role: string, x: number, y: number): NpcDescriptor {
-  return { npcId: id, displayName: 'Марта Пенная', role, position: { x, y }, facing: 1, dialogueId: 'dlg' };
+  return { npcId: id, displayName: 'Марта Пенная', role, position: { x, y }, facing: 1, dialogueId: 'dlg', gender: NpcGender.MALE };
 }
 
 describe('resolveBarInteraction', () => {

@@ -11,6 +11,8 @@ public sealed record BuildingTemplate(
     int InteriorHeightTiles,
     string[] NamePool);
 
+public sealed record NpcName(string Value, NpcGender Gender);
+
 public static class BuildingCatalog
 {
     public const int InnVariantCount = 4;
@@ -105,24 +107,30 @@ public static class BuildingCatalog
         ]),
     ];
 
-    private static readonly string[] Householders =
+    private static readonly NpcName[] Householders =
     [
-        "Агата", "Борис", "Вера", "Глеб", "Дарья", "Елисей", "Жанна", "Захар", "Ирина", "Кузьма",
+        new("Агата", NpcGender.Female), new("Борис", NpcGender.Male), new("Вера", NpcGender.Female),
+        new("Глеб", NpcGender.Male), new("Дарья", NpcGender.Female), new("Елисей", NpcGender.Male),
+        new("Жанна", NpcGender.Female), new("Захар", NpcGender.Male), new("Ирина", NpcGender.Female),
+        new("Кузьма", NpcGender.Male),
     ];
 
-    private static readonly string[] Barkeepers =
+    private static readonly NpcName[] Barkeepers =
     [
-        "Марта Пенная", "Григорий Кружкин", "Олаф Северный",
+        new("Марта Пенная", NpcGender.Female), new("Григорий Кружкин", NpcGender.Male),
+        new("Олаф Северный", NpcGender.Male),
     ];
 
-    private static readonly string[] Shopkeepers =
+    private static readonly NpcName[] Shopkeepers =
     [
-        "Софья Сладкая", "Тимофей Мётлов", "Эмма Пряная", "Фёдор Свечкин",
+        new("Софья Сладкая", NpcGender.Female), new("Тимофей Мётлов", NpcGender.Male),
+        new("Эмма Пряная", NpcGender.Female), new("Фёдор Свечкин", NpcGender.Male),
     ];
 
-    private static readonly string[] PatronNames =
+    private static readonly NpcName[] PatronNames =
     [
-        "Путник", "Студент", "Охотник", "Сказочник", "Почтальон", "Садовник",
+        new("Путник", NpcGender.Male), new("Студент", NpcGender.Male), new("Охотник", NpcGender.Male),
+        new("Сказочник", NpcGender.Male), new("Почтальон", NpcGender.Male), new("Садовник", NpcGender.Male),
     ];
 
     public static BuildingTemplate GetHouseTemplate(int variant) =>
@@ -149,15 +157,15 @@ public static class BuildingCatalog
     public static string PickName(BuildingTemplate template, ref DeterministicStream stream) =>
         template.NamePool[stream.Range(0, template.NamePool.Length)];
 
-    public static string PickHouseholder(ref DeterministicStream stream) =>
+    public static NpcName PickHouseholder(ref DeterministicStream stream) =>
         Householders[stream.Range(0, Householders.Length)];
 
-    public static string PickBarkeeper(int innVariant) =>
+    public static NpcName PickBarkeeper(int innVariant) =>
         Barkeepers[innVariant % Barkeepers.Length];
 
-    public static string PickShopkeeper(ref DeterministicStream stream) =>
+    public static NpcName PickShopkeeper(ref DeterministicStream stream) =>
         Shopkeepers[stream.Range(0, Shopkeepers.Length)];
 
-    public static string PickPatron(ref DeterministicStream stream) =>
+    public static NpcName PickPatron(ref DeterministicStream stream) =>
         PatronNames[stream.Range(0, PatronNames.Length)];
 }

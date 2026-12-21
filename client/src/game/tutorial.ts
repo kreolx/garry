@@ -1,4 +1,4 @@
-import { Direction, type NpcDescriptor } from '../generated/game';
+import { Direction, NpcGender, type NpcDescriptor } from '../generated/game';
 import { VILLAGE_SPAWN } from './worldTopology';
 
 export const TUTORIAL_DONE_FLAG = 'hogsmeade.tutorialDone';
@@ -36,6 +36,7 @@ export const GUIDE_NPC: NpcDescriptor = {
   role: GUIDE_ROLE,
   dialogueId: 'dlg_tutorial_guide',
   facing: Direction.DOWN,
+  gender: NpcGender.MALE,
   position: { x: VILLAGE_SPAWN.x + 96, y: VILLAGE_SPAWN.y + 64 },
 };
 

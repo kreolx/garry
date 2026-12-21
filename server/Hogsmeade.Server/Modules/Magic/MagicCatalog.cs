@@ -21,6 +21,7 @@ public sealed record WandDefinition(
 public sealed record TeacherDefinition(
     string TeacherId,
     string Name,
+    NpcGender Gender,
     string Biome,
     string BiomeName);
 
@@ -68,21 +69,21 @@ public static class MagicCatalog
 
     public static readonly IReadOnlyList<TeacherDefinition> Teachers =
     [
-        new("village_charms", "Профессор Пухль", "village", "Заснеженная деревня"),
-        new("village_tricks", "Мадам Лучезарная", "village", "Заснеженная деревня"),
-        new("village_dueling", "Профессор Дуэлянт", "village", "Заснеженная деревня"),
-        new("forest_creatures", "Магистр Трюфель", "forest", "Чарованный лес"),
-        new("forest_growth", "Профессор Ветвистая", "forest", "Чарованный лес"),
-        new("forest_combat", "Профессор Огневик", "forest", "Чарованный лес"),
-        new("lake_ice", "Леди Изморозь", "frozen_lake", "Морозное озеро"),
-        new("lake_water", "Профессор Плесень", "frozen_lake", "Морозное озеро"),
-        new("lake_dark", "Профессор Теневой", "frozen_lake", "Морозное озеро"),
-        new("mountain_wind", "Магистр Вихревой", "highlands", "Ветреные холмы"),
-        new("mountain_echo", "Профессор Гулькина", "highlands", "Ветреные холмы"),
-        new("mountain_healing", "Профессор Живица", "highlands", "Ветреные холмы"),
-        new("castle_transfiguration", "Мадам Чашкина", "castle", "Заколдованный двор"),
-        new("castle_illusions", "Профессор Мираж", "castle", "Заколдованный двор"),
-        new("castle_healing", "Мадам Милосердие", "castle", "Заколдованный двор"),
+        new("village_charms", "Профессор Пухль", NpcGender.Male, "village", "Заснеженная деревня"),
+        new("village_tricks", "Мадам Лучезарная", NpcGender.Female, "village", "Заснеженная деревня"),
+        new("village_dueling", "Профессор Дуэлянт", NpcGender.Male, "village", "Заснеженная деревня"),
+        new("forest_creatures", "Магистр Трюфель", NpcGender.Male, "forest", "Чарованный лес"),
+        new("forest_growth", "Профессор Ветвистая", NpcGender.Female, "forest", "Чарованный лес"),
+        new("forest_combat", "Профессор Огневик", NpcGender.Male, "forest", "Чарованный лес"),
+        new("lake_ice", "Леди Изморозь", NpcGender.Female, "frozen_lake", "Морозное озеро"),
+        new("lake_water", "Профессор Плесень", NpcGender.Male, "frozen_lake", "Морозное озеро"),
+        new("lake_dark", "Профессор Теневой", NpcGender.Male, "frozen_lake", "Морозное озеро"),
+        new("mountain_wind", "Магистр Вихревой", NpcGender.Male, "highlands", "Ветреные холмы"),
+        new("mountain_echo", "Профессор Гулькина", NpcGender.Female, "highlands", "Ветреные холмы"),
+        new("mountain_healing", "Профессор Живица", NpcGender.Female, "highlands", "Ветреные холмы"),
+        new("castle_transfiguration", "Мадам Чашкина", NpcGender.Female, "castle", "Заколдованный двор"),
+        new("castle_illusions", "Профессор Мираж", NpcGender.Male, "castle", "Заколдованный двор"),
+        new("castle_healing", "Мадам Милосердие", NpcGender.Female, "castle", "Заколдованный двор"),
     ];
 
     private static readonly int[] LegacyTeacherIndex = [0, 1, 3, 4, 6, 7, 9, 10, 12, 13];

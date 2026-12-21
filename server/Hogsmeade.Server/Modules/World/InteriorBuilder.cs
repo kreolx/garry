@@ -88,7 +88,8 @@ internal static class InteriorBuilder
         }
 
         var keeperX = barOnLeft ? 4 : 11;
-        ctx.AddNpc("npc_barkeeper", BuildingCatalog.PickBarkeeper(variant), "barkeeper", keeperX, 1, Direction.Down,
+        var barkeeperName = BuildingCatalog.PickBarkeeper(variant);
+        ctx.AddNpc("npc_barkeeper", barkeeperName.Value, barkeeperName.Gender, "barkeeper", keeperX, 1, Direction.Down,
             $"dlg_{ctx.Interior.BuildingId}_barkeeper");
 
         var leftTableX = 2;
@@ -114,7 +115,8 @@ internal static class InteriorBuilder
 
         var patronName = BuildingCatalog.PickPatron(ref stream);
         var patronX = barOnLeft ? ctx.Width - 3 : 2;
-        ctx.AddNpc("npc_patron", patronName, "patron", patronX, 4, barOnLeft ? Direction.Left : Direction.Right,
+        ctx.AddNpc("npc_patron", patronName.Value, patronName.Gender, "patron", patronX, 4,
+            barOnLeft ? Direction.Left : Direction.Right,
             $"dlg_{ctx.Interior.BuildingId}_patron");
     }
 
@@ -133,8 +135,9 @@ internal static class InteriorBuilder
         ctx.AddDecor("rug", ctx.ExitTileX - 1, 4, 3, 2);
         ctx.AddDecor("lamp", ctx.Width / 2, 1, 1, 1, solid: false);
 
-        ctx.AddNpc("npc_shopkeeper", BuildingCatalog.PickShopkeeper(ref stream), "shopkeeper", keeperX, 1, Direction.Down,
-            $"dlg_{ctx.Interior.BuildingId}_shopkeeper");
+        var shopkeeperName = BuildingCatalog.PickShopkeeper(ref stream);
+        ctx.AddNpc("npc_shopkeeper", shopkeeperName.Value, shopkeeperName.Gender, "shopkeeper", keeperX, 1,
+            Direction.Down, $"dlg_{ctx.Interior.BuildingId}_shopkeeper");
 
         AddSeat(ctx, ctx.Width / 2 + 2, 7, Direction.Left);
     }
@@ -153,8 +156,9 @@ internal static class InteriorBuilder
 
         if (variant != 1)
         {
-            ctx.AddNpc("npc_resident", BuildingCatalog.PickHouseholder(ref stream), "resident", ctx.Width - 3, 4, Direction.Left,
-                $"dlg_{ctx.Interior.BuildingId}_resident");
+            var residentName = BuildingCatalog.PickHouseholder(ref stream);
+            ctx.AddNpc("npc_resident", residentName.Value, residentName.Gender, "resident", ctx.Width - 3, 4,
+                Direction.Left, $"dlg_{ctx.Interior.BuildingId}_resident");
         }
     }
 
@@ -243,7 +247,7 @@ internal static class InteriorBuilder
             Interior.Decor.Add(decor);
         }
 
-        public void AddNpc(string suffix, string name, string role, int tileX, int tileY, Direction facing, string dialogueId)
+        public void AddNpc(string suffix, string name, NpcGender gender, string role, int tileX, int tileY, Direction facing, string dialogueId)
         {
             if (!IsFreeForActor(tileX, tileY))
             {
@@ -259,6 +263,7 @@ internal static class InteriorBuilder
                 Position = new Vec2 { X = x, Y = y },
                 Facing = facing,
                 DialogueId = dialogueId,
+                Gender = gender,
             });
         }
 

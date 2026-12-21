@@ -194,6 +194,37 @@ public sealed class ChunkGeneratorTopologyTests
     }
 
     [Fact]
+    public void GeneratedNpcs_FromNamePools_HaveConcreteAndConsistentGender()
+    {
+        (int X, int Y)[] villageChunks = [(0, 0), (1, 0)];
+        var generated = villageChunks.Select(c => _generator.Generate(77L, 1, c.X, c.Y)).ToArray();
+        var interiorNpcs = generated.SelectMany(c => c.Interiors).SelectMany(i => i.Npcs).ToArray();
+        var outdoorNpcs = generated.SelectMany(c => c.Npcs).ToArray();
+
+        var barkeepers = interiorNpcs.Where(n => n.Role == "barkeeper").ToArray();
+        var shopkeepers = interiorNpcs.Where(n => n.Role == "shopkeeper").ToArray();
+        var villagers = outdoorNpcs.Where(n => n.Role == "villager").ToArray();
+
+        Assert.NotEmpty(barkeepers);
+        Assert.NotEmpty(shopkeepers);
+        Assert.NotEmpty(villagers);
+        Assert.All(barkeepers, npc => Assert.NotEqual(NpcGender.Unspecified, npc.Gender));
+        Assert.All(shopkeepers, npc => Assert.NotEqual(NpcGender.Unspecified, npc.Gender));
+        Assert.All(villagers, npc => Assert.NotEqual(NpcGender.Unspecified, npc.Gender));
+
+        var pooledNpcs = interiorNpcs
+            .Where(n => n.Role is "barkeeper" or "shopkeeper" or "patron" or "resident")
+            .Concat(villagers)
+            .ToArray();
+        Assert.All(pooledNpcs, npc => Assert.True(
+            npc.Gender is NpcGender.Female or NpcGender.Male,
+            $"NPC '{npc.DisplayName}' ({npc.Role}) must have a concrete gender, got {npc.Gender}."));
+        Assert.All(
+            pooledNpcs.GroupBy(n => n.DisplayName, StringComparer.Ordinal),
+            group => Assert.Single(group.Select(n => n.Gender).Distinct()));
+    }
+
+    [Fact]
     public void DistrictSpawnPoint_IsWalkableInDistrictPlazaChunk()
     {
         foreach (var district in new[] { DistrictKey.Default, new DistrictKey(-1, 0), new DistrictKey(2, -3) })

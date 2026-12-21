@@ -168,8 +168,8 @@ export function refreshNpcView(scene: Phaser.Scene, view: NpcView, content: Game
   }
 }
 
-export function npcAnimationKey(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId'>): string {
-  return npcTextureKey(npc.npcId, npcDirection(npc.facing), npc.dialogueId);
+export function npcAnimationKey(npc: Pick<NpcDescriptor, 'npcId' | 'facing' | 'dialogueId' | 'gender'>): string {
+  return npcTextureKey(npc.npcId, npcDirection(npc.facing), npc.dialogueId, npc.gender);
 }
 
 export function destroyNpcView(scene: Phaser.Scene, view: NpcView): void {

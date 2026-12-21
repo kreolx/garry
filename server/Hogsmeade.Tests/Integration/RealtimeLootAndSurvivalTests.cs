@@ -35,7 +35,9 @@ public sealed class RealtimeLootAndSurvivalTests
             snapshot => snapshot.Players.Any(p => p.PlayerId == alice.PlayerId && p.HealthCurrent < 100.0),
             TimeSpan.FromSeconds(5));
         var hitState = hitSnapshot.Players.Single(p => p.PlayerId == alice.PlayerId);
-        var expectedDamage = ThornWolfSimulation.AttackDamage * (1.0 - SimulationBackgroundService.ShieldDamageReduction);
+        var expectedDamage = ThornWolfSimulation.AttackDamage
+            * SimulationBackgroundService.EnemyPlayerDamageMultiplier
+            * (1.0 - SimulationBackgroundService.ShieldDamageReduction);
         Assert.Equal(player.HealthMax - expectedDamage, hitState.HealthCurrent, 6);
     }
 

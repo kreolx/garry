@@ -71,6 +71,40 @@ public sealed class MagicCatalogTests
     }
 
     [Fact]
+    public void Catalog_Teachers_HaveExpectedGenders()
+    {
+        var expectedGenders = new Dictionary<string, NpcGender>(StringComparer.Ordinal)
+        {
+            ["village_tricks"] = NpcGender.Female,
+            ["forest_growth"] = NpcGender.Female,
+            ["lake_ice"] = NpcGender.Female,
+            ["mountain_echo"] = NpcGender.Female,
+            ["mountain_healing"] = NpcGender.Female,
+            ["castle_transfiguration"] = NpcGender.Female,
+            ["castle_healing"] = NpcGender.Female,
+            ["village_charms"] = NpcGender.Male,
+            ["village_dueling"] = NpcGender.Male,
+            ["forest_creatures"] = NpcGender.Male,
+            ["forest_combat"] = NpcGender.Male,
+            ["lake_water"] = NpcGender.Male,
+            ["lake_dark"] = NpcGender.Male,
+            ["mountain_wind"] = NpcGender.Male,
+            ["castle_illusions"] = NpcGender.Male,
+        };
+
+        Assert.Equal(15, MagicCatalog.Teachers.Count);
+        Assert.Equal(expectedGenders.Count, MagicCatalog.Teachers.Count);
+        Assert.Equal(
+            expectedGenders.Keys.OrderBy(id => id, StringComparer.Ordinal),
+            MagicCatalog.Teachers.Select(t => t.TeacherId).OrderBy(id => id, StringComparer.Ordinal));
+        foreach (var teacher in MagicCatalog.Teachers)
+        {
+            Assert.True(expectedGenders.TryGetValue(teacher.TeacherId, out var expectedGender), $"Unexpected teacher '{teacher.TeacherId}'.");
+            Assert.Equal(expectedGender, teacher.Gender);
+        }
+    }
+
+    [Fact]
     public void PlayableWorld_ContainsAllFifteenTeachersOnFreeTiles()
     {
         var generator = new ChunkGenerator();

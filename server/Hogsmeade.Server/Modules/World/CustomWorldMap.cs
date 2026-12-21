@@ -140,6 +140,7 @@ public sealed class CustomInteriorNpc
     public string Role { get; set; } = "spell_teacher";
     public string? Name { get; set; }
     public string? DialogueId { get; set; }
+    public string? Gender { get; set; }
 }
 
 public sealed class CustomDecor
@@ -163,6 +164,7 @@ public sealed class CustomNpc
     public int Y { get; set; }
     public string? Facing { get; set; }
     public string? DialogueId { get; set; }
+    public string? Gender { get; set; }
 }
 
 public static class CustomWorldMapLoader

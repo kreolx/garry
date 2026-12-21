@@ -100,6 +100,7 @@ public static class ProceduralMapExporter
                         X = PxToTileFloor(npc.Position.X),
                         Y = PxToTileFloor(npc.Position.Y),
                         Facing = DirectionToFacing(npc.Facing),
+                        Gender = GenderToJson(npc.Gender),
                     });
                 }
 
@@ -160,6 +161,13 @@ public static class ProceduralMapExporter
         Direction.Left => "left",
         Direction.Right => "right",
         _ => "down",
+    };
+
+    private static string? GenderToJson(NpcGender gender) => gender switch
+    {
+        NpcGender.Female => "female",
+        NpcGender.Male => "male",
+        _ => null,
     };
 
     private static int PxToBuildingTile(float px)

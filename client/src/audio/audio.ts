@@ -7,6 +7,7 @@ export type SfxName =
   | 'throw'
   | 'impact'
   | 'hit'
+  | 'enemy-attack'
   | 'purchase'
   | 'error'
   | 'consume'
@@ -134,6 +135,11 @@ export class AudioManager {
       case 'hit':
         this.tone(880, 0.08, 'triangle', 0.12 * level, t, 1320);
         this.tone(1320, 0.14, 'sine', 0.08 * level, t + 0.05, 1760);
+        break;
+      case 'enemy-attack':
+        this.noise(0.16, 240, 1400, 0.18 * level, t);
+        this.tone(220, 0.2, 'sawtooth', 0.1 * level, t, 60);
+        this.tone(110, 0.24, 'sine', 0.12 * level, t + 0.02, 40);
         break;
       case 'purchase':
         this.tone(1560, 0.06, 'triangle', 0.12 * level, t, 2100);

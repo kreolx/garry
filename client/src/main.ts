@@ -17,6 +17,7 @@ import { VkVotesModal } from './ui/vkVotesModal';
 import { YooKassaModal } from './ui/yooKassaModal';
 import { clear, isButtonClickTarget } from './ui/dom';
 import { installAutoFullscreenOnFirstGesture, registerServiceWorker } from './ui/fullscreen';
+import { installScreenWakeLock } from './ui/wakeLock';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
 import { MapModal } from './ui/mapModal';
@@ -79,6 +80,7 @@ class HogsmeadeApp {
     if (this.isTouch) {
       document.documentElement.classList.add('touch-device');
       installAutoFullscreenOnFirstGesture();
+      installScreenWakeLock();
     }
 
     const gameContainer = document.getElementById('game');
@@ -184,23 +186,14 @@ class HogsmeadeApp {
       onApplySettings: (next) => {
         this.settingsSync.schedulePush(next);
       },
-      onChangeInstance: (preferred) => this.changeInstance(preferred),
       onLogout: () => void this.logout(),
       onResumeMatch: () => this.minigames?.openMatch(),
-      onOpenLeaderboard: () => this.duelPanel?.openLeaderboard(),
-      onDisplayNameChanged: (displayName) => {
-        if (this.activeSession) this.activeSession.displayName = displayName;
-        worldStore.displayName = displayName;
-        localStorage.setItem('hogsmeade.displayName', displayName);
-        worldStore.setStatus('connecting', 'Обновление имени…');
-        realtimeClient.disconnect();
-        realtimeClient.connect({ preferredInstanceId: worldStore.preferredInstanceId });
-      },
     });
     this.minigames = new MinigamesHub(modalRoot, this.audio);
     this.mapModal = new MapModal(modalRoot);
 
     this.worldScene = new WorldScene(this.settings, this.audio, {
+      isTouch: this.isTouch,
       onReady: (scene) => {
         const atlas = this.phaserGame?.registry.get('winterAtlas') as WinterAtlas;
         this.dialogue = new NpcDialogue(
@@ -253,7 +246,7 @@ class HogsmeadeApp {
       },
       onNpcDialogue: (npc) => this.dialogue?.open(npc),
       onEscape: () => this.handleEscape(),
-      onToggleMenu: () => this.menuModal?.open(),
+      onToggleMap: () => this.mapModal?.open(),
       onToggleInventory: () => this.economyModal?.open('inventory'),
       onToggleSpellbook: () => this.magicModal?.open(),
     });

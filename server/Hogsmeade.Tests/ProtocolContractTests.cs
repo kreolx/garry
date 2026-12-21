@@ -123,7 +123,7 @@ public sealed class ProtocolContractTests
             },
             Collisions = { new CollisionRect { ColliderId = "c-1", Bounds = new Rect { X = 64, Y = 96, Width = 256, Height = 160 } } },
             Decor = { new DecorInstance { DecorId = "dec-1", TemplateId = "lamp", Position = new Vec2 { X = 200, Y = 300 } } },
-            Npcs = { new NpcDescriptor { NpcId = "npc-1", DisplayName = "Madam Rosmerta", Role = "barkeeper", Position = new Vec2 { X = 100, Y = 100 } } },
+            Npcs = { new NpcDescriptor { NpcId = "npc-1", DisplayName = "Madam Rosmerta", Role = "barkeeper", Position = new Vec2 { X = 100, Y = 100 }, Gender = NpcGender.Female } },
             Interiors =
             {
                 new InteriorDescriptor
@@ -155,6 +155,8 @@ public sealed class ProtocolContractTests
         Assert.Equal(-2, parsed.ChunkX);
         Assert.Single(parsed.Roads);
         Assert.Single(parsed.Buildings);
+        Assert.Single(parsed.Npcs);
+        Assert.Equal(NpcGender.Female, parsed.Npcs[0].Gender);
         Assert.Equal("in-1", parsed.Doors[0].TargetInteriorId);
         Assert.Equal("seat-1", parsed.Interiors[0].Seats[0].SeatId);
         Assert.Equal(SnowTileState.Cleared, parsed.SnowDeltas[0].State);

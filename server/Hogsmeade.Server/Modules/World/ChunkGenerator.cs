@@ -512,6 +512,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                 Position = new Vec2 { X = npcX, Y = npcY },
                 Facing = facing,
                 DialogueId = dialogueId,
+                Gender = ResolveNpcGender(role, dialogueId, customNpc.Gender),
             });
         }
 
@@ -752,6 +753,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                 },
                 Facing = Direction.Down,
                 DialogueId = dialogueId,
+                Gender = ResolveNpcGender(role, dialogueId, entry.Gender),
             });
         }
     }
@@ -923,6 +925,41 @@ public sealed class ChunkGenerator : IChunkGenerator
         }
 
         return true;
+    }
+
+    private static NpcGender ResolveNpcGender(string role, string? dialogueId, string? explicitGender)
+    {
+        if (TryParseGender(explicitGender, out var explicitResult))
+        {
+            return explicitResult;
+        }
+
+        if (role == "spell_teacher"
+            && !string.IsNullOrEmpty(dialogueId)
+            && MagicCatalog.TryGetTeacher(dialogueId, out var teacher))
+        {
+            return teacher.Gender;
+        }
+
+        return NpcGender.Unspecified;
+    }
+
+    private static bool TryParseGender(string? value, out NpcGender gender)
+    {
+        if (string.Equals(value?.Trim(), "female", StringComparison.OrdinalIgnoreCase))
+        {
+            gender = NpcGender.Female;
+            return true;
+        }
+
+        if (string.Equals(value?.Trim(), "male", StringComparison.OrdinalIgnoreCase))
+        {
+            gender = NpcGender.Male;
+            return true;
+        }
+
+        gender = NpcGender.Unspecified;
+        return false;
     }
 
     private static Direction ParseCustomNpcFacing(string? facing) =>
@@ -1941,11 +1978,12 @@ public sealed class ChunkGenerator : IChunkGenerator
         outdoorNpcs.Add(new NpcDescriptor
         {
             NpcId = $"npc_{globalX}_{globalY}_park_{index}",
-            DisplayName = name,
+            DisplayName = name.Value,
             Role = "villager",
             Position = new Vec2 { X = x, Y = y },
             Facing = facing,
             DialogueId = $"dlg_{globalX}_{globalY}_park_{index}",
+            Gender = name.Gender,
         });
         placed++;
     }
@@ -2589,11 +2627,12 @@ public sealed class ChunkGenerator : IChunkGenerator
         outdoorNpcs.Add(new NpcDescriptor
         {
             NpcId = $"npc_{originX + villagerLocalX}_{originY + villagerLocalY}_plaza",
-            DisplayName = villagerName,
+            DisplayName = villagerName.Value,
             Role = "villager",
             Position = new Vec2 { X = vx, Y = vy },
             Facing = Direction.Right,
             DialogueId = $"dlg_{originX + villagerLocalX}_{originY + villagerLocalY}_plaza",
+            Gender = villagerName.Gender,
         });
     }
 
@@ -2898,6 +2937,7 @@ public sealed class ChunkGenerator : IChunkGenerator
                 Position = new Vec2 { X = x, Y = y },
                 Facing = Direction.Down,
                 DialogueId = teacher.TeacherId,
+                Gender = teacher.Gender,
             });
             return;
         }
