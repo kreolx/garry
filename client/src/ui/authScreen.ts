@@ -232,7 +232,7 @@ export class AuthScreen {
     }
 
     statusDot.className = 'status-dot status-dot--warn';
-    statusText.textContent = config.yandexIdEnabled || config.vkIdEnabled || config.passwordAuthEnabled || config.devAuthEnabled
+    statusText.textContent = config.yandexIdEnabled || config.vkIdEnabled || config.devAuthEnabled
       ? 'Сервер доступен. Требуется вход.'
       : 'Сервер доступен, но способы входа не настроены.';
     this.renderLoginMethods(card, disclaimer, config, errorBox);
@@ -244,60 +244,8 @@ export class AuthScreen {
     config: AuthConfigDto,
     errorBox: HTMLElement,
   ): void {
-    const primaryEnabled = config.yandexIdEnabled || config.vkIdEnabled;
-    const useTabs = primaryEnabled && config.passwordAuthEnabled;
-
-    if (useTabs) {
-      const tabs = el('div', 'auth-tabs');
-      tabs.setAttribute('role', 'tablist');
-      tabs.dataset.testid = 'auth-tabs';
-
-      const primaryTab = button(config.yandexIdEnabled ? 'Яндекс ID' : 'VK ID', 'auth-tab');
-      primaryTab.setAttribute('role', 'tab');
-      primaryTab.dataset.testid = 'auth-tab-yandex';
-
-      const passwordTab = button('По логину и паролю', 'auth-tab');
-      passwordTab.setAttribute('role', 'tab');
-      passwordTab.dataset.testid = 'auth-tab-password';
-
-      tabs.append(primaryTab, passwordTab);
-
-      const primaryPanel = el('div', 'auth-tab-panel');
-      primaryPanel.setAttribute('role', 'tabpanel');
-      primaryPanel.dataset.testid = 'auth-panel-yandex';
-
-      const passwordPanel = el('div', 'auth-tab-panel');
-      passwordPanel.setAttribute('role', 'tabpanel');
-      passwordPanel.dataset.testid = 'auth-panel-password';
-      passwordPanel.hidden = true;
-
-      const activateTab = (passwordActive: boolean): void => {
-        primaryTab.classList.toggle('auth-tab--active', !passwordActive);
-        passwordTab.classList.toggle('auth-tab--active', passwordActive);
-        primaryTab.setAttribute('aria-selected', String(!passwordActive));
-        passwordTab.setAttribute('aria-selected', String(passwordActive));
-        primaryPanel.hidden = passwordActive;
-        passwordPanel.hidden = !passwordActive;
-        errorBox.hidden = true;
-      };
-      primaryTab.addEventListener('click', () => activateTab(false));
-      passwordTab.addEventListener('click', () => activateTab(true));
-      activateTab(false);
-
-      card.insertBefore(tabs, disclaimer);
-      card.insertBefore(primaryPanel, disclaimer);
-      card.insertBefore(passwordPanel, disclaimer);
-
-      const primaryBtn = this.createPrimaryButton(config);
-      if (primaryBtn) primaryPanel.append(primaryBtn);
-      passwordPanel.append(this.createPasswordAuth(errorBox));
-    } else {
-      const primaryBtn = this.createPrimaryButton(config);
-      if (primaryBtn) card.insertBefore(primaryBtn, disclaimer);
-      if (config.passwordAuthEnabled) {
-        card.insertBefore(this.createPasswordAuth(errorBox), disclaimer);
-      }
-    }
+    const primaryBtn = this.createPrimaryButton(config);
+    if (primaryBtn) card.insertBefore(primaryBtn, disclaimer);
 
     if (config.devAuthEnabled) {
       const nameField = el('div', 'field');
@@ -326,7 +274,6 @@ export class AuthScreen {
     if (
       !config.yandexIdEnabled &&
       !config.vkIdEnabled &&
-      !config.passwordAuthEnabled &&
       !config.devAuthEnabled &&
       !config.vkMiniAppEnabled
     ) {
@@ -363,7 +310,8 @@ export class AuthScreen {
     return null;
   }
 
-  private createPasswordAuth(errorBox: HTMLElement): HTMLElement {
+  // Retained for password auth API use; not rendered on the login screen.
+  public createPasswordAuth(errorBox: HTMLElement): HTMLElement {
     const container = el('div', 'password-auth');
 
     const loginField = el('div', 'field');
@@ -401,7 +349,7 @@ export class AuthScreen {
     return container;
   }
 
-  private async submitPassword(
+  public async submitPassword(
     loginInput: HTMLInputElement,
     passwordInput: HTMLInputElement,
     errorBox: HTMLElement,

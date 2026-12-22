@@ -2193,7 +2193,7 @@ public sealed class RealtimeCommandProcessor(
                 if (enemyTarget is not null)
                 {
                     enemyTarget.DamageContributors.Add(player.PlayerId);
-                    var killed = EnemySimulation.ApplyDamage(enemyTarget, spell.Power * wand.Power, nowMs, clock.CurrentTick);
+                    var killed = EnemySimulation.ApplyDamage(enemyTarget, power * EnemySimulation.PlayerDamageMultiplier, nowMs, clock.CurrentTick);
                     if (killed)
                     {
                         TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);

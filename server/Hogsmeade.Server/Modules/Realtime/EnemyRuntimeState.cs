@@ -48,6 +48,8 @@ public static class EnemySimulation
     public const long AttackAnimationMs = 700;
     public const long AttackCooldownMs = 1300;
     public const long DeathAnimationMs = 3_000;
+    // Multiplier applied to damage dealt by players to enemies.
+    public const double PlayerDamageMultiplier = 2.0;
 
     public static EnemyRuntimeState Create(string kind, int chunkX, int chunkY, Vector2 spawnPosition, ulong serverTick, int ordinal = 0)
     {

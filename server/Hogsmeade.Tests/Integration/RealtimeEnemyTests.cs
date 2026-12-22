@@ -84,21 +84,7 @@ public sealed class RealtimeEnemyTests
         }, requestId: "wolf-hit-1");
         var firstResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "wolf-hit-1");
         Assert.True(firstResult.Success, $"{firstResult.ErrorCode}: {firstResult.Message}");
-        await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
-            snapshot => snapshot.Enemies.Any(value => value.EnemyId == enemy.EnemyId && value.HealthCurrent == 110.0));
-
-        await Task.Delay(1800);
-        var secondTarget = EnemyPosition(instance, enemy);
-        await alice.SendAsync(MessageType.CastSpell, new CastSpell
-        {
-            InputSeq = 2,
-            SpellId = "avada_kedavra",
-            TargetPosition = new Vec2 { X = secondTarget.X, Y = secondTarget.Y },
-            Direction = Direction.Left,
-        }, requestId: "wolf-hit-2");
-        var secondResult = await alice.WaitForAsync(MessageType.ActionResult, ActionResult.Parser, result => result.RequestId == "wolf-hit-2");
-        Assert.True(secondResult.Success, $"{secondResult.ErrorCode}: {secondResult.Message}");
-
+        // The elder wand hit deals 55 * 2 (wand) * 2 (PlayerDamageMultiplier) = 220 and one-shots the wolf.
         var death = await alice.WaitForAsync(MessageType.Snapshot, Snapshot.Parser,
             snapshot => snapshot.Enemies.Any(value => value.EnemyId == enemy.EnemyId && value.Animation == EnemyAnimation.Death));
         var deadEnemy = death.Enemies.Single(value => value.EnemyId == enemy.EnemyId);
