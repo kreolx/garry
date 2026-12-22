@@ -2258,6 +2258,7 @@ public sealed class RealtimeCommandProcessor(
                         clock.CurrentTick);
                     if (killed)
                     {
+                        var enemyExperience = ProgressionRules.ExperienceForEnemy(enemyTarget.HealthMax);
                         TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
                         killRatingDelta = enemyTarget.Definition.IsBoss
                             ? DuelService.BossKillRatingDelta
@@ -2281,7 +2282,7 @@ public sealed class RealtimeCommandProcessor(
                                         contributor,
                                         contributorId,
                                         contributorAccountId,
-                                        ProgressionRules.BossExperience,
+                                        enemyExperience,
                                         xpKey));
                                 }
                             }
@@ -2293,7 +2294,7 @@ public sealed class RealtimeCommandProcessor(
                                 player,
                                 player.PlayerId,
                                 player.AccountId,
-                                ProgressionRules.RegularMobExperience,
+                                enemyExperience,
                                 $"mob:{enemyTarget.EnemyId}:{enemyTarget.DeadAtMs}"));
                         }
                     }
