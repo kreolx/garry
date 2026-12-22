@@ -5,6 +5,7 @@ import { directionFromVector, directionVector, localTileFromWorld, vec2OrZero } 
 import { realtimeClient } from '../net/connection';
 import { worldStore } from './worldStore';
 import { SNOWBALL_CLICK_BUFFER_MS, SnowballCooldown } from './snowballCooldown';
+import { isDownedPlayerState } from './survival';
 
 export interface AimState {
   worldX: number;
@@ -182,6 +183,11 @@ export class GameInputController {
 
     let moveX = keyboardX !== 0 || keyboardY !== 0 ? keyboardX : this.joystickX;
     let moveY = keyboardX !== 0 || keyboardY !== 0 ? keyboardY : this.joystickY;
+    const downed = isDownedPlayerState(worldStore.selfState);
+    if (downed) {
+      moveX = 0;
+      moveY = 0;
+    }
     const moveLen = Math.hypot(moveX, moveY);
     if (moveLen > 1) {
       moveX /= moveLen;
@@ -195,10 +201,12 @@ export class GameInputController {
       moveY = 0;
     }
 
-    if (moveLen > 0.1) {
-      this.facing = directionFromVector(moveX, moveY, this.facing);
-    } else if (this.aimStickActive && Math.hypot(this.aimStickX, this.aimStickY) > 0.3) {
-      this.facing = directionFromVector(this.aimStickX, this.aimStickY, this.facing);
+    if (!downed) {
+      if (moveLen > 0.1) {
+        this.facing = directionFromVector(moveX, moveY, this.facing);
+      } else if (this.aimStickActive && Math.hypot(this.aimStickX, this.aimStickY) > 0.3) {
+        this.facing = directionFromVector(this.aimStickX, this.aimStickY, this.facing);
+      }
     }
 
     const pointer = this.scene.input.activePointer;
@@ -260,7 +268,7 @@ export class GameInputController {
     const moveChanged = Math.abs(moveX - this.lastSentMoveX) > 0.001
       || Math.abs(moveY - this.lastSentMoveY) > 0.001;
     const facingChanged = this.facing !== this.lastSentFacing;
-    const moving = Math.hypot(moveX, moveY) > 0.01;
+    const moving = !downed && Math.hypot(moveX, moveY) > 0.01;
     if (!seated && moving) {
       const frameDt = Math.min(0.05, Math.max(0, deltaMs) / 1000);
       realtimeClient.predictor.speed = PLAYER_SPEED_PX_PER_SEC * (worldStore.broomActive ? BROOM_SPEED_MULTIPLIER : 1);
@@ -288,7 +296,7 @@ export class GameInputController {
       this.lastSentFacing = this.facing;
       this.lastSentAtMs = nowMs;
       this.clientTick += 1n;
-      const input = realtimeClient.predictor.recordInput(seated ? 0 : moveX, seated ? 0 : moveY, this.facing, dtSeconds, this.clientTick);
+      const input = realtimeClient.predictor.recordInput(downed || seated ? 0 : moveX, downed || seated ? 0 : moveY, this.facing, dtSeconds, this.clientTick);
       realtimeClient.sendInput(input.moveX, input.moveY, this.facing, false, input.clientTick, worldStore.broomActive);
     }
   }

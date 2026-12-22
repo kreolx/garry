@@ -287,6 +287,71 @@ describe('RealtimeClient lifecycle', () => {
     client.disconnect();
   });
 
+  it('treats a downed self snapshot as an authoritative reset without dropping the input sequence', async () => {
+    const { RealtimeClient } = await import('./connection');
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const socket = MockWebSocket.instances[0];
+    socket.serverOpen();
+    sendWelcome(socket);
+    sendInstanceAssigned(socket);
+
+    // Живой полный снапшот инициализирует предиктор на авторитетной позиции.
+    sendSnapshot(socket, { tick: 10n, isFull: true, x: 100, y: 100, healthCurrent: 100, healthMax: 100 });
+    expect(client.predictor.isInitialized).toBe(true);
+    expect(client.predictor.pendingCount).toBe(0);
+    expect(client.predictor.lastIssuedSeq).toBe(0n);
+
+    // Локально записанное движение ещё не подтверждено сервером.
+    client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 1n);
+    expect(client.predictor.pendingCount).toBe(1);
+    expect(client.predictor.lastIssuedSeq).toBe(1n);
+
+    // Снапшот с healthCurrent=0 (downed): reconcile обязан снять очередь ожидания,
+    // перенести predicted/render на серверную позицию и не сбрасывать sequence.
+    sendSnapshot(socket, {
+      tick: 11n,
+      isFull: true,
+      x: 700,
+      y: 700,
+      healthCurrent: 0,
+      healthMax: 100,
+      lastProcessedInputSeq: 1n,
+    });
+    expect(client.predictor.pendingCount).toBe(0);
+    expect(client.predictor.predictedPosition).toEqual({ x: 700, y: 700 });
+    expect(client.predictor.renderPosition).toEqual({ x: 700, y: 700 });
+    expect(client.predictor.lastIssuedSeq).toBe(1n);
+
+    // После alive-снапшота обычное предсказание возобновляется: неподтверждённый
+    // ввод снова проигрывается от серверной позиции, а не сбрасывает предиктор.
+    sendSnapshot(socket, {
+      tick: 12n,
+      isFull: true,
+      x: 700,
+      y: 700,
+      healthCurrent: 100,
+      healthMax: 100,
+      lastProcessedInputSeq: 1n,
+    });
+    client.predictor.recordInput(1, 0, Direction.RIGHT, 0.1, 2n);
+    expect(client.predictor.pendingCount).toBe(1);
+    // Сервер ещё не подтвердил seq=2 — reconcile обязан replay-нуть ввод от серверной позиции.
+    sendSnapshot(socket, {
+      tick: 13n,
+      isFull: true,
+      x: 700,
+      y: 700,
+      healthCurrent: 100,
+      healthMax: 100,
+      lastProcessedInputSeq: 1n,
+    });
+    expect(client.predictor.pendingCount).toBe(1);
+    expect(client.predictor.predictedPosition.x).toBeGreaterThan(710);
+    expect(client.predictor.lastIssuedSeq).toBe(2n);
+    client.disconnect();
+  });
+
   it('gates world input until InstanceAssigned on the current socket', async () => {
     const { RealtimeClient } = await import('./connection');
     const client = new RealtimeClient();
@@ -1118,18 +1183,29 @@ function sendInstanceAssigned(socket: MockWebSocket): void {
 
 function sendSnapshot(
   socket: MockWebSocket,
-  options: { tick: bigint; baseTick?: bigint; isFull?: boolean; x?: number; y?: number },
+  options: {
+    tick: bigint;
+    baseTick?: bigint;
+    isFull?: boolean;
+    x?: number;
+    y?: number;
+    lastProcessedInputSeq?: bigint;
+    healthCurrent?: number;
+    healthMax?: number;
+  },
 ): void {
   const isFull = options.isFull ?? false;
   socket.serverMessage(encodeEnvelope(MessageType.SNAPSHOT, Snapshot.create({
     baseTick: options.baseTick ?? (isFull ? 0n : options.tick - 1n),
     isFull,
-    lastProcessedInputSeq: 0n,
+    lastProcessedInputSeq: options.lastProcessedInputSeq ?? 0n,
     players: [PlayerState.create({
       playerId: 'p1',
       position: { x: options.x ?? 100, y: options.y ?? 100 },
       interiorId: '',
       seatId: '',
+      healthCurrent: options.healthCurrent ?? 0,
+      healthMax: options.healthMax ?? 0,
     })],
   }), { serverTick: options.tick }));
 }

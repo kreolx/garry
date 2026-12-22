@@ -192,7 +192,7 @@ public sealed class MagicCatalogTests
     }
 
     [Fact]
-    public async Task LearnSpell_ChargesOnce_IsIdempotent_AndCannotUseRegularShop()
+    public async Task LearnSpell_ChargesOnce_IsIdempotent_AndRegularShopAfterLearningIsNonChargingDuplicate()
     {
         var service = CreateService(out _);
         var accountId = Guid.NewGuid();
@@ -214,9 +214,38 @@ public sealed class MagicCatalogTests
         Assert.Equal(ErrorCode.Conflict, duplicate.ErrorCode);
         Assert.Equal(learned.Wallet.Galleons, duplicate.Wallet.Galleons);
         Assert.False(regularShop.Success);
-        Assert.Equal(ErrorCode.PermissionDenied, regularShop.ErrorCode);
+        Assert.Equal(ErrorCode.Conflict, regularShop.ErrorCode);
         Assert.Equal(learned.Wallet.Galleons, regularShop.Wallet.Galleons);
         Assert.Contains(await service.GetInventoryAsync(accountId), item => item.ItemId == spell.ItemId && item.Quantity == 1);
+    }
+
+    [Fact]
+    public async Task PurchaseSpell_BuysUnownedSpell_ChargesOnce_AndRejectsQuantityAboveOneWithoutMutation()
+    {
+        var service = CreateService(out _);
+        var accountId = Guid.NewGuid();
+        await service.GrantAsync(accountId, new GrantRequestDto(100, 0, "test", "grant"));
+        Assert.True(MagicCatalog.TryGetSpell("stupefy", out var spell));
+        Assert.True(spell.PriceGalleons > 0);
+
+        var request = new PurchaseRequestDto(spell.ItemId, 1, "buy-stupefy");
+        var purchase = await service.PurchaseAsync(accountId, request);
+        var replay = await service.PurchaseAsync(accountId, request);
+        var bulk = await service.PurchaseAsync(accountId, request with { IdempotencyKey = "buy-stupefy-x2", Quantity = 2 });
+
+        Assert.True(purchase.Success);
+        Assert.False(purchase.IsReplay);
+        Assert.Equal(100 - spell.PriceGalleons, purchase.Wallet.Galleons);
+        Assert.True(replay.Success);
+        Assert.True(replay.IsReplay);
+        Assert.Equal(purchase.Wallet.Galleons, replay.Wallet.Galleons);
+        Assert.False(bulk.Success);
+        Assert.Equal(ErrorCode.InvalidPayload, bulk.ErrorCode);
+        Assert.Equal(purchase.Wallet.Galleons, bulk.Wallet.Galleons);
+
+        var inventory = await service.GetInventoryAsync(accountId);
+        Assert.Contains(inventory, item => item.ItemId == spell.ItemId && item.Quantity == 1);
+        Assert.DoesNotContain(inventory, item => item.ItemId == spell.ItemId && item.Quantity > 1);
     }
 
     [Fact]

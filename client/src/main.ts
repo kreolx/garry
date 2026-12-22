@@ -256,6 +256,7 @@ class HogsmeadeApp {
 
     const hud = new Hud(hudRoot, this.audio, {
       onOpenInventory: () => this.economyModal?.open('inventory'),
+      onOpenShop: () => this.economyModal?.open('shop'),
       onOpenWardrobe: () => this.wardrobeModal?.open(),
       onOpenGames: () => this.minigames?.open(),
       onOpenMap: () => this.mapModal?.open(),

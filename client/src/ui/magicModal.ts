@@ -164,7 +164,7 @@ export class MagicModal {
     this.body.append(filterBar);
 
     const learnedCount = magic.spells.filter((spell) => spell.learned).length;
-    this.body.append(el('div', 'hint', `Выучено ${learnedCount} из ${magic.spells.length}. Остальные заклинания открывают учителя в разных биомах.`));
+    this.body.append(el('div', 'hint', `Выучено ${learnedCount} из ${magic.spells.length}. Остальные заклинания можно открыть у учителей в разных биомах или купить в магазине.`));
     const spells = el('div', 'spell-grid');
     const visibleSpells = magic.spells
       .filter((spell) => categoryOf(spell) === this.activeFilter)
@@ -265,7 +265,7 @@ export class MagicModal {
     const activateCard = () => {
       if (!spell.learned) {
         worldStore.emit('notice', {
-          message: `Учитель: ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId}. Цена обучения: ${spell.priceGalleons} гал.`,
+          message: `Учитель: ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId}. Цена обучения: ${spell.priceGalleons} гал. Заклинание также можно купить в магазине.`,
           tone: 'info',
         });
         return;
@@ -316,7 +316,7 @@ export class MagicModal {
       ? unaffordable
         ? `Не хватает маны (${cost}) · выбор доступен, заклинание сработает позже`
         : selected ? 'Выбрано · нажмите, чтобы снять' : 'Выучено · выбрать'
-      : `${BIOME_NAMES[spell.biome] ?? spell.biome} · ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId} · ${spell.priceGalleons} гал.`));
+      : `${BIOME_NAMES[spell.biome] ?? spell.biome} · ${TEACHER_NAMES[spell.teacherId] ?? spell.teacherId} · ${spell.priceGalleons} гал. или в магазине`));
     if (spell.learned) {
       const pinButton = button('Закрепить', 'btn btn--sm btn--ghost spell-card__pin', (event) => {
         event.stopPropagation();

@@ -4,6 +4,7 @@ import { IdempotencyController, isRetryableOperationError } from '../net/idempot
 import { SettingsSync } from '../net/settingsSync';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
+import { filterShopSpells, getShopSpellCategory, type ShopSpellCategory, type ShopSpellCategoryFilter } from '../game/shopSpells';
 import { contentUrl } from '../game/content';
 import { ClientSettings, parseCosmeticSlot } from '../settings';
 import { WinterAtlas } from '../art/atlas';
@@ -30,6 +31,8 @@ export class EconomyModal {
   private titleEl: HTMLElement | null = null;
   private activeTab: EconomyTab = 'shop';
   private shopFilter: 'all' | ShopItemKind = 'all';
+  private shopSpellFilter: ShopSpellCategoryFilter = 'all';
+  private readonly purchasedSpellItems = new Set<string>();
   private catalog: ShopItemDto[] = [];
   private catalogLoaded = false;
 
@@ -141,6 +144,7 @@ export class EconomyModal {
       { value: ShopItemKind.CONSUMABLE, label: 'Расходники', testid: 'shop-filter-consumable' },
       { value: ShopItemKind.COSMETIC, label: 'Косметика', testid: 'shop-filter-cosmetic' },
       { value: ShopItemKind.WAND, label: 'Палочки', testid: 'shop-filter-wand' },
+      { value: ShopItemKind.SPELL, label: 'Заклинания', testid: 'shop-filter-spell' },
     ];
     for (const def of filterDefs) {
       const active = this.shopFilter === def.value;
@@ -154,6 +158,11 @@ export class EconomyModal {
       filters.append(filterBtn);
     }
     this.body.append(filters);
+
+    if (this.shopFilter === ShopItemKind.SPELL) {
+      this.renderSpellShop();
+      return;
+    }
 
     const items = this.catalog.filter((item) => {
       if (item.kind === ShopItemKind.SPELL) return false;
@@ -169,6 +178,87 @@ export class EconomyModal {
       grid.append(this.buildShopCard(item));
     }
     this.body.append(grid);
+  }
+
+  private renderSpellShop(): void {
+    if (!this.body) return;
+    const categoryDefs: Array<{ value: ShopSpellCategory; label: string }> = [
+      { value: 'joke', label: 'Шуточные' },
+      { value: 'damage', label: 'Наносящие урон' },
+      { value: 'healing', label: 'Лечащие' },
+      { value: 'protection', label: 'Защитные' },
+    ];
+    const categoryLabels = new Map<ShopSpellCategory, string>(
+      categoryDefs.map((def) => [def.value, def.label]),
+    );
+
+    const spellFilters = el('div', 'shop-filters shop-filters--secondary');
+    spellFilters.dataset.testid = 'shop-spell-filters';
+    const secondaryDefs: Array<{ value: ShopSpellCategoryFilter; label: string; testid: string }> = [
+      { value: 'all', label: 'Все', testid: 'shop-spell-filter-all' },
+      ...categoryDefs.map((def) => ({
+        value: def.value as ShopSpellCategoryFilter,
+        label: def.label,
+        testid: `shop-spell-filter-${def.value}`,
+      })),
+    ];
+    for (const def of secondaryDefs) {
+      const active = this.shopSpellFilter === def.value;
+      const filterBtn = button(def.label, `btn btn--sm ${active ? 'btn--primary' : 'btn--ghost'} shop-filter`, () => {
+        if (this.shopSpellFilter === def.value) return;
+        this.shopSpellFilter = def.value;
+        void this.loadTab();
+      });
+      filterBtn.dataset.testid = def.testid;
+      filterBtn.setAttribute('aria-pressed', String(active));
+      spellFilters.append(filterBtn);
+    }
+    this.body.append(spellFilters);
+
+    const allSpells = filterShopSpells(this.catalog, 'all');
+    if (allSpells.length === 0) {
+      this.body.append(el('div', 'hint', 'Заклинаний в магазине пока нет.'));
+      return;
+    }
+
+    if (this.shopSpellFilter !== 'all') {
+      const category = this.shopSpellFilter;
+      const spells = allSpells.filter((item) => getShopSpellCategory(item.metadataJson) === category);
+      if (spells.length === 0) {
+        this.body.append(el('div', 'hint', `В категории «${categoryLabels.get(category) ?? category}» пока нет заклинаний.`));
+        return;
+      }
+      this.body.append(this.buildSpellSection(category, categoryLabels.get(category) ?? category, spells));
+      return;
+    }
+
+    const sections = el('div', 'shop-spell-sections');
+    for (const def of categoryDefs) {
+      const spells = allSpells.filter((item) => getShopSpellCategory(item.metadataJson) === def.value);
+      if (spells.length === 0) continue;
+      sections.append(this.buildSpellSection(def.value, def.label, spells));
+    }
+    if (sections.childElementCount === 0) {
+      this.body.append(el('div', 'hint', 'Заклинаний в магазине пока нет.'));
+      return;
+    }
+    this.body.append(sections);
+  }
+
+  private buildSpellSection(category: ShopSpellCategory, label: string, items: ShopItemDto[]): HTMLElement {
+    const section = el('section', 'shop-spell-section');
+    section.dataset.testid = `shop-spell-section-${category}`;
+    const heading = el('h3', 'shop-spell-section__title');
+    heading.append(
+      el('span', '', label),
+      el('span', 'shop-spell-section__count', String(items.length)),
+    );
+    const grid = el('div', 'shop-grid');
+    for (const item of items) {
+      grid.append(this.buildShopCard(item));
+    }
+    section.append(heading, grid);
+    return section;
   }
 
   private applyItemIcon(host: HTMLElement, iconKey: string, scale: number): void {
@@ -188,14 +278,30 @@ export class EconomyModal {
   }
 
   private buildShopCard(item: ShopItemDto): HTMLElement {
-    const isTicketReward = Boolean(item.priceTickets && item.priceTickets > 0);
+    const isSpell = item.kind === ShopItemKind.SPELL;
+    const isTicketReward = !isSpell && Boolean(item.priceTickets && item.priceTickets > 0);
     const isWand = item.kind === ShopItemKind.WAND;
+    const spellId = isSpell && item.itemId.startsWith('spell_') ? item.itemId.slice('spell_'.length) : '';
+    const isSpellOwned = (): boolean => {
+      if (!isSpell) return false;
+      if (this.purchasedSpellItems.has(item.itemId)) return true;
+      if (!spellId) return false;
+      return Boolean(worldStore.magic?.spells.find((spell) => spell.spellId === spellId)?.learned);
+    };
     const isWandOwned = () => isWand && Boolean(worldStore.magic?.wands.find((wand) => wand.itemId === item.itemId)?.owned);
+    const isOwned = () => isSpell ? isSpellOwned() : isWandOwned();
+    const ownedLabel = isSpell ? 'Выучено' : 'Куплено';
+    const idleBuyLabel = isOwned() ? ownedLabel : 'Купить';
     const card = el('div', 'shop-card');
     card.dataset.testid = `shop-item-${item.itemId}`;
     const head = el('div', 'shop-card__head');
     const icon = el('span', 'shop-card__icon');
-    this.applyItemIcon(icon, `icon_${item.iconKey || item.itemId}`, 1.25);
+    if (isSpell) {
+      icon.classList.add('shop-card__icon--spell');
+      icon.textContent = item.iconKey || '';
+    } else {
+      this.applyItemIcon(icon, `icon_${item.iconKey || item.itemId}`, 1.25);
+    }
     const titleWrap = el('div');
     const priceLabel = isTicketReward
       ? `🎟 ${item.priceTickets} бил.`
@@ -212,11 +318,11 @@ export class EconomyModal {
     qty.value = '1';
     qty.setAttribute('aria-label', `Количество: ${item.title}`);
     qty.dataset.testid = `shop-qty-${item.itemId}`;
-    qty.hidden = isWand;
+    qty.hidden = isWand || isSpell;
 
-    const buyBtn = button(isTicketReward ? 'Обменять' : isWandOwned() ? 'Куплено' : 'Купить', 'btn btn--primary', async () => {
+    const buyBtn = button(isTicketReward ? 'Обменять' : idleBuyLabel, 'btn btn--primary', async () => {
       this.audio.unlock();
-      const quantity = isTicketReward ? 1 : Math.max(1, Math.min(99, Math.floor(Number(qty.value) || 1)));
+      const quantity = isTicketReward || isSpell ? 1 : Math.max(1, Math.min(99, Math.floor(Number(qty.value) || 1)));
       const scope = isTicketReward ? `redeem:${item.itemId}` : `ws-buy:${item.itemId}:${quantity}`;
       if (this.operations.isPending(scope)) return;
       qty.disabled = true;
@@ -255,10 +361,15 @@ export class EconomyModal {
               updatedServerTick: BigInt(wallet.updatedServerTick ?? 0),
             });
           }
-          this.toastLocal(
-            isTicketReward ? `Получено за билеты: ${item.title}. Наденьте в окне «Инвентарь»!` : `Куплено: ${item.title} ×${quantity}`,
-            'success',
-          );
+          if (isSpell) {
+            this.purchasedSpellItems.add(item.itemId);
+            this.toastLocal(`Выучено: ${item.title}`, 'success');
+          } else {
+            this.toastLocal(
+              isTicketReward ? `Получено за билеты: ${item.title}. Наденьте в окне «Инвентарь»!` : `Куплено: ${item.title} ×${quantity}`,
+              'success',
+            );
+          }
         } else {
           const err = outcome.error;
           const msg = err instanceof Error ? err.message : 'Ошибка покупки.';
@@ -269,16 +380,15 @@ export class EconomyModal {
         }
       } finally {
         qty.disabled = false;
-        buyBtn.disabled = isWandOwned();
-        buyBtn.textContent = isTicketReward ? 'Обменять' : isWandOwned() ? 'Куплено' : 'Купить';
+        const owned = isOwned();
+        buyBtn.disabled = owned;
+        buyBtn.textContent = isTicketReward ? 'Обменять' : owned ? ownedLabel : 'Купить';
       }
     });
-    buyBtn.disabled = isWandOwned();
+    buyBtn.disabled = isOwned();
 
     buyBtn.dataset.testid = isTicketReward ? `shop-redeem-${item.itemId}` : `shop-buy-${item.itemId}`;
-    if (isTicketReward) {
-      actions.append(buyBtn);
-    } else if (isWand) {
+    if (isTicketReward || isWand || isSpell) {
       actions.append(buyBtn);
     } else {
       actions.append(qty, buyBtn);

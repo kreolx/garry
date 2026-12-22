@@ -1,5 +1,6 @@
 import type { ProgressionState, ProgressionSpellChoice } from '../generated/game';
 import { getActiveProgressionOffer } from '../game/progression';
+import { ProgressionChoiceSession } from '../game/progressionChoice';
 import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { button, el } from './dom';
@@ -7,12 +8,13 @@ import { button, el } from './dom';
 export class ProgressionModal {
   private readonly root: HTMLElement;
   private readonly unsubscribers: Array<() => void> = [];
+  private readonly session = new ProgressionChoiceSession();
   private backdrop: HTMLElement | null = null;
   private modal: HTMLElement | null = null;
   private choiceButtons: HTMLButtonElement[] = [];
+  private confirmButton: HTMLButtonElement | null = null;
+  private confirmationText: HTMLElement | null = null;
   private offerKey = '';
-  private pending = false;
-  private pendingOfferId = '';
   private destroyed = false;
 
   constructor(root: HTMLElement) {
@@ -32,8 +34,7 @@ export class ProgressionModal {
     this.destroyed = true;
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers.length = 0;
-    this.pending = false;
-    this.pendingOfferId = '';
+    this.session.clear();
     this.offerKey = '';
     this.removeModal();
   }
@@ -43,8 +44,7 @@ export class ProgressionModal {
     const offer = getActiveProgressionOffer(state);
     if (!offer || !state) {
       this.offerKey = '';
-      this.pending = false;
-      this.pendingOfferId = '';
+      this.session.clear();
       this.removeModal();
       return;
     }
@@ -52,14 +52,13 @@ export class ProgressionModal {
     const nextKey = this.buildOfferKey(state);
     if (nextKey !== this.offerKey || !this.modal) {
       this.offerKey = nextKey;
-      this.pending = false;
-      this.pendingOfferId = '';
+      this.session.begin(offer.offerId);
       this.render(state, offer.offerId, offer.choices);
       return;
     }
     // Durable idempotent offer: a fresh authoritative state for the same
     // pending offer (e.g. after reconnect) must leave the dialog retryable.
-    if (this.pending) {
+    if (this.session.isPending) {
       this.clearPending();
     }
   }
@@ -101,13 +100,32 @@ export class ProgressionModal {
       grid.append(card);
     }
 
-    body.append(hint, grid);
+    const confirm = el('div', 'progression-confirm');
+    const confirmation = el('p', 'progression-confirm__status');
+    confirmation.dataset.testid = 'progression-choice-confirmation';
+    confirmation.setAttribute('aria-live', 'polite');
+
+    const confirmButton = button(
+      'Подтвердить выбор',
+      'btn btn--primary progression-confirm__button',
+      () => this.confirmChoice(),
+    );
+    confirmButton.dataset.testid = 'progression-confirm-button';
+    confirmButton.disabled = true;
+
+    confirm.append(confirmation, confirmButton);
+
+    body.append(hint, grid, confirm);
     modal.append(header, body);
     backdrop.append(modal);
 
     this.backdrop = backdrop;
     this.modal = modal;
+    this.confirmButton = confirmButton;
+    this.confirmationText = confirmation;
     this.root.append(backdrop);
+
+    this.updateSelectionPresentation();
 
     if (typeof this.choiceButtons[0]?.focus === 'function') {
       this.choiceButtons[0].focus();
@@ -117,9 +135,10 @@ export class ProgressionModal {
   private buildChoiceCard(offerId: string, choice: ProgressionSpellChoice): HTMLButtonElement {
     const name = choice.name || choice.spellId;
     const iconKey = choice.iconKey || '✨';
-    const card = button('', 'progression-choice', () => this.choose(offerId, choice.spellId));
+    const card = button('', 'progression-choice', () => this.selectChoice(offerId, choice.spellId));
     card.dataset.testid = `progression-choice-${choice.spellId}`;
-    card.disabled = this.pending;
+    card.disabled = this.session.isPending;
+    card.setAttribute('aria-pressed', 'false');
     card.setAttribute('aria-label', choice.description ? `${name}. ${choice.description}` : name);
 
     const icon = el('span', 'progression-choice__icon', iconKey);
@@ -136,33 +155,76 @@ export class ProgressionModal {
     return card;
   }
 
-  private choose(offerId: string, spellId: string): void {
-    if (this.destroyed || this.pending) return;
+  private selectChoice(offerId: string, spellId: string): void {
+    if (this.destroyed || this.session.isPending) return;
     const state = worldStore.progression;
     if (!state || !state.offerId || state.offerId !== offerId) return;
-    if (!state.spellChoices.some((choice) => choice.spellId === spellId)) return;
+    const availableSpellIds = state.spellChoices.map((choice) => choice.spellId);
+    if (!this.session.select(offerId, spellId, availableSpellIds)) return;
 
-    this.pending = true;
-    this.pendingOfferId = offerId;
+    this.updateSelectionPresentation();
+  }
+
+  private confirmChoice(): void {
+    if (this.destroyed) return;
+    const request = this.session.confirm();
+    if (!request) return;
+
+    this.updatePendingPresentation();
+    realtimeClient.selectProgressionSpell(request.offerId, request.spellId);
+  }
+
+  private updateSelectionPresentation(): void {
+    const selectedSpellId = this.session.selectedSpellId;
+    for (const card of this.choiceButtons) {
+      const cardSpellId = card.dataset.testid?.replace(/^progression-choice-/, '') ?? '';
+      const isSelected = Boolean(selectedSpellId) && cardSpellId === selectedSpellId;
+      card.classList.toggle('is-selected', isSelected);
+      card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      card.disabled = this.session.isPending;
+    }
+
+    if (this.confirmButton) {
+      this.confirmButton.disabled = this.session.isPending || !selectedSpellId;
+    }
+
+    if (this.confirmationText) {
+      if (selectedSpellId) {
+        const name = this.getSpellName(selectedSpellId);
+        this.confirmationText.textContent = `Выбранное заклинание: ${name}. Выбор окончательный — после подтверждения изменить его нельзя.`;
+        this.confirmationText.classList.add('is-selected');
+      } else {
+        this.confirmationText.textContent = 'Сначала выберите заклинание, затем нажмите «Подтвердить выбор».';
+        this.confirmationText.classList.remove('is-selected');
+      }
+    }
+  }
+
+  private updatePendingPresentation(): void {
     for (const card of this.choiceButtons) card.disabled = true;
+    if (this.confirmButton) this.confirmButton.disabled = true;
     if (this.modal) {
       this.modal.classList.add('is-pending');
       this.modal.setAttribute('aria-busy', 'true');
     }
-    realtimeClient.selectProgressionSpell(offerId, spellId);
+  }
+
+  private getSpellName(spellId: string): string {
+    const state = worldStore.progression;
+    const choice = state?.spellChoices.find((item) => item.spellId === spellId);
+    return choice?.name || spellId;
   }
 
   private handleServerError(error: { fatal: boolean }): void {
-    if (this.destroyed || !this.pending || error.fatal) return;
+    if (this.destroyed || !this.session.isPending || error.fatal) return;
     const state = worldStore.progression;
-    if (!state || !state.offerId || state.offerId !== this.pendingOfferId) return;
+    if (!state || !state.offerId || state.offerId !== this.session.pendingOfferId) return;
     this.clearPending();
   }
 
   private clearPending(): void {
-    this.pending = false;
-    this.pendingOfferId = '';
-    for (const card of this.choiceButtons) card.disabled = false;
+    this.session.clearPending();
+    this.updateSelectionPresentation();
     if (this.modal) {
       this.modal.classList.remove('is-pending');
       this.modal.removeAttribute('aria-busy');
@@ -181,5 +243,7 @@ export class ProgressionModal {
     this.backdrop = null;
     this.modal = null;
     this.choiceButtons = [];
+    this.confirmButton = null;
+    this.confirmationText = null;
   }
 }

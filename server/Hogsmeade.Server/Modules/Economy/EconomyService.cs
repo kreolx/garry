@@ -120,11 +120,6 @@ public sealed class EconomyService(
             return await InvalidPurchaseAsync(playerId, request, ErrorCode.NotFound, "Товар не найден.", cancellationToken);
         }
 
-        if (item.Kind == ShopItemKind.Spell)
-        {
-            return await InvalidPurchaseAsync(playerId, request, ErrorCode.PermissionDenied, "Заклинания можно изучить только у подходящего учителя.", cancellationToken);
-        }
-
         if (item.PriceTickets is > 0 || item.PriceGalleons <= 0)
         {
             return await InvalidPurchaseAsync(playerId, request, ErrorCode.InvalidPayload, "Товар нельзя купить за галлеоны.", cancellationToken);

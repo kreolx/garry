@@ -8,6 +8,7 @@ import { isFullscreenActive, isFullscreenSupported, toggleFullscreen } from './f
 
 export interface HudActions {
   onOpenInventory: () => void;
+  onOpenShop: () => void;
   onOpenWardrobe: () => void;
   onOpenGames: () => void;
   onOpenMap: () => void;
@@ -201,6 +202,7 @@ export class Hud {
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, string, () => void]> = [
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
+      ['🛒', 'Магазин', 'hud-shop', () => this.actions.onOpenShop()],
       ['🎲', 'Игры', 'hud-games', () => this.actions.onOpenGames()],
       ['🗺️', 'Карта', 'hud-map', () => this.actions.onOpenMap()],
       ['👕', 'Гардероб', 'hud-wardrobe', () => this.actions.onOpenWardrobe()],
@@ -271,7 +273,9 @@ export class Hud {
       worldStore.on('purchase', (result) => {
         if (result.success) {
           this.audio.play('purchase');
-          this.toast('Покупка выполнена!', 'success');
+          if (!result.itemId.startsWith('spell_')) {
+            this.toast('Покупка выполнена!', 'success');
+          }
         }
       }),
       worldStore.on('action', (result) => {

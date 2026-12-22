@@ -188,6 +188,119 @@ public sealed class RealtimeLootAndSurvivalTests
         Assert.Equal("Подойдите ближе к добыче.", farResult.Message);
     }
 
+    [Fact]
+    public async Task DownedPlayer_AcksNewerInputsWithoutMoving_UntilRespawnResumesMovement()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("DownedInputWizard");
+        var downedPosition = new Vector2(900f, 1040f);
+        PlacePlayer(server, alice.PlayerId, downedPosition);
+
+        var simulation = GetSimulation(server);
+        var player = simulation.GetPlayer(alice.PlayerId)!;
+
+        lock (player.Gate)
+        {
+            player.HealthCurrent = 0.0;
+            player.HealthMax = 100.0;
+            player.ShieldUntilMs = 0;
+            player.DownedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        }
+
+        Assert.True(player.IsDowned);
+
+        // Лежачий игрок: команда подтверждается (LastProcessedInputSeq растёт),
+        // но позиция/скорость/флаг движения не меняются, PendingInput не сохраняется.
+        await alice.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 1,
+            MoveX = 1f,
+            MoveY = 0f,
+            Facing = Direction.Right,
+        });
+
+        var firstAck = await alice.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 1,
+            TimeSpan.FromSeconds(5));
+        var firstSelf = firstAck.Players.Single(p => p.PlayerId == alice.PlayerId);
+        Assert.Equal(downedPosition.X, firstSelf.Position.X, 1);
+        Assert.Equal(downedPosition.Y, firstSelf.Position.Y, 1);
+
+        lock (player.Gate)
+        {
+            Assert.True(player.LastProcessedInputSeq >= 1);
+            Assert.Equal(downedPosition, player.Position);
+            Assert.False(player.Moving);
+            Assert.Equal(Vector2.Zero, player.Velocity);
+            Assert.Null(player.PendingInput);
+        }
+
+        // Более свежий ввод в downed-статусе тоже только подтверждается.
+        await alice.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 2,
+            MoveX = 1f,
+            MoveY = 0f,
+            Facing = Direction.Right,
+        });
+
+        await alice.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.LastProcessedInputSeq >= 2,
+            TimeSpan.FromSeconds(5));
+
+        lock (player.Gate)
+        {
+            Assert.True(player.LastProcessedInputSeq >= 2);
+            Assert.Equal(downedPosition, player.Position);
+            Assert.False(player.Moving);
+            Assert.Equal(Vector2.Zero, player.Velocity);
+            Assert.Null(player.PendingInput);
+        }
+
+        // Истекаем таймер респауна и ждём возрождения в деревне.
+        lock (player.Gate)
+        {
+            player.DownedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - SimulationBackgroundService.DownedRespawnMs - 1000;
+        }
+
+        var spawn = WorldTopology.GetVillageSpawnPoint();
+        await WaitUntilAsync(
+            () =>
+            {
+                lock (player.Gate)
+                {
+                    return !player.IsDowned && Vector2.Distance(player.Position, spawn) < 1f;
+                }
+            },
+            TimeSpan.FromSeconds(5));
+
+        // После респауна новый ввод снова двигает игрока.
+        await alice.SendAsync(MessageType.InputCommand, new InputCommand
+        {
+            InputSeq = 3,
+            MoveX = 1f,
+            MoveY = 0f,
+            Facing = Direction.Right,
+        });
+
+        await alice.WaitForAsync(
+            MessageType.Snapshot,
+            Snapshot.Parser,
+            s => s.Players.Any(p => p.PlayerId == alice.PlayerId && p.Moving),
+            TimeSpan.FromSeconds(5));
+
+        lock (player.Gate)
+        {
+            Assert.False(player.IsDowned);
+            Assert.True(player.Moving);
+            Assert.True(Vector2.Distance(player.Position, spawn) > 1f, "Respawned player did not resume movement.");
+        }
+    }
+
     private static SimulationBackgroundService GetSimulation(RealtimeServerFixture server) =>
         server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
 

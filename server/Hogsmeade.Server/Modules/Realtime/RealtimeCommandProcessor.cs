@@ -801,6 +801,18 @@ public sealed class RealtimeCommandProcessor(
                 return;
             }
 
+            if (player.IsDowned)
+            {
+                // Лежачий игрок не двигается: подтверждаем seq, но не сохраняем input,
+                // чтобы клиентская реконсиляция получила актуальный processed seq.
+                player.LastReceivedInputSeq = input.InputSeq;
+                player.LastProcessedInputSeq = Math.Max(player.LastProcessedInputSeq, input.InputSeq);
+                player.PendingInput = null;
+                player.Velocity = Vector2.Zero;
+                player.Moving = false;
+                return;
+            }
+
             player.LastReceivedInputSeq = input.InputSeq;
             player.PendingInput = input.Clone();
             player.BroomActive = input.BroomActive;

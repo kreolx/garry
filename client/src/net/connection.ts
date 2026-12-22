@@ -54,6 +54,7 @@ import { SnapshotInterpolator } from '../game/interpolation';
 import { worldStore } from '../game/worldStore';
 import { vec2OrZero } from '../game/math';
 import { resolveOutdoorPosition } from '../game/worldTopology';
+import { isDownedPlayerState } from '../game/survival';
 import {
   createId,
   decodeEnvelope,
@@ -715,11 +716,12 @@ export class RealtimeClient {
         this.worldResetPending = false;
       } else {
         const seated = self.seatId.length > 0;
+        const resetToAuthoritative = seated || isDownedPlayerState(self);
         this.predictor.reconcile(
           selfPos.x,
           selfPos.y,
           snapshot.lastProcessedInputSeq,
-          seated,
+          resetToAuthoritative,
           (x, y, r, out) => this.getActiveColliders(x, y, r, out),
         );
       }
