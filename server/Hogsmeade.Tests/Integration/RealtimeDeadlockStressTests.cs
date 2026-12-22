@@ -93,7 +93,11 @@ public sealed class RealtimeDeadlockStressTests
                 {
                     while (!cts.IsCancellationRequested && Stopwatch.GetTimestamp() < stopAt)
                     {
-                        await bot.ReceiveAsync(TimeSpan.FromSeconds(10), cts.Token);
+                        var envelope = await bot.ReceiveAsync(TimeSpan.FromSeconds(10), cts.Token);
+                        if (envelope is null)
+                        {
+                            break;
+                        }
                     }
                 }
                 catch (OperationCanceledException)
