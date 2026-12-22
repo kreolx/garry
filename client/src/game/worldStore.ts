@@ -16,6 +16,7 @@ import {
   MiniGameKind,
   MiniGameState,
   PlayerState,
+  ProgressionState,
   PurchaseResult,
   ActionResult,
   ShopItem,
@@ -88,6 +89,7 @@ export interface WorldEvents {
   catalog: ShopItem[];
   magic: MagicState;
   mana: ManaState;
+  progression: ProgressionState | null;
   'magic-selection': { spellId: string };
   'spell-bar': { spellBar: string[] };
   'spell-cooldown': { spellId: string };
@@ -132,6 +134,7 @@ export class WorldStore {
   catalogVersion = 0n;
   magic: MagicState | null = null;
   mana: ManaState | null = null;
+  progression: ProgressionState | null = null;
   manaUpdatedAtMs = 0;
   selectedSpellId = '';
   readonly spellEffects = new Map<string, SpellEffect>();
@@ -171,6 +174,7 @@ export class WorldStore {
     catalog: new Set(),
     magic: new Set(),
     mana: new Set(),
+    progression: new Set(),
     'magic-selection': new Set(),
     'spell-bar': new Set(),
     'spell-cooldown': new Set(),
@@ -253,6 +257,20 @@ export class WorldStore {
     this.mana = state;
     this.manaUpdatedAtMs = atMs;
     this.emit('mana', state);
+  }
+
+  setProgression(state: ProgressionState | null): void {
+    if (state && state.playerId && this.playerId && state.playerId !== this.playerId) {
+      return;
+    }
+    this.progression = state;
+    this.emit('progression', state);
+  }
+
+  resetProgression(): void {
+    if (this.progression === null) return;
+    this.progression = null;
+    this.emit('progression', null);
   }
 
   /**

@@ -14,6 +14,9 @@ public sealed class HogsmeadeDbContext(DbContextOptions<HogsmeadeDbContext> opti
     public DbSet<SnowDelta> SnowDeltas => Set<SnowDelta>();
     public DbSet<PlayerCheckpoint> PlayerCheckpoints => Set<PlayerCheckpoint>();
     public DbSet<DuelRating> DuelRatings => Set<DuelRating>();
+    public DbSet<PlayerProgression> PlayerProgressions => Set<PlayerProgression>();
+    public DbSet<SpellChoiceOffer> SpellChoiceOffers => Set<SpellChoiceOffer>();
+    public DbSet<ExperienceAward> ExperienceAwards => Set<ExperienceAward>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

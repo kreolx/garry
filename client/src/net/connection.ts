@@ -30,9 +30,11 @@ import {
   MiniGameState,
   Ping,
   Pong,
+  ProgressionState,
   PurchaseRequest,
   PurchaseResult,
   ResyncRequest,
+  SelectProgressionSpell,
   ShopCatalog,
   Snapshot,
   SnapshotAck,
@@ -426,6 +428,9 @@ export class RealtimeClient {
       case MessageType.MANA_STATE:
         worldStore.setMana(decoded.payload as ManaState);
         break;
+      case MessageType.PROGRESSION_STATE:
+        worldStore.setProgression(decoded.payload as ProgressionState);
+        break;
       case MessageType.SPELL_EFFECT:
         worldStore.addSpellEffect(decoded.payload as SpellEffect);
         break;
@@ -487,6 +492,7 @@ export class RealtimeClient {
       case MessageType.MINI_GAME_COMMAND:
       case MessageType.PURCHASE_REQUEST:
       case MessageType.RESYNC_REQUEST:
+      case MessageType.SELECT_PROGRESSION_SPELL:
       case MessageType.DUEL_RESPONSE:
       case MessageType.DUEL_LEADERBOARD_REQUEST:
       default:
@@ -507,7 +513,18 @@ export class RealtimeClient {
 
     this.clearHandshakeTimer();
     this.welcomed = true;
+    const previousPlayerId = worldStore.playerId;
     worldStore.playerId = welcome.playerId;
+    if (previousPlayerId && previousPlayerId !== welcome.playerId) {
+      worldStore.selfState = null;
+      worldStore.resetProgression();
+    } else if (
+      worldStore.progression
+      && worldStore.progression.playerId
+      && worldStore.progression.playerId !== welcome.playerId
+    ) {
+      worldStore.resetProgression();
+    }
     worldStore.displayName = welcome.displayName;
     worldStore.fencingSessionId = welcome.fencingSessionId;
     worldStore.tickRateHz = welcome.tickRateHz || 20;
@@ -1238,6 +1255,10 @@ export class RealtimeClient {
 
   sendDuelResponse(challengeId: string, accept: boolean): void {
     this.send(MessageType.DUEL_RESPONSE, DuelResponse.create({ challengeId, accept }));
+  }
+
+  selectProgressionSpell(offerId: string, spellId: string): void {
+    this.send(MessageType.SELECT_PROGRESSION_SPELL, SelectProgressionSpell.create({ offerId, spellId }));
   }
 
   requestDuelLeaderboard(): void {

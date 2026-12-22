@@ -1034,6 +1034,8 @@ export class HeadlessBot {
       case MessageType.MANA_STATE:
         this.onManaState(decoded.payload as ManaState);
         break;
+      case MessageType.PROGRESSION_STATE:
+        break;
       case MessageType.DUEL_CHALLENGE:
         this.onDuelChallenge(decoded.payload as DuelChallenge);
         break;

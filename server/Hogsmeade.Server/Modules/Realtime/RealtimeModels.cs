@@ -9,6 +9,7 @@ public sealed class PlayerRuntimeState
     public required string PlayerId { get; init; }
     public required Guid AccountId { get; init; }
     public required string DisplayName { get; set; }
+    public int Level { get; set; }
     public PlayerAppearance Appearance { get; set; } = new()
     {
         SkinId = PlayerAppearanceResolver.DefaultSkinId,
@@ -132,6 +133,7 @@ public sealed class PlayerRuntimeState
         ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute,
         HealthCurrent = HealthCurrent,
         HealthMax = HealthMax,
+        Level = Level >= 0 ? (uint)Level : 0u,
     };
 
     public void WriteToProto(PlayerState target)
@@ -165,6 +167,7 @@ public sealed class PlayerRuntimeState
         target.ManaRegenerationPercentPerMinute = ManaRegenerationPercentPerMinute;
         target.HealthCurrent = HealthCurrent;
         target.HealthMax = HealthMax;
+        target.Level = Level >= 0 ? (uint)Level : 0u;
     }
 
     public PlayerSnapshotMarker ToMarker() => new(
@@ -189,7 +192,8 @@ public sealed class PlayerRuntimeState
         ManaMax,
         ManaRegenerationPercentPerMinute,
         HealthCurrent,
-        HealthMax);
+        HealthMax,
+        Math.Max(0, Level));
 }
 
 public readonly record struct PlayerSnapshotMarker(
@@ -214,7 +218,8 @@ public readonly record struct PlayerSnapshotMarker(
     double ManaMax,
     double ManaRegenerationPercentPerMinute,
     double HealthCurrent,
-    double HealthMax);
+    double HealthMax,
+    int Level);
 
 public readonly record struct PlayerSpatialSnapshot(
     PlayerRuntimeState Player,

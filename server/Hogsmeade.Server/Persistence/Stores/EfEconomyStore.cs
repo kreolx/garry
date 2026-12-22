@@ -136,7 +136,8 @@ public sealed class EfEconomyStore(
         ShopItemDto item,
         uint quantity,
         string idempotencyKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         return ExecuteEconomyMutationAsync(
             playerId,
@@ -150,7 +151,8 @@ public sealed class EfEconomyStore(
                 new EconomySnapshot(wallet, existing, inventoryQty, mana),
                 now),
             withMana: item.ConsumeEffect?.ManaRestorePercent > 0,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            progressionBonus: progressionBonus);
     }
 
     public Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default)
@@ -182,7 +184,11 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
-    public Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default)
+    public Task<ManaSpendResultDto> SpendManaAsync(
+        Guid playerId,
+        int manaCost,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
         {
@@ -196,8 +202,10 @@ public sealed class EfEconomyStore(
                 await db.SaveChangesAsync(ct);
             }
 
-            var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
-            var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+            var maxMana = await ComputeMaxManaAsync(db, playerId, progressionBonus, ct);
+            var regenerationPercentPerMinute = ManaDomain.AddRegenerationBonus(
+                _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+                progressionBonus);
             var current = ManaDomain.ApplyRegeneration(
                 wallet.CurrentMana,
                 maxMana,
@@ -225,7 +233,11 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
-    public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    public Task<ManaStateDto> RestoreManaAsync(
+        Guid playerId,
+        double percentOfMax,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         return PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
         {
@@ -239,8 +251,10 @@ public sealed class EfEconomyStore(
                 await db.SaveChangesAsync(ct);
             }
 
-            var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
-            var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+            var maxMana = await ComputeMaxManaAsync(db, playerId, progressionBonus, ct);
+            var regenerationPercentPerMinute = ManaDomain.AddRegenerationBonus(
+                _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+                progressionBonus);
             var current = ManaDomain.ApplyRegeneration(
                 wallet.CurrentMana,
                 maxMana,
@@ -256,7 +270,11 @@ public sealed class EfEconomyStore(
         }, logger, cancellationToken);
     }
 
-    private async Task<double> ComputeMaxManaAsync(HogsmeadeDbContext db, Guid playerId, CancellationToken cancellationToken)
+    private async Task<double> ComputeMaxManaAsync(
+        HogsmeadeDbContext db,
+        Guid playerId,
+        ManaProgressionBonus? progressionBonus,
+        CancellationToken cancellationToken)
     {
         var ownedItemIds = await db.InventoryItems
             .AsNoTracking()
@@ -269,7 +287,7 @@ public sealed class EfEconomyStore(
             .Select(x => x.EquippedCosmeticsJson)
             .SingleOrDefaultAsync(cancellationToken);
         var equippedItemIds = EquippedCosmeticsParser.ParseEquippedItemIds(equippedCosmeticsJson);
-        return ManaDomain.ComputeMaxMana(ownedItemIds, equippedItemIds, _catalog);
+        return ManaDomain.ComputeMaxMana(ownedItemIds, equippedItemIds, _catalog, progressionBonus);
     }
 
     public Task<SpendResultDto> SpendAsync(
@@ -447,7 +465,8 @@ public sealed class EfEconomyStore(
         string? inventoryItemId,
         Func<WalletDto, LedgerEntry?, int, ManaEconomySnapshot?, DateTimeOffset, EconomyDecision<T>> decide,
         bool withMana = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
         where T : class
     {
         return await PostgresTransactionRunner.ExecuteAsync(contextFactory, async (db, ct) =>
@@ -469,12 +488,14 @@ public sealed class EfEconomyStore(
             ManaEconomySnapshot? mana = null;
             if (withMana && wallet is not null)
             {
-                var maxMana = await ComputeMaxManaAsync(db, playerId, ct);
+                var maxMana = await ComputeMaxManaAsync(db, playerId, progressionBonus, ct);
                 mana = new ManaEconomySnapshot(
                     wallet.CurrentMana,
                     wallet.ManaUpdatedAtUtc,
                     maxMana,
-                    _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute());
+                    ManaDomain.AddRegenerationBonus(
+                        _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+                        progressionBonus));
             }
 
             var decision = decide(walletDto, existing, inventory?.Quantity ?? 0, mana, now);

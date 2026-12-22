@@ -21,6 +21,7 @@ function player(id: string, x: number, y: number): PlayerState {
     manaRegenerationPercentPerMinute: 0,
     healthCurrent: 100,
     healthMax: 100,
+    level: 0,
   };
 }
 
@@ -244,6 +245,27 @@ describe('SnapshotInterpolator', () => {
     expect(out.get('p1')).toBe(entity);
     expect(entity?.healthCurrent).toBe(30);
     expect(entity?.healthMax).toBe(150);
+  });
+
+  it('propagates a level-only delta onto the reused interpolated player', () => {
+    const interp = new SnapshotInterpolator(120);
+    interp.syncClock(1_000, 10n, 0, 0);
+    interp.pushSnapshot(snapshot(10n, [player('p1', 0, 0)]), 10n, 0);
+
+    const out = new Map<string, InterpolatedPlayer>();
+    interp.samplePlayers(100, out);
+    const entity = out.get('p1');
+    expect(entity).toBeDefined();
+    expect(entity?.level).toBe(0);
+
+    // A later delta that changes only the level must update the same entity object.
+    const leveled = player('p1', 0, 0);
+    leveled.level = 3;
+    interp.pushSnapshot(snapshot(12n, [leveled]), 12n, 50);
+
+    interp.samplePlayers(200, out);
+    expect(out.get('p1')).toBe(entity);
+    expect(entity?.level).toBe(3);
   });
 
   it('estimates server unix time using best-RTT clock offset', () => {

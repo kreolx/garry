@@ -10,6 +10,7 @@ using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.Magic;
 using Hogsmeade.Server.Modules.MiniGames;
 using Hogsmeade.Server.Modules.Profile;
+using Hogsmeade.Server.Modules.Progression;
 using Hogsmeade.Server.Modules.World;
 using Microsoft.Extensions.Options;
 
@@ -33,7 +34,8 @@ public sealed class RealtimeCommandProcessor(
     IAccountSettingsService? accountSettings = null,
     IShopCatalog? catalog = null,
     DuelService? duels = null,
-    IPlayerProfileService? profiles = null)
+    IPlayerProfileService? profiles = null,
+    IProgressionService? progression = null)
 {
     private const int MiniGameEntryLockStripes = 64;
     private const float DefaultSnowballMaxTargetDistancePx = 512f;
@@ -62,6 +64,7 @@ public sealed class RealtimeCommandProcessor(
         MessageType.PurchaseRequest,
         MessageType.DuelResponse,
         MessageType.DuelLeaderboardRequest,
+        MessageType.SelectProgressionSpell,
         MessageType.Ping,
         MessageType.Pong,
         MessageType.ResyncRequest,
@@ -331,6 +334,13 @@ public sealed class RealtimeCommandProcessor(
                     session.Enqueue(
                         MessageType.DuelLeaderboard,
                         await _duels.BuildLeaderboardAsync(player.PlayerId, player.DisplayName, ct).ConfigureAwait(false));
+                }
+
+                break;
+            case MessageType.SelectProgressionSpell:
+                if (TryParse(session, envelope, SelectProgressionSpell.Parser, out var selectProgressionSpell))
+                {
+                    await HandleSelectProgressionSpellAsync(session, player, selectProgressionSpell, envelope.RequestId, ct).ConfigureAwait(false);
                 }
 
                 break;
@@ -656,7 +666,35 @@ public sealed class RealtimeCommandProcessor(
     {
         session.Enqueue(MessageType.InstanceAssigned, assigned, requestId);
         Volatile.Write(ref session.JoinWorldCompleted, 1);
+        ProgressionSnapshot? progressionSnapshot = null;
+        if (progression is not null)
+        {
+            try
+            {
+                progressionSnapshot = await progression.GetOrCreateAsync(session.AccountId, ct).ConfigureAwait(false);
+                using (LockOrderGuard.EnterPlayer(player.Gate))
+                {
+                    player.Level = progressionSnapshot.Level;
+                    player.NeedsWorldSync = true;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to load progression for player {PlayerId}", player.PlayerId);
+                progressionSnapshot = null;
+            }
+        }
+
         simulation.BroadcastFullSnapshotNow(player);
+        if (progressionSnapshot is not null)
+        {
+            session.Enqueue(MessageType.ProgressionState, progressionSnapshot.ToProto(), requestId);
+        }
+
         var wallet = await economy.EnsureWalletAsync(session.AccountId, session.DisplayName, ct).ConfigureAwait(false);
         session.Enqueue(MessageType.WalletBalance, wallet.ToProto(clock.CurrentTick));
         var starterItems = MagicCatalog.StarterItemIds;
@@ -1934,6 +1972,7 @@ public sealed class RealtimeCommandProcessor(
         Vector2 target = new(request.TargetPosition.X, request.TargetPosition.Y);
         Vector2 direction;
         WandDefinition wand;
+        int casterLevel;
         using (LockOrderGuard.EnterPlayer(player.Gate))
         {
             if (!player.MagicItems.Contains(spell.ItemId))
@@ -1956,6 +1995,7 @@ public sealed class RealtimeCommandProcessor(
             }
 
             casterPosition = player.Position;
+            casterLevel = player.Level;
             var toTarget = target - casterPosition;
             if (toTarget.LengthSquared() < 1f)
             {
@@ -2099,6 +2139,11 @@ public sealed class RealtimeCommandProcessor(
         session.Enqueue(MessageType.ManaState, spend.Mana.ToProto());
 
         var power = spell.Power * wand.Power;
+        var progressionBonuses = ProgressionRules.GetBonuses(casterLevel);
+        var damageMultiplier = progressionBonuses.DamageMultiplier;
+        var healingMultiplier = progressionBonuses.HealingMultiplier;
+        var durationMultiplier = progressionBonuses.DurationMultiplier;
+        var effectDurationMs = (long)Math.Ceiling(spell.DurationSeconds * (double)wand.Duration * 1000.0 * durationMultiplier);
         var effect = new SpellEffect
         {
             EffectId = $"spell-{Guid.NewGuid():N}",
@@ -2107,7 +2152,7 @@ public sealed class RealtimeCommandProcessor(
             EffectKey = spell.EffectKey,
             Position = new Vec2 { X = target.X, Y = target.Y },
             Direction = new Vec2 { X = direction.X, Y = direction.Y },
-            ExpiresAtUnixMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f),
+            ExpiresAtUnixMs = nowMs + effectDurationMs,
             Power = power,
         };
         var recipients = new List<RealtimeSession>();
@@ -2116,6 +2161,7 @@ public sealed class RealtimeCommandProcessor(
         PlayerRuntimeState? duelWinner = null;
         PlayerRuntimeState? duelLoser = null;
         List<(string PlayerId, string DisplayName)>? killRatingAwards = null;
+        List<(PlayerRuntimeState? OnlinePlayer, string PlayerId, Guid AccountId, long Amount, string Key)>? killExperienceAwards = null;
         var killRatingDelta = 0;
         using (LockOrderGuard.EnterInstance(instance.Gate))
         {
@@ -2124,7 +2170,7 @@ public sealed class RealtimeCommandProcessor(
                 using (LockOrderGuard.EnterPlayer(player.Gate))
                 {
                     player.MeditationStartedAtMs = nowMs;
-                    player.MeditationEndsAtMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.MeditationEndsAtMs = nowMs + effectDurationMs;
                     player.MeditationOrigin = player.Position;
                     player.MeditationHealthAtStart = player.HealthCurrent;
                     player.MeditationManaAtStart = player.ManaCurrent;
@@ -2193,7 +2239,11 @@ public sealed class RealtimeCommandProcessor(
                 if (enemyTarget is not null)
                 {
                     enemyTarget.DamageContributors.Add(player.PlayerId);
-                    var killed = EnemySimulation.ApplyDamage(enemyTarget, power * EnemySimulation.PlayerDamageMultiplier, nowMs, clock.CurrentTick);
+                    var killed = EnemySimulation.ApplyDamage(
+                        enemyTarget,
+                        power * damageMultiplier * EnemySimulation.PlayerDamageMultiplier,
+                        nowMs,
+                        clock.CurrentTick);
                     if (killed)
                     {
                         TrySpawnLoot(instance, enemyTarget, nowMs, clock.CurrentTick);
@@ -2201,17 +2251,38 @@ public sealed class RealtimeCommandProcessor(
                             ? DuelService.BossKillRatingDelta
                             : DuelService.MobKillRatingDelta;
                         killRatingAwards = [];
+                        killExperienceAwards = [];
                         if (enemyTarget.Definition.IsBoss)
                         {
+                            var xpKey = $"boss:{enemyTarget.EnemyId}:{enemyTarget.DeadAtMs}";
                             foreach (var contributorId in enemyTarget.DamageContributors)
                             {
-                                var name = instance.Members.TryGetValue(contributorId, out var member) ? member.DisplayName : string.Empty;
+                                var hasInstanceMember = instance.Members.TryGetValue(contributorId, out var instanceMember);
+                                var name = hasInstanceMember ? instanceMember!.DisplayName : string.Empty;
                                 killRatingAwards.Add((contributorId, name));
+                                var contributor = hasInstanceMember ? instanceMember : simulation.GetPlayer(contributorId);
+                                var contributorAccountId = contributor?.AccountId
+                                    ?? (Guid.TryParse(contributorId, out var parsedContributorAccountId) ? parsedContributorAccountId : Guid.Empty);
+                                if (contributorAccountId != Guid.Empty)
+                                {
+                                    killExperienceAwards.Add((
+                                        contributor,
+                                        contributorId,
+                                        contributorAccountId,
+                                        ProgressionRules.BossExperience,
+                                        xpKey));
+                                }
                             }
                         }
                         else
                         {
                             killRatingAwards.Add((player.PlayerId, player.DisplayName));
+                            killExperienceAwards.Add((
+                                player,
+                                player.PlayerId,
+                                player.AccountId,
+                                ProgressionRules.RegularMobExperience,
+                                $"mob:{enemyTarget.EnemyId}:{enemyTarget.DeadAtMs}"));
                         }
                     }
                 }
@@ -2249,7 +2320,7 @@ public sealed class RealtimeCommandProcessor(
                     {
                         using (LockOrderGuard.EnterPlayer(damageTarget.Gate))
                         {
-                            var amount = Math.Max(1.0, spell.Power * wand.Power);
+                            var amount = Math.Max(1.0, power * damageMultiplier);
                             var next = damageTarget.HealthCurrent - amount;
                             if (next <= 1.0)
                             {
@@ -2299,7 +2370,7 @@ public sealed class RealtimeCommandProcessor(
                 healTarget ??= player;
                 using (LockOrderGuard.EnterPlayer(healTarget.Gate))
                 {
-                    var amount = Math.Max(1.0, spell.Power * wand.Power);
+                    var amount = Math.Max(1.0, power * healingMultiplier);
                     healTarget.HealthCurrent = Math.Min(healTarget.HealthMax, healTarget.HealthCurrent + amount);
                     healTarget.NeedsWorldSync = true;
                     healTarget.CheckpointDirty = true;
@@ -2311,7 +2382,7 @@ public sealed class RealtimeCommandProcessor(
             {
                 using (LockOrderGuard.EnterPlayer(player.Gate))
                 {
-                    player.ShieldUntilMs = nowMs + (long)Math.Ceiling(spell.DurationSeconds * wand.Duration * 1000f);
+                    player.ShieldUntilMs = nowMs + effectDurationMs;
                     player.NeedsWorldSync = true;
                 }
 
@@ -2338,6 +2409,20 @@ public sealed class RealtimeCommandProcessor(
             foreach (var (playerId, displayName) in killRatingAwards)
             {
                 await _duels.AddRatingAsync(playerId, displayName, killRatingDelta, ct).ConfigureAwait(false);
+            }
+        }
+
+        if (killExperienceAwards is not null)
+        {
+            foreach (var award in killExperienceAwards)
+            {
+                await AwardProgressionExperienceAsync(
+                    award.OnlinePlayer,
+                    award.PlayerId,
+                    award.AccountId,
+                    award.Amount,
+                    award.Key,
+                    ct).ConfigureAwait(false);
             }
         }
 
@@ -2500,6 +2585,21 @@ public sealed class RealtimeCommandProcessor(
         winnerSession?.Enqueue(MessageType.DuelLeaderboard, winnerLeaderboard);
         loserSession?.Enqueue(MessageType.DuelLeaderboard, loserLeaderboard);
 
+        await AwardProgressionExperienceAsync(
+            winner,
+            winner.PlayerId,
+            winner.AccountId,
+            ProgressionRules.DuelWinnerExperience,
+            $"duel:{duel.DuelId}:winner",
+            ct).ConfigureAwait(false);
+        await AwardProgressionExperienceAsync(
+            loser,
+            loser.PlayerId,
+            loser.AccountId,
+            ProgressionRules.DuelLoserExperience,
+            $"duel:{duel.DuelId}:loser",
+            ct).ConfigureAwait(false);
+
         logger.LogInformation(
             "Duel {DuelId} ended: winner {WinnerId}, loser {LoserId}, rating delta {RatingDelta}",
             duel.DuelId,
@@ -2522,6 +2622,162 @@ public sealed class RealtimeCommandProcessor(
         {
             logger.LogWarning(ex, "Failed to load wallet for player {PlayerId} after duel", player.PlayerId);
             return null;
+        }
+    }
+
+    private async Task HandleSelectProgressionSpellAsync(
+        RealtimeSession session,
+        PlayerRuntimeState player,
+        SelectProgressionSpell request,
+        string requestId,
+        CancellationToken ct)
+    {
+        if (progression is null)
+        {
+            SendError(session, ErrorCode.Internal, "Progression service is unavailable.", requestId);
+            return;
+        }
+
+        ProgressionSelectionResult result;
+        try
+        {
+            result = await progression.SelectSpellAsync(session.AccountId, request.OfferId, request.SpellId, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Progression spell selection failed for player {PlayerId}", player.PlayerId);
+            SendError(session, ErrorCode.Internal, "Failed to select progression spell.", requestId);
+            return;
+        }
+
+        if (!result.Success || result.State is null)
+        {
+            SendError(session, result.ErrorCode, result.Message ?? "Failed to select progression spell.", requestId);
+            return;
+        }
+
+        using (LockOrderGuard.EnterPlayer(player.Gate))
+        {
+            player.Level = result.State.Level;
+            player.NeedsWorldSync = true;
+        }
+
+        session.Enqueue(MessageType.ProgressionState, result.State.ToProto(), requestId);
+        await SendMagicStateAsync(session, player, ct).ConfigureAwait(false);
+    }
+
+    private async Task AwardProgressionExperienceAsync(
+        PlayerRuntimeState? onlinePlayer,
+        string playerId,
+        Guid accountId,
+        long amount,
+        string idempotencyKey,
+        CancellationToken ct)
+    {
+        if (progression is null || amount <= 0)
+        {
+            return;
+        }
+
+        if (accountId == Guid.Empty)
+        {
+            accountId = onlinePlayer?.AccountId ?? (Guid.TryParse(playerId, out var parsedAccountId) ? parsedAccountId : Guid.Empty);
+        }
+
+        if (accountId == Guid.Empty)
+        {
+            logger.LogWarning(
+                "Skipping progression award {IdempotencyKey}: player {PlayerId} has no account id.",
+                idempotencyKey,
+                playerId);
+            return;
+        }
+
+        ProgressionAwardResult result;
+        try
+        {
+            result = await progression.AwardExperienceAsync(accountId, amount, idempotencyKey, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "Progression award {IdempotencyKey} failed for player {PlayerId}",
+                idempotencyKey,
+                playerId);
+            return;
+        }
+
+        if (!result.Success || result.State is null)
+        {
+            logger.LogWarning(
+                "Progression award {IdempotencyKey} failed for player {PlayerId}: {ErrorCode} {Message}",
+                idempotencyKey,
+                playerId,
+                result.ErrorCode,
+                result.Message);
+            return;
+        }
+
+        onlinePlayer ??= simulation.GetPlayer(playerId);
+        if (onlinePlayer is null && !string.IsNullOrEmpty(playerId) && accountId != Guid.Empty)
+        {
+            onlinePlayer = simulation.GetPlayer(accountId.ToString("D"));
+        }
+
+        if (onlinePlayer is null)
+        {
+            // Offline contributors are persisted and load progression on next join.
+            return;
+        }
+
+        var leveledUp = false;
+        RealtimeSession? activeSession;
+        using (LockOrderGuard.EnterPlayer(onlinePlayer.Gate))
+        {
+            leveledUp = result.State.Level > onlinePlayer.Level;
+            onlinePlayer.Level = result.State.Level;
+            onlinePlayer.NeedsWorldSync = true;
+            activeSession = onlinePlayer.ActiveSession;
+        }
+
+        activeSession?.Enqueue(MessageType.ProgressionState, result.State.ToProto());
+
+        if (!leveledUp)
+        {
+            return;
+        }
+
+        try
+        {
+            var mana = await economy.GetManaAsync(onlinePlayer.AccountId, ct).ConfigureAwait(false);
+            RealtimeSession? sessionAfterRefresh;
+            using (LockOrderGuard.EnterPlayer(onlinePlayer.Gate))
+            {
+                ApplyPlayerMana(onlinePlayer, mana);
+                sessionAfterRefresh = onlinePlayer.ActiveSession;
+            }
+
+            sessionAfterRefresh?.Enqueue(MessageType.ManaState, mana.ToProto());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(
+                ex,
+                "Failed to refresh mana after level up for player {PlayerId}",
+                onlinePlayer.PlayerId);
         }
     }
 

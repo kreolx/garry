@@ -1,5 +1,6 @@
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Magic;
+using Hogsmeade.Server.Modules.Progression;
 using Hogsmeade.Server.Persistence.Stores;
 using Microsoft.Extensions.Options;
 
@@ -49,11 +50,38 @@ public sealed class EconomyService(
     IShopCatalog catalog,
     IOptionsMonitor<ManaOptions>? manaOptions = null,
     TimeProvider? timeProvider = null,
-    IAccountManaNotifier? manaNotifier = null) : IEconomyService
+    IAccountManaNotifier? manaNotifier = null,
+    IProgressionService? progression = null) : IEconomyService
 {
     private readonly IOptionsMonitor<ManaOptions> _manaOptions = manaOptions ?? StaticManaOptionsMonitor.Default;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly IAccountManaNotifier? _manaNotifier = manaNotifier;
+    private readonly IProgressionService? _progression = progression;
+
+    private async Task<ManaProgressionBonus?> ResolveProgressionBonusAsync(Guid playerId, CancellationToken cancellationToken)
+    {
+        if (_progression is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var snapshot = await _progression.GetOrCreateAsync(playerId, cancellationToken).ConfigureAwait(false);
+            var bonuses = ProgressionRules.GetBonuses(snapshot.Level);
+            return new ManaProgressionBonus(bonuses.MaxManaBonus, bonuses.ManaRegenerationBonusPercentPerMinute);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Progression failures must not break mana or economy operations.
+            return null;
+        }
+    }
+
     public Task<WalletDto> GetWalletAsync(Guid playerId, CancellationToken cancellationToken = default) =>
         EnsureWalletAsync(playerId, null, cancellationToken);
 
@@ -182,7 +210,8 @@ public sealed class EconomyService(
             return await InvalidConsumeAsync(playerId, request, ErrorCode.NotFound, "Товар не найден.", cancellationToken);
         }
 
-        var result = await store.ConsumeAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken);
+        var progressionBonus = await ResolveProgressionBonusAsync(playerId, cancellationToken).ConfigureAwait(false);
+        var result = await store.ConsumeAsync(playerId, item, request.Quantity, request.IdempotencyKey, cancellationToken, progressionBonus).ConfigureAwait(false);
         if (result.Mana is not null)
         {
             _manaNotifier?.Notify(playerId, result.Mana);
@@ -198,9 +227,12 @@ public sealed class EconomyService(
             throw new ArgumentException("Player id must not be empty.", nameof(playerId));
         }
 
-        var state = await store.GetManaStateAsync(playerId, cancellationToken);
-        var maxMana = ManaDomain.ComputeMaxMana(state.OwnedItemIds, state.EquippedItemIds, catalog);
-        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var progressionBonus = await ResolveProgressionBonusAsync(playerId, cancellationToken).ConfigureAwait(false);
+        var state = await store.GetManaStateAsync(playerId, cancellationToken).ConfigureAwait(false);
+        var maxMana = ManaDomain.ComputeMaxMana(state.OwnedItemIds, state.EquippedItemIds, catalog, progressionBonus);
+        var regenerationPercentPerMinute = ManaDomain.AddRegenerationBonus(
+            _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+            progressionBonus);
         var currentMana = ManaDomain.ApplyRegeneration(
             state.CurrentMana,
             maxMana,
@@ -230,17 +262,19 @@ public sealed class EconomyService(
         }
 
         var manaCost = ManaDomain.CalculateManaCost(spell, wand);
-        return await store.SpendManaAsync(playerId, manaCost, cancellationToken);
+        var progressionBonus = await ResolveProgressionBonusAsync(playerId, cancellationToken).ConfigureAwait(false);
+        return await store.SpendManaAsync(playerId, manaCost, cancellationToken, progressionBonus).ConfigureAwait(false);
     }
 
-    public Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    public async Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
     {
         if (playerId == Guid.Empty)
         {
             throw new ArgumentException("Player id must not be empty.", nameof(playerId));
         }
 
-        return store.RestoreManaAsync(playerId, percentOfMax, cancellationToken);
+        var progressionBonus = await ResolveProgressionBonusAsync(playerId, cancellationToken).ConfigureAwait(false);
+        return await store.RestoreManaAsync(playerId, percentOfMax, cancellationToken, progressionBonus).ConfigureAwait(false);
     }
 
     public async Task<SpendResultDto> SpendAsync(Guid playerId, SpendRequestDto request, CancellationToken cancellationToken = default)

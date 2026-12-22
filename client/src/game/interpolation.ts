@@ -6,6 +6,7 @@ import { uint64ToSafeNumber } from '../net/protocol';
 export interface InterpolatedPlayer {
   playerId: string;
   displayName: string;
+  level: number;
   x: number;
   y: number;
   velocityX: number;
@@ -180,6 +181,7 @@ export class SnapshotInterpolator {
         entity = {
           playerId: id,
           displayName: nextPlayer.displayName,
+          level: nextPlayer.level ?? 0,
           x: nextPos.x,
           y: nextPos.y,
           velocityX: 0,
@@ -225,6 +227,7 @@ export class SnapshotInterpolator {
       }
 
       entity.displayName = nextPlayer.displayName;
+      entity.level = nextPlayer.level ?? 0;
       entity.velocityX = nextVel.x;
       entity.velocityY = nextVel.y;
       entity.direction = nextPlayer.direction;

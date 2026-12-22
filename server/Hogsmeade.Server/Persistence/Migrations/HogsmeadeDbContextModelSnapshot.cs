@@ -144,6 +144,47 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.ExperienceAward", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("player_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_experience_awards");
+
+                    b.HasIndex("PlayerId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_experience_awards_player_id_created_at_utc");
+
+                    b.HasIndex("PlayerId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_experience_awards_player_id_idempotency_key");
+
+                    b.ToTable("experience_awards", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_experience_awards_amount_positive", "amount > 0");
+                        });
+                });
+
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.InventoryItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -420,6 +461,41 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.PlayerProgression", b =>
+                {
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("player_id");
+
+                    b.Property<long>("Experience")
+                        .HasColumnType("bigint")
+                        .HasColumnName("experience");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
+                    b.Property<long>("TotalExperience")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_experience");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("PlayerId")
+                        .HasName("pk_player_progressions");
+
+                    b.ToTable("player_progressions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_player_progressions_experience_non_negative", "experience >= 0");
+
+                            t.HasCheckConstraint("ck_player_progressions_level_non_negative", "level >= 0");
+
+                            t.HasCheckConstraint("ck_player_progressions_total_experience_non_negative", "total_experience >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -538,6 +614,57 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.SpellChoiceOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at_utc");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer")
+                        .HasColumnName("level");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("player_id");
+
+                    b.Property<string>("SelectedSpellId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("selected_spell_id");
+
+                    b.Property<string>("SpellIdsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("spell_ids_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_spell_choice_offers");
+
+                    b.HasIndex("PlayerId", "ConsumedAtUtc")
+                        .HasDatabaseName("ix_spell_choice_offers_player_id_consumed_at_utc");
+
+                    b.HasIndex("PlayerId", "Level")
+                        .IsUnique()
+                        .HasDatabaseName("ix_spell_choice_offers_player_id_level");
+
+                    b.ToTable("spell_choice_offers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_spell_choice_offers_level_non_negative", "level >= 0");
+
+                            t.HasCheckConstraint("ck_spell_choice_offers_spell_ids_json_size", "octet_length(spell_ids_json::text) <= 2048");
+                        });
+                });
+
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.Wallet", b =>
                 {
                     b.Property<Guid>("PlayerId")
@@ -582,6 +709,18 @@ namespace Hogsmeade.Server.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_wallets_tickets_non_negative", "tickets >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.ExperienceAward", b =>
+                {
+                    b.HasOne("Hogsmeade.Server.Persistence.Entities.Account", "Player")
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_experience_awards_accounts_player_id");
+
+                    b.Navigation("Player");
                 });
 
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.InventoryItem", b =>
@@ -632,6 +771,18 @@ namespace Hogsmeade.Server.Persistence.Migrations
                     b.Navigation("Player");
                 });
 
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.PlayerProgression", b =>
+                {
+                    b.HasOne("Hogsmeade.Server.Persistence.Entities.Account", "Player")
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_player_progressions_accounts_player_id");
+
+                    b.Navigation("Player");
+                });
+
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.Session", b =>
                 {
                     b.HasOne("Hogsmeade.Server.Persistence.Entities.Account", "Account")
@@ -642,6 +793,18 @@ namespace Hogsmeade.Server.Persistence.Migrations
                         .HasConstraintName("fk_sessions_accounts_account_id");
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.SpellChoiceOffer", b =>
+                {
+                    b.HasOne("Hogsmeade.Server.Persistence.Entities.Account", "Player")
+                        .WithMany()
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_spell_choice_offers_accounts_player_id");
+
+                    b.Navigation("Player");
                 });
 
             modelBuilder.Entity("Hogsmeade.Server.Persistence.Entities.Wallet", b =>

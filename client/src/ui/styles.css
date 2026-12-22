@@ -737,23 +737,89 @@ body {
   gap: 8px;
 }
 
-/* Quick-access spell bar: 6 slots + spellbook button */
-.hud-spellbar {
+/* Quick-access spell bar + experience bar share one positioned wrapper */
+.hud-quickbar {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(74px + var(--safe-bottom));
   z-index: 20;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+  pointer-events: none;
+}
+
+.hud-quickbar > * {
+  pointer-events: auto;
+}
+
+.hud-quickbar > .hud-experience {
+  pointer-events: none;
+}
+
+/* Quick-access spell bar: 6 slots + spellbook button */
+.hud-spellbar {
+  display: flex;
   align-items: center;
   gap: 6px;
   padding: 5px;
+  max-width: 100%;
   border-radius: 14px;
   background: rgba(11, 20, 36, 0.78);
   border: 1px solid var(--border);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(6px);
   touch-action: manipulation;
+}
+
+.hud-experience {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 9px 5px;
+  border-radius: 10px;
+  background: rgba(11, 20, 36, 0.74);
+  border: 1px solid rgba(147, 197, 253, 0.2);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(5px);
+}
+
+.hud-experience__track {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(147, 197, 253, 0.25);
+  overflow: hidden;
+}
+
+.hud-experience__fill {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 100%);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.35);
+  transition: width 0.25s ease;
+}
+
+.hud-experience__text {
+  max-width: 100%;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hud-spellbar__slot {
@@ -812,12 +878,16 @@ body {
   touch-action: manipulation;
 }
 
-html.touch-device .hud-spellbar {
+html.touch-device .hud-quickbar {
   top: auto;
   left: 50%;
   right: auto;
   bottom: calc(12px + var(--safe-bottom));
   transform: translateX(-50%);
+  gap: 4px;
+}
+
+html.touch-device .hud-spellbar {
   gap: 4px;
   padding: 4px;
 }
@@ -829,6 +899,14 @@ html.touch-device .hud-spellbar .hud-spell-btn {
   min-width: 38px;
   min-height: 38px;
   font-size: 17px;
+}
+
+html.touch-device .hud-experience {
+  padding: 3px 7px 4px;
+}
+
+html.touch-device .hud-experience__track {
+  height: 7px;
 }
 
 .hud-active-spell {
@@ -1293,6 +1371,189 @@ html.touch-device .hud-spellbar .hud-spell-btn {
 
   .duel-banner__health {
     font-size: 11px;
+  }
+}
+
+/* Progression level-up spell choice */
+.progression-modal {
+  width: min(920px, 100%);
+}
+
+.progression-modal .modal__header {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.5), rgba(27, 44, 71, 0.65));
+  border-bottom-color: rgba(251, 191, 36, 0.35);
+}
+
+.progression-modal .modal__title {
+  color: var(--gold-soft);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.progression-modal__hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.progression-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.progression-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 188px;
+  padding: 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(30, 41, 59, 0.96), rgba(17, 29, 49, 0.96));
+  box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.06);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.progression-choice:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: rgba(251, 191, 36, 0.7);
+  background: linear-gradient(160deg, rgba(38, 60, 94, 0.98), rgba(23, 38, 62, 0.98));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32), 0 0 0 2px rgba(251, 191, 36, 0.16);
+}
+
+.progression-choice:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 2px;
+  border-color: var(--gold);
+}
+
+.progression-choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+  transform: none;
+}
+
+.progression-modal.is-pending .progression-choice:disabled {
+  cursor: wait;
+}
+
+.progression-choice__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  background: radial-gradient(circle at 35% 30%, rgba(251, 191, 36, 0.24), rgba(120, 53, 15, 0.24));
+  box-shadow: inset 0 0 14px rgba(251, 191, 36, 0.14);
+  font-size: 29px;
+  line-height: 1;
+}
+
+.progression-choice__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.progression-choice__category {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(14, 116, 144, 0.22);
+  color: var(--ice);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.progression-choice__name {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gold-soft);
+  overflow-wrap: anywhere;
+}
+
+.progression-choice__description {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .progression-choices {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .progression-modal .modal__body {
+    max-height: calc(100dvh - 150px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  .progression-choice {
+    flex-direction: row;
+    align-items: flex-start;
+    min-height: 56px;
+    padding: 12px;
+    gap: 12px;
+    text-align: left;
+  }
+
+  .progression-choice__icon {
+    width: 44px;
+    height: 44px;
+    font-size: 24px;
+  }
+
+  .progression-choice__content {
+    align-items: flex-start;
+  }
+
+  .progression-choice__name {
+    font-size: 14px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .progression-modal__hint {
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+
+  .progression-choices {
+    gap: 8px;
+  }
+
+  .progression-choice {
+    min-height: 56px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .progression-choice__icon {
+    width: 40px;
+    height: 40px;
+    font-size: 22px;
   }
 }
 

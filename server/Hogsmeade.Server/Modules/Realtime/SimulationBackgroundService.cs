@@ -6,6 +6,7 @@ using Hogsmeade.Contracts;
 using Hogsmeade.Contracts.Protocol;
 using Hogsmeade.Server.Modules.Economy;
 using Hogsmeade.Server.Modules.MiniGames;
+using Hogsmeade.Server.Modules.Progression;
 using Hogsmeade.Server.Modules.World;
 using Hogsmeade.Server.Persistence.Stores;
 using Microsoft.Extensions.Options;
@@ -1037,8 +1038,22 @@ public sealed class SimulationBackgroundService(
                             continue;
                         }
 
+                        var shieldReduction = 0.0;
+                        if (nowMs < target.ShieldUntilMs)
+                        {
+                            var shieldBonus = ProgressionRules.GetBonuses(target.Level).ShieldDamageReductionBonus;
+                            if (double.IsFinite(shieldBonus))
+                            {
+                                shieldReduction = Math.Clamp(ShieldDamageReduction + shieldBonus, 0.0, 1.0);
+                            }
+                            else
+                            {
+                                shieldReduction = Math.Clamp(ShieldDamageReduction, 0.0, 1.0);
+                            }
+                        }
+
                         var amount = enemy.Definition.AttackDamage * EnemyPlayerDamageMultiplier
-                            * (nowMs < target.ShieldUntilMs ? (1.0 - ShieldDamageReduction) : 1.0);
+                            * (1.0 - shieldReduction);
                         target.HealthCurrent = Math.Max(0.0, target.HealthCurrent - amount);
                         if (target.HealthCurrent <= 0)
                         {

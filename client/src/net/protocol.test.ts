@@ -18,7 +18,9 @@ import {
   ManaState,
   MessageType,
   MiniGameCommand,
+  ProgressionState,
   PurchaseRequest,
+  SelectProgressionSpell,
   Snapshot,
   SpellEffect,
   ThrowSnowball,
@@ -298,6 +300,58 @@ describe('protocol codec', () => {
     expect(payload.galleonsReward).toBe(5n);
     expect(payload.ratingDelta).toBe(25);
     expect(payload.yourRating).toBe(1025);
+  });
+
+  it('roundtrips ProgressionState and SelectProgressionSpell with bigint experience', () => {
+    const huge = 9_007_199_254_740_993n; // 2^53 + 1
+    const state = ProgressionState.create({
+      playerId: 'player-1',
+      level: 2,
+      totalExperience: huge,
+      experience: 10n,
+      experienceRequired: 200n,
+      offerId: 'offer-1',
+      spellChoices: [
+        { spellId: 'push', name: 'Толчок', description: 'Отталкивает.', iconKey: 'icon_push', category: 'joke' },
+        { spellId: 'stupefy', name: 'Оглушение', description: 'Оглушает.', iconKey: 'icon_stupefy', category: 'damage' },
+        { spellId: 'episkey', name: 'Эпискей', description: 'Лечит.', iconKey: 'icon_heal', category: 'healing' },
+      ],
+    });
+    const decoded = decodeEnvelope(encodeEnvelope(MessageType.PROGRESSION_STATE, state, { serverTick: 12n }));
+    expect(decoded.type).toBe(MessageType.PROGRESSION_STATE);
+    expect(decoded.serverTick).toBe(12n);
+    const payload = decoded.payload as ProgressionState;
+    expect(payload).toEqual(state);
+    expect(payload.totalExperience).toBe(huge);
+    expect(typeof payload.totalExperience).toBe('bigint');
+    expect(payload.spellChoices).toHaveLength(3);
+    expect(payload.spellChoices[1].spellId).toBe('stupefy');
+    expect(payload.spellChoices[2].category).toBe('healing');
+
+    const cleared = decodeEnvelope(encodeEnvelope(
+      MessageType.PROGRESSION_STATE,
+      ProgressionState.create({ playerId: 'player-1', level: 2, totalExperience: huge, experience: 10n, experienceRequired: 200n }),
+    )).payload as ProgressionState;
+    expect(cleared.offerId).toBe('');
+    expect(cleared.spellChoices).toEqual([]);
+
+    const select = decodeEnvelope(encodeEnvelope(
+      MessageType.SELECT_PROGRESSION_SPELL,
+      SelectProgressionSpell.create({ offerId: 'offer-1', spellId: 'push' }),
+      { requestId: 'sel-1' },
+    ));
+    expect(select.type).toBe(MessageType.SELECT_PROGRESSION_SPELL);
+    expect(select.requestId).toBe('sel-1');
+    expect(select.payload as SelectProgressionSpell).toEqual({ offerId: 'offer-1', spellId: 'push' });
+  });
+
+  it('keeps progression MessageType numeric values 39 and 40 without shifting existing tags', () => {
+    expect(MessageType.PROGRESSION_STATE).toBe(39);
+    expect(MessageType.SELECT_PROGRESSION_SPELL).toBe(40);
+    // Existing neighbours must remain untouched by the additive extension.
+    expect(MessageType.DUEL_LEADERBOARD).toBe(38);
+    expect(MessageType.CAST_SPELL).toBe(31);
+    expect(MessageType.MANA_STATE).toBe(33);
   });
 
   it('roundtrips DuelLeaderboardRequest and DuelLeaderboard with top and self entries', () => {

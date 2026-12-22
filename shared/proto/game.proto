@@ -49,6 +49,8 @@ enum MessageType {
   MESSAGE_TYPE_DUEL_EVENT = 36;
   MESSAGE_TYPE_DUEL_LEADERBOARD_REQUEST = 37;
   MESSAGE_TYPE_DUEL_LEADERBOARD = 38;
+  MESSAGE_TYPE_PROGRESSION_STATE = 39;
+  MESSAGE_TYPE_SELECT_PROGRESSION_SPELL = 40;
 }
 
 enum ErrorCode {
@@ -144,6 +146,7 @@ message PlayerState {
   double mana_regeneration_percent_per_minute = 15;
   double health_current = 16;
   double health_max = 17;
+  uint32 level = 18;
 }
 
 message SnowballState {
@@ -472,6 +475,40 @@ message MagicState {
   repeated WandDescriptor wands = 2;
   repeated SpellDescriptor spells = 3;
   ManaState mana = 4;
+}
+
+// Progression is an additive protocol extension; the protocol version remains 1.
+// Levels start at 0. The server sends PROGRESSION_STATE after join/load, every
+// accepted XP award, level-up/offer creation, and successful selection. A
+// successful selection clears offer_id/spell_choices and is followed by an
+// updated MAGIC_STATE.
+message ProgressionSpellChoice {
+  string spell_id = 1;
+  string name = 2;
+  string description = 3;
+  string icon_key = 4;
+  string category = 5;
+}
+
+message ProgressionState {
+  string player_id = 1;
+  uint32 level = 2;
+  uint64 total_experience = 3; // Lifetime XP.
+  uint64 experience = 4; // Current-level XP after carry-over, not lifetime XP.
+  uint64 experience_required = 5; // XP required to advance from current level.
+  string offer_id = 6; // Empty when no pending choice.
+  // Exactly 3 while offer_id is non-empty, unless fewer than 3 unlearned
+  // eligible spells remain.
+  repeated ProgressionSpellChoice spell_choices = 7;
+}
+
+// Client -> server. Idempotent by persisted offer_id: replaying the same
+// offer_id + selected spell_id returns the current PROGRESSION_STATE without
+// granting a duplicate inventory item. Selecting a different spell for an
+// already consumed offer is a conflict.
+message SelectProgressionSpell {
+  string offer_id = 1;
+  string spell_id = 2;
 }
 
 message SpellEffect {

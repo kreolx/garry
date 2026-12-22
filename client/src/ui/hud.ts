@@ -1,5 +1,6 @@
 import { ErrorCode } from '../generated/game';
 import { worldStore } from '../game/worldStore';
+import { getExperienceBarView } from '../game/progression';
 import { InteractionTarget } from '../scenes/WorldScene';
 import { AudioManager } from '../audio/audio';
 import { button, clear, el, formatNumber, setHidden } from './dom';
@@ -48,6 +49,10 @@ export class Hud {
   private lastStatusText = '';
   private lastGalleonsText = '';
   private lastTicketsText = '';
+  private experienceEl: HTMLElement | null = null;
+  private experienceFillEl: HTMLElement | null = null;
+  private experienceTextEl: HTMLElement | null = null;
+  private lastExperienceSignature = '';
   private downedAtMs: number | null = null;
   private downedOverlay: HTMLElement | null = null;
   private downedCountEl: HTMLElement | null = null;
@@ -67,6 +72,10 @@ export class Hud {
     this.destroyed = false;
     this.walletEl = null;
     this.paymentButton = null;
+    this.experienceEl = null;
+    this.experienceFillEl = null;
+    this.experienceTextEl = null;
+    this.lastExperienceSignature = '';
     this.downedAtMs = null;
     this.downedOverlay = null;
     this.downedCountEl = null;
@@ -168,6 +177,27 @@ export class Hud {
     this.spellButton.title = 'Книга заклинаний';
     spellBar.append(this.spellButton);
 
+    const experience = el('div', 'hud-experience');
+    experience.dataset.testid = 'hud-experience';
+    experience.setAttribute('role', 'progressbar');
+    experience.setAttribute('aria-valuemin', '0');
+    experience.setAttribute('aria-valuemax', '100');
+    experience.setAttribute('aria-valuenow', '0');
+    experience.setAttribute('aria-label', 'Опыт персонажа: уровень 0, 0 из 100');
+    const experienceTrack = el('div', 'hud-experience__track');
+    const experienceFill = el('div', 'hud-experience__fill');
+    experienceFill.dataset.testid = 'hud-experience-fill';
+    experienceTrack.append(experienceFill);
+    const experienceText = el('div', 'hud-experience__text', 'ур. 0 · 0 / 100 XP');
+    experienceText.dataset.testid = 'hud-experience-text';
+    experience.append(experienceTrack, experienceText);
+    this.experienceEl = experience;
+    this.experienceFillEl = experienceFill;
+    this.experienceTextEl = experienceText;
+
+    const quickbar = el('div', 'hud-quickbar');
+    quickbar.append(spellBar, experience);
+
     const nav = el('div', 'hud-nav');
     const navDefs: Array<[string, string, string, () => void]> = [
       ['🎒', 'Инвентарь', 'hud-inventory', () => this.actions.onOpenInventory()],
@@ -213,7 +243,7 @@ export class Hud {
 
     this.toastStack = el('div', 'toast-stack');
 
-    hud.append(topLeft, topRight, this.effectsBox, spellBar, bottom, this.promptBox, this.toastStack);
+    hud.append(topLeft, topRight, this.effectsBox, quickbar, bottom, this.promptBox, this.toastStack);
     this.root.append(hud);
     if (this.actions.paymentsLabel) {
       this.setPayments(this.actions.paymentsLabel, this.actions.paymentsTestId);
@@ -225,6 +255,7 @@ export class Hud {
       worldStore.on('magic', () => this.refreshMagic()),
       worldStore.on('magic-selection', () => this.refreshMagic()),
       worldStore.on('spell-bar', () => this.refreshMagic()),
+      worldStore.on('progression', () => this.refreshExperience()),
       worldStore.on('notice', ({ message, tone }) => this.toast(message, tone)),
       worldStore.on('error', (err) => {
         if (err.code === ErrorCode.INSUFFICIENT_FUNDS) {
@@ -260,6 +291,7 @@ export class Hud {
     this.refreshStatus();
     this.refreshWallet();
     this.refreshMagic();
+    this.refreshExperience();
     this.cooldownRaf = requestAnimationFrame(this.cooldownFrame);
   }
 
@@ -313,6 +345,22 @@ export class Hud {
       const label = selected ? `Книга заклинаний. Выбрано: ${selected.name}` : 'Книга заклинаний';
       this.spellButton.setAttribute('aria-label', label);
       this.spellButton.title = label;
+    }
+  }
+
+  private refreshExperience(): void {
+    if (!this.experienceEl || !this.experienceFillEl || !this.experienceTextEl) return;
+    const view = getExperienceBarView(worldStore.progression, worldStore.selfState?.level ?? 0);
+    const signature = `${view.level}|${view.current.toString()}|${view.required.toString()}|${view.ratio}`;
+    if (signature === this.lastExperienceSignature) return;
+    this.lastExperienceSignature = signature;
+    this.experienceEl.setAttribute('aria-valuemin', '0');
+    this.experienceEl.setAttribute('aria-valuemax', view.required.toString());
+    this.experienceEl.setAttribute('aria-valuenow', view.clampedCurrent.toString());
+    this.experienceEl.setAttribute('aria-label', view.ariaLabel);
+    this.experienceFillEl.style.width = `${view.percent}%`;
+    if (this.experienceTextEl.textContent !== view.text) {
+      this.experienceTextEl.textContent = view.text;
     }
   }
 
@@ -377,6 +425,7 @@ export class Hud {
       }
     }
     this.updateDownedOverlay(now);
+    this.refreshExperience();
   }
 
   private ensureDownedOverlay(): void {
@@ -477,6 +526,10 @@ export class Hud {
     clear(this.root);
     this.paymentButton = null;
     this.walletEl = null;
+    this.experienceEl = null;
+    this.experienceFillEl = null;
+    this.experienceTextEl = null;
+    this.lastExperienceSignature = '';
     if (this.cooldownRaf) cancelAnimationFrame(this.cooldownRaf);
     this.cooldownRaf = 0;
     this.spellIcons = [];

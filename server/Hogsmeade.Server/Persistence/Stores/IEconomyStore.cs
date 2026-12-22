@@ -26,7 +26,8 @@ public interface IEconomyStore
         ShopItemDto item,
         uint quantity,
         string idempotencyKey,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null);
 
     Task<SpendResultDto> SpendAsync(
         Guid playerId,
@@ -54,9 +55,17 @@ public interface IEconomyStore
 
     Task<ManaStoreState> GetManaStateAsync(Guid playerId, CancellationToken cancellationToken = default);
 
-    Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default);
+    Task<ManaSpendResultDto> SpendManaAsync(
+        Guid playerId,
+        int manaCost,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null);
 
-    Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default);
+    Task<ManaStateDto> RestoreManaAsync(
+        Guid playerId,
+        double percentOfMax,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null);
 
     Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid playerId, int limit, CancellationToken cancellationToken = default);
 

@@ -106,7 +106,8 @@ public sealed class InMemoryEconomyStore(
         ShopItemDto item,
         uint quantity,
         string idempotencyKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
         var now = Now();
@@ -123,7 +124,7 @@ public sealed class InMemoryEconomyStore(
                 InMemoryEconomyDatabase.ToDto(wallet),
                 existing,
                 currentQuantity,
-                CreateManaSnapshot(wallet, now)),
+                CreateManaSnapshot(wallet, now, progressionBonus)),
             now);
 
         Apply(playerId, item.ItemId, decision.UpdatedWallet, decision.InventoryDelta, decision.NewLedgerEntry, now, decision.Mana);
@@ -141,13 +142,19 @@ public sealed class InMemoryEconomyStore(
             GetEquippedItemIds(playerId));
     }
 
-    public async Task<ManaSpendResultDto> SpendManaAsync(Guid playerId, int manaCost, CancellationToken cancellationToken = default)
+    public async Task<ManaSpendResultDto> SpendManaAsync(
+        Guid playerId,
+        int manaCost,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
         var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
-        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog);
-        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog, progressionBonus);
+        var regenerationPercentPerMinute = ManaDomain.AddRegenerationBonus(
+            _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+            progressionBonus);
         var current = ManaDomain.ApplyRegeneration(
             wallet.CurrentMana,
             maxMana,
@@ -174,13 +181,19 @@ public sealed class InMemoryEconomyStore(
             new ManaStateDto(wallet.CurrentMana, maxMana, regenerationPercentPerMinute));
     }
 
-    public async Task<ManaStateDto> RestoreManaAsync(Guid playerId, double percentOfMax, CancellationToken cancellationToken = default)
+    public async Task<ManaStateDto> RestoreManaAsync(
+        Guid playerId,
+        double percentOfMax,
+        CancellationToken cancellationToken = default,
+        ManaProgressionBonus? progressionBonus = null)
     {
         using var _ = await database.LockPlayerAsync(playerId, cancellationToken);
         var now = Now();
         var wallet = GetOrCreateWallet(playerId, null, now);
-        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog);
-        var regenerationPercentPerMinute = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var maxMana = ManaDomain.ComputeMaxMana(GetOwnedItemIds(playerId), GetEquippedItemIds(playerId), _catalog, progressionBonus);
+        var regenerationPercentPerMinute = ManaDomain.AddRegenerationBonus(
+            _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+            progressionBonus);
         var current = ManaDomain.ApplyRegeneration(
             wallet.CurrentMana,
             maxMana,
@@ -194,13 +207,15 @@ public sealed class InMemoryEconomyStore(
         return new ManaStateDto(updated, maxMana, regenerationPercentPerMinute);
     }
 
-    private ManaEconomySnapshot? CreateManaSnapshot(Wallet wallet, DateTimeOffset now)
+    private ManaEconomySnapshot? CreateManaSnapshot(Wallet wallet, DateTimeOffset now, ManaProgressionBonus? progressionBonus = null)
     {
-        var percent = _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute();
+        var percent = ManaDomain.AddRegenerationBonus(
+            _manaOptions.CurrentValue.ResolveRegenerationPercentPerMinute(),
+            progressionBonus);
         return new ManaEconomySnapshot(
             wallet.CurrentMana,
             wallet.ManaUpdatedAtUtc,
-            ManaDomain.ComputeMaxMana(GetOwnedItemIds(wallet.PlayerId), GetEquippedItemIds(wallet.PlayerId), _catalog),
+            ManaDomain.ComputeMaxMana(GetOwnedItemIds(wallet.PlayerId), GetEquippedItemIds(wallet.PlayerId), _catalog, progressionBonus),
             percent);
     }
 

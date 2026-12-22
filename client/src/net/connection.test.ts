@@ -11,7 +11,9 @@ import {
   Ping,
   PlayerState,
   Pong,
+  ProgressionState,
   ResyncRequest,
+  SelectProgressionSpell,
   Snapshot,
   TransferBegin,
   TransferComplete,
@@ -71,6 +73,8 @@ describe('RealtimeClient lifecycle', () => {
     worldStore.serverTick = 0n;
     worldStore.preferredInstanceId = '';
     worldStore.minigame = null;
+    worldStore.progression = null;
+    worldStore.playerId = '';
   });
 
   afterEach(() => {
@@ -1003,6 +1007,64 @@ describe('RealtimeClient lifecycle', () => {
     windowTarget.dispatchEvent(new Event('online'));
     documentTarget.dispatchEvent(new Event('visibilitychange'));
     expect(MockWebSocket.instances.length).toBe(2);
+  });
+
+  it('sends SelectProgressionSpell and applies only own PROGRESSION_STATE to the world store', async () => {
+    const { RealtimeClient } = await import('./connection');
+    const client = new RealtimeClient();
+    client.connect({ endpointUrl: 'ws://localhost/ws' });
+    const socket = MockWebSocket.instances[0];
+    socket.serverOpen();
+    sendWelcome(socket);
+    sendInstanceAssigned(socket);
+
+    client.selectProgressionSpell('offer-1', 'push');
+    const selectFrame = socket.sent
+      .map((b) => decodeEnvelope(b))
+      .find((f) => f.type === MessageType.SELECT_PROGRESSION_SPELL)!;
+    expect(selectFrame.payload as SelectProgressionSpell).toEqual({ offerId: 'offer-1', spellId: 'push' });
+
+    // Чужое состояние прогрессии игнорируется: оно принадлежит другому игроку.
+    socket.serverMessage(encodeEnvelope(MessageType.PROGRESSION_STATE, ProgressionState.create({
+      playerId: 'someone-else',
+      level: 9,
+      totalExperience: 5n,
+      experience: 5n,
+      experienceRequired: 100n,
+    })));
+    expect(worldStore.progression).toBeNull();
+
+    // Собственное состояние принимается и попадает в worldStore целиком.
+    socket.serverMessage(encodeEnvelope(MessageType.PROGRESSION_STATE, ProgressionState.create({
+      playerId: 'p1',
+      level: 1,
+      totalExperience: 100n,
+      experience: 0n,
+      experienceRequired: 150n,
+      offerId: 'offer-1',
+      spellChoices: [
+        { spellId: 'push', name: 'Толчок', description: 'Отталкивает.', iconKey: 'icon_push', category: 'joke' },
+      ],
+    })));
+    expect(worldStore.progression?.playerId).toBe('p1');
+    expect(worldStore.progression?.level).toBe(1);
+    expect(worldStore.progression?.totalExperience).toBe(100n);
+    expect(worldStore.progression?.experienceRequired).toBe(150n);
+    expect(worldStore.progression?.offerId).toBe('offer-1');
+    expect(worldStore.progression?.spellChoices).toHaveLength(1);
+
+    // Пустой offer_id после выбора заклинания очищает окно выбора.
+    socket.serverMessage(encodeEnvelope(MessageType.PROGRESSION_STATE, ProgressionState.create({
+      playerId: 'p1',
+      level: 1,
+      totalExperience: 100n,
+      experience: 0n,
+      experienceRequired: 150n,
+    })));
+    expect(worldStore.progression?.offerId).toBe('');
+    expect(worldStore.progression?.spellChoices).toEqual([]);
+
+    client.disconnect();
   });
 
   it('detaches and closes previous socket when connect is called while a socket exists', async () => {

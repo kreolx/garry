@@ -28,6 +28,7 @@ import { WinterAtlas } from './art/atlas';
 import { NpcDialogue } from './ui/dialogue';
 import { MagicModal } from './ui/magicModal';
 import { DuelPanel } from './ui/duelPanel';
+import { ProgressionModal } from './ui/progressionModal';
 import { ProfileSetupScreen } from './ui/profileSetupScreen';
 import { OnboardingHints, type OnboardingHintTarget } from './ui/onboardingHints';
 import { areHintsSeen, GUIDE_NPC, isTutorialDone, markHintsSeen, markTutorialDone } from './game/tutorial';
@@ -60,6 +61,7 @@ class HogsmeadeApp {
   private activeSession: SessionInfo | null = null;
   private menuModal: MenuModal | null = null;
   private duelPanel: DuelPanel | null = null;
+  private progressionModal: ProgressionModal | null = null;
   private dialogue: NpcDialogue | null = null;
   private minigames: MinigamesHub | null = null;
   private mapModal: MapModal | null = null;
@@ -152,6 +154,7 @@ class HogsmeadeApp {
   private async enterGame(auth: AuthResult): Promise<void> {
     const generation = ++this.gameGeneration;
     clear(this.uiRoot);
+    worldStore.resetProgression();
     let profile: PlayerProfileDto;
     try {
       profile = await api.getPlayerProfile();
@@ -181,6 +184,7 @@ class HogsmeadeApp {
     this.uiRoot.append(hudRoot, touchRoot, modalRoot);
 
     this.duelPanel = new DuelPanel(modalRoot, this.audio);
+    this.progressionModal = new ProgressionModal(modalRoot);
     this.menuModal = new MenuModal(modalRoot, this.settings, this.audio, {
       onApplySettings: (next) => {
         this.settingsSync.schedulePush(next);
@@ -400,6 +404,7 @@ class HogsmeadeApp {
   }
 
   private handleEscape(): void {
+    if (this.progressionModal?.isOpen) return;
     if (this.duelPanel?.closeTopModal()) return;
     if (this.minigames?.isOpen) { this.minigames.close(); return; }
     if (this.mapModal?.isOpen) { this.mapModal.close(); return; }
@@ -422,7 +427,7 @@ class HogsmeadeApp {
 
   private onGlobalKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    const anyModalOpen = this.duelPanel?.isModalOpen || this.minigames?.isOpen || this.mapModal?.isOpen || this.vkVotesModal?.isOpen || this.yooKassaModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
+    const anyModalOpen = this.progressionModal?.isOpen || this.duelPanel?.isModalOpen || this.minigames?.isOpen || this.mapModal?.isOpen || this.vkVotesModal?.isOpen || this.yooKassaModal?.isOpen || this.devMockModal?.isOpen || this.wardrobeModal?.isOpen || this.economyModal?.isOpen || this.magicModal?.isOpen || this.menuModal?.isOpen || this.dialogue?.isOpen;
     if (anyModalOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -482,6 +487,10 @@ class HogsmeadeApp {
     this.menuModal?.destroy();
     this.duelPanel?.destroy();
     this.duelPanel = null;
+    this.progressionModal?.destroy();
+    this.progressionModal = null;
+    worldStore.selfState = null;
+    worldStore.resetProgression();
     this.dialogue?.destroy();
     this.touchControls?.destroy();
     this.hud?.destroy();

@@ -22,6 +22,7 @@ import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
 import { FootstepController, footstepSurfaceAt } from '../game/footsteps';
 import { estimateMana } from '../game/mana';
+import { formatPlayerLabel } from '../game/progression';
 import { enemyTextureKey, resolveEnemyDefinition } from '../game/enemies';
 import {
   CONTENT_PRIORITY,
@@ -816,9 +817,11 @@ export class WorldScene extends Phaser.Scene {
         : Direction.DOWN;
       const appearance = resolveLocalAppearance(worldStore.equippedCosmetics, selfState?.appearance ?? {});
       const manaView = worldStore.getManaView(now);
+      const localLevel = worldStore.progression?.level ?? worldStore.selfState?.level ?? 0;
       this.updatePlayerView(
         worldStore.playerId,
         worldStore.displayName || 'Вы',
+        localLevel,
         selfPos.x,
         selfPos.y,
         facing,
@@ -867,6 +870,7 @@ export class WorldScene extends Phaser.Scene {
       this.updatePlayerView(
         id,
         player.displayName,
+        player.level ?? 0,
         player.x,
         player.y,
         player.direction,
@@ -898,6 +902,7 @@ export class WorldScene extends Phaser.Scene {
   private updatePlayerView(
     id: string,
     name: string,
+    level: number,
     x: number,
     y: number,
     direction: Direction,
@@ -933,7 +938,8 @@ export class WorldScene extends Phaser.Scene {
       const wandLayer = createLayer('fx_sparkle').setVisible(false);
       const broomLayer = createLayer('fx_sparkle').setVisible(false);
       const resolution = Math.min(MAX_DPR, getEffectiveDpr(this.settings.quality));
-      const nameText = this.add.text(0, -78, name, {
+      const label = formatPlayerLabel(name, level);
+      const nameText = this.add.text(0, -78, label, {
         fontFamily: 'system-ui, sans-serif',
         fontSize: id === worldStore.playerId ? '11px' : '10px',
         color: id === worldStore.playerId ? '#fef3c7' : '#e2e8f0',
@@ -978,7 +984,8 @@ export class WorldScene extends Phaser.Scene {
     }
 
     view.container.setPosition(x, y).setDepth(worldDepth(y));
-    if (view.nameText.text !== name) view.nameText.setText(name);
+    const label = formatPlayerLabel(name, level);
+    if (view.nameText.text !== label) view.nameText.setText(label);
     const hitLabel = hits > 0 ? `Снежки: ${hits}` : '';
     if (view.hitsText.text !== hitLabel) view.hitsText.setText(hitLabel);
 

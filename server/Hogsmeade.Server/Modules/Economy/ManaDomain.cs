@@ -3,6 +3,14 @@ using Hogsmeade.Server.Modules.Magic;
 
 namespace Hogsmeade.Server.Modules.Economy;
 
+public readonly record struct ManaProgressionBonus(
+    double MaxManaBonus,
+    double RegenerationPercentPerMinuteBonus)
+{
+    public static ManaProgressionBonus Zero => default;
+    public static ManaProgressionBonus None => default;
+}
+
 public static class ManaDomain
 {
     public const double BaseMaxMana = 100.0;
@@ -13,7 +21,8 @@ public static class ManaDomain
     public static double ComputeMaxMana(
         IEnumerable<string> ownedItemIds,
         IEnumerable<string> equippedItemIds,
-        IShopCatalog catalog)
+        IShopCatalog catalog,
+        ManaProgressionBonus? progressionBonus = null)
     {
         var owned = new HashSet<string>(ownedItemIds, StringComparer.Ordinal);
         var maxMana = BaseMaxMana;
@@ -49,7 +58,29 @@ public static class ManaDomain
             }
         }
 
-        return maxMana;
+        return AddMaxManaBonus(maxMana, progressionBonus);
+    }
+
+    public static double AddMaxManaBonus(double maxMana, ManaProgressionBonus? progressionBonus)
+    {
+        var bonus = progressionBonus?.MaxManaBonus ?? 0.0;
+        if (!double.IsFinite(bonus) || bonus <= 0.0)
+        {
+            return maxMana;
+        }
+
+        return maxMana + bonus;
+    }
+
+    public static double AddRegenerationBonus(double regenerationPercentPerMinute, ManaProgressionBonus? progressionBonus)
+    {
+        var bonus = progressionBonus?.RegenerationPercentPerMinuteBonus ?? 0.0;
+        if (!double.IsFinite(bonus) || bonus == 0.0)
+        {
+            return regenerationPercentPerMinute;
+        }
+
+        return Math.Max(0.0, regenerationPercentPerMinute + bonus);
     }
 
     public static double ApplyRegeneration(
