@@ -5,6 +5,7 @@ import { SettingsSync } from '../net/settingsSync';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from '../game/worldStore';
 import { filterShopSpells, getShopSpellCategory, type ShopSpellCategory, type ShopSpellCategoryFilter } from '../game/shopSpells';
+import { getBroomSpeedMultiplier } from '../game/brooms';
 import { contentUrl } from '../game/content';
 import { ClientSettings, parseCosmeticSlot } from '../settings';
 import { WinterAtlas } from '../art/atlas';
@@ -593,7 +594,14 @@ function itemStatLines(item: ShopItemDto | undefined): string[] {
   if (restorePercent !== null && restorePercent !== undefined && restorePercent > 0) {
     lines.push(`восстанавливает ${formatNumber(restorePercent)}% маны`);
   }
+  if (item.itemId.toLowerCase().startsWith('broom_')) {
+    lines.push(`Скорость ×${formatMultiplier(getBroomSpeedMultiplier(item.itemId))}`);
+  }
   return lines;
+}
+
+function formatMultiplier(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, '');
 }
 
 function itemTitle(itemId: string): string {

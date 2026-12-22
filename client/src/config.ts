@@ -12,8 +12,6 @@ export const DISTRICT_SIZE_CHUNKS = 4;
 export const PLAYER_RADIUS_PX = 10;
 // Mirrors Hogsmeade.Contracts.ProtocolConstants.PlayerSpeedPxPerSecond.
 export const PLAYER_SPEED_PX_PER_SEC = 170;
-// Mirrors the server-side broom speed multiplier (Hogsmeade.Contracts.ProtocolConstants).
-export const BROOM_SPEED_MULTIPLIER = 1.5;
 export const MAX_INPUT_HZ = 30;
 // Server SnowballCooldownMs is 500ms; keep a safety margin so client never triggers RateLimited.
 export const SNOWBALL_COOLDOWN_MS = 550;

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Direction, ErrorCode, InteractionKind } from '../generated/game';
-import { BROOM_SPEED_MULTIPLIER, MAX_INPUT_HZ, PLAYER_SPEED_PX_PER_SEC, TILE_SIZE_PX } from '../config';
+import { MAX_INPUT_HZ, PLAYER_SPEED_PX_PER_SEC, TILE_SIZE_PX } from '../config';
+import { getBroomSpeedMultiplier } from './brooms';
 import { directionFromVector, directionVector, localTileFromWorld, vec2OrZero } from './math';
 import { realtimeClient } from '../net/connection';
 import { worldStore } from './worldStore';
@@ -271,7 +272,9 @@ export class GameInputController {
     const moving = !downed && Math.hypot(moveX, moveY) > 0.01;
     if (!seated && moving) {
       const frameDt = Math.min(0.05, Math.max(0, deltaMs) / 1000);
-      realtimeClient.predictor.speed = PLAYER_SPEED_PX_PER_SEC * (worldStore.broomActive ? BROOM_SPEED_MULTIPLIER : 1);
+      const broomId = worldStore.selfState?.appearance?.broomId || worldStore.equippedCosmetics.broom_id;
+      const speedMultiplier = worldStore.broomActive ? getBroomSpeedMultiplier(broomId) : 1;
+      realtimeClient.predictor.speed = PLAYER_SPEED_PX_PER_SEC * speedMultiplier;
       realtimeClient.predictor.predictStep(
         moveX,
         moveY,
