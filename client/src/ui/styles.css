@@ -102,6 +102,40 @@ body {
   color: #cbd5e1;
 }
 
+.landing__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+
+.landing__nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(27, 44, 71, 0.72);
+  color: var(--gold-soft);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.landing__nav-link:hover {
+  background: var(--bg-hover);
+  border-color: var(--gold);
+  color: #fff7d6;
+}
+
+.landing__nav-link:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 3px;
+  border-color: var(--gold);
+}
+
 .landing ul {
   margin: 0 0 12px;
   padding-left: 22px;

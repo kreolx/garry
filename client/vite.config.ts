@@ -1,21 +1,32 @@
 import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 
-const rulesRoute: Plugin = {
-  name: 'rules-route',
+const staticContentPages = ['rules', 'faq', 'blog'] as const;
+
+function rewriteStaticContentUrl(url: string | undefined): string | undefined {
+  if (!url) return url;
+  const queryIndex = url.indexOf('?');
+  const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
+  const query = queryIndex === -1 ? '' : url.slice(queryIndex);
+  for (const page of staticContentPages) {
+    if (pathname === `/${page}` || pathname === `/${page}/`) {
+      return `/${page}/index.html${query}`;
+    }
+  }
+  return url;
+}
+
+const staticContentRoute: Plugin = {
+  name: 'static-content-route',
   configureServer(server) {
     server.middlewares.use((request, _response, next) => {
-      if (request.url === '/rules' || request.url?.startsWith('/rules?')) {
-        request.url = request.url.replace('/rules', '/rules/index.html');
-      }
+      request.url = rewriteStaticContentUrl(request.url);
       next();
     });
   },
   configurePreviewServer(server) {
     server.middlewares.use((request, _response, next) => {
-      if (request.url === '/rules' || request.url?.startsWith('/rules?')) {
-        request.url = request.url.replace('/rules', '/rules/index.html');
-      }
+      request.url = rewriteStaticContentUrl(request.url);
       next();
     });
   },
@@ -50,7 +61,7 @@ const proxy = {
 
 export default defineConfig({
   base: cdnBaseUrl ? `${cdnBaseUrl}/` : '/',
-  plugins: [rulesRoute, originManifest],
+  plugins: [staticContentRoute, originManifest],
   server: {
     port: 5173,
     proxy,

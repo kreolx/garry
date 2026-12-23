@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Блог — Зимний Хогсмид</title>
+  <meta name="description" content="Гайды и новости бесплатной браузерной игры «Зимний Хогсмид»: первые шаги молодого волшебника, заклинания, дружеские дуэли и развитие персонажа.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://garry.white-games.ru/blog">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="Зимний Хогсмид">
+  <meta property="og:title" content="Блог — Зимний Хогсмид">
+  <meta property="og:description" content="Полезные гайды и новости бесплатной браузерной игры о молодых волшебниках: исследование деревни, заклинания, дуэли и прокачка.">
+  <meta property="og:url" content="https://garry.white-games.ru/blog">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://garry.white-games.ru/og-image.jpg">
+  <meta property="og:image:alt" content="Зимний Хогсмид — браузерная игра о молодых волшебниках">
+
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #09111f;
+      --surface: #111e31;
+      --surface-soft: #16263b;
+      --text: #f3f5f8;
+      --muted: #bdc9d8;
+      --gold: #f2cd78;
+      --gold-dark: #241b08;
+      --border: #34465e;
+      --link: #ffdc8a;
+      --focus: #fff1a8;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(67, 103, 145, 0.3), transparent 32rem),
+        radial-gradient(circle at 90% 20%, rgba(35, 72, 106, 0.24), transparent 28rem),
+        var(--background);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 1rem;
+      line-height: 1.7;
+    }
+
+    a {
+      color: var(--link);
+      text-decoration-thickness: 0.09em;
+      text-underline-offset: 0.2em;
+    }
+
+    a:hover {
+      color: #fff3c9;
+    }
+
+    a:focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 4px;
+      border-radius: 4px;
+    }
+
+    .skip-link {
+      position: absolute;
+      top: 0.5rem;
+      left: 0.5rem;
+      z-index: 10;
+      padding: 0.65rem 1rem;
+      transform: translateY(-180%);
+      border-radius: 0.5rem;
+      background: var(--gold);
+      color: var(--gold-dark);
+      font-weight: 700;
+    }
+
+    .skip-link:focus {
+      transform: translateY(0);
+    }
+
+    .site-header {
+      border-bottom: 1px solid rgba(242, 205, 120, 0.25);
+      background: rgba(9, 17, 31, 0.94);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      width: min(1120px, calc(100% - 2rem));
+      margin: 0 auto;
+      padding: 0.75rem 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--gold);
+      font-weight: 750;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .main-nav ul,
+    .footer-nav ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .main-nav a,
+    .footer-nav a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0.5rem 0.7rem;
+      border-radius: 0.5rem;
+      text-decoration: none;
+    }
+
+    .main-nav a:hover,
+    .footer-nav a:hover {
+      background: var(--surface-soft);
+    }
+
+    main {
+      width: min(960px, calc(100% - 2rem));
+      margin: 0 auto;
+      padding: clamp(1.5rem, 4vw, 3.5rem) 0 3rem;
+    }
+
+    .hero {
+      max-width: 78ch;
+      padding: clamp(0.5rem, 2vw, 1.5rem) 0 1.5rem;
+    }
+
+    .eyebrow {
+      margin: 0 0 0.5rem;
+      color: var(--gold);
+      font-size: 0.82rem;
+      font-weight: 750;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3 {
+      line-height: 1.25;
+      text-wrap: balance;
+    }
+
+    h1 {
+      margin: 0 0 1rem;
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      letter-spacing: -0.025em;
+    }
+
+    h2 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.45rem, 3.5vw, 2rem);
+    }
+
+    h3 {
+      margin: 0 0 0.35rem;
+      color: #f8e4ae;
+      font-size: 1.08rem;
+    }
+
+    p {
+      max-width: 74ch;
+    }
+
+    .lead {
+      color: #e4eaf2;
+      font-size: clamp(1.08rem, 2vw, 1.25rem);
+    }
+
+    .fan-note,
+    .safe-note,
+    .blog-note {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--gold);
+      border-radius: 0.65rem;
+      background: rgba(17, 30, 49, 0.8);
+    }
+
+    .fan-note,
+    .safe-note {
+      padding: 0.85rem 1rem;
+    }
+
+    .fan-note p,
+    .safe-note p {
+      margin: 0;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      margin-top: 0.75rem;
+      padding: 0.65rem 1.2rem;
+      border: 1px solid var(--gold);
+      border-radius: 0.65rem;
+      background: var(--gold);
+      color: var(--gold-dark);
+      font-weight: 750;
+      text-decoration: none;
+    }
+
+    .button:hover {
+      background: #ffe3a0;
+      color: #171003;
+    }
+
+    .contents {
+      margin: 1rem 0 2rem;
+      padding: 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: 0.85rem;
+      background: rgba(17, 30, 49, 0.72);
+    }
+
+    .contents h2 {
+      font-size: 1.2rem;
+    }
+
+    .contents ol {
+      display: grid;
+      gap: 0.35rem;
+      margin: 0;
+      padding-left: 1.5rem;
+    }
+
+    .contents a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.3rem 0;
+    }
+
+    article {
+      scroll-margin-top: 1rem;
+      margin: 0 0 1.5rem;
+      padding: clamp(1.2rem, 4vw, 2.25rem);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      background: linear-gradient(145deg, rgba(22, 38, 59, 0.96), rgba(13, 25, 42, 0.96));
+      box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, 0.16);
+    }
+
+    article > p:last-child {
+      margin-bottom: 0;
+    }
+
+    .article-meta {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    .steps {
+      margin: 1.25rem 0;
+      padding-left: 1.5rem;
+    }
+
+    .steps li {
+      margin-bottom: 1.2rem;
+      padding-left: 0.35rem;
+    }
+
+    .steps li::marker {
+      color: var(--gold);
+      font-weight: 750;
+    }
+
+    .steps p {
+      margin: 0.35rem 0 0;
+    }
+
+    .safe-note {
+      margin-top: 1.25rem;
+    }
+
+    .blog-note {
+      margin-top: 2rem;
+      padding: 1.25rem;
+    }
+
+    .blog-note h2 {
+      font-size: 1.25rem;
+    }
+
+    .blog-note p {
+      margin-bottom: 0;
+      color: var(--muted);
+    }
+
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: rgba(6, 13, 24, 0.8);
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      width: min(1120px, calc(100% - 2rem));
+      margin: 0 auto;
+      padding: 1.25rem 0;
+    }
+
+    .footer-inner p {
+      margin: 0;
+      font-size: 0.92rem;
+    }
+
+    @media (max-width: 720px) {
+      .header-inner,
+      .footer-inner {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .main-nav,
+      .main-nav ul {
+        width: 100%;
+      }
+
+      .main-nav li {
+        flex: 1 1 auto;
+      }
+
+      .main-nav a {
+        width: 100%;
+        border: 1px solid var(--border);
+      }
+
+      main,
+      .header-inner,
+      .footer-inner {
+        width: min(100% - 1.25rem, 960px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+    }
+  </style>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://garry.white-games.ru/#organization",
+        "name": "Зимний Хогсмид",
+        "url": "https://garry.white-games.ru/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://garry.white-games.ru/icon.svg"
+        }
+      },
+      {
+        "@type": "Blog",
+        "@id": "https://garry.white-games.ru/blog#blog",
+        "url": "https://garry.white-games.ru/blog",
+        "name": "Блог — Зимний Хогсмид",
+        "description": "Гайды и новости бесплатной браузерной игры о молодых волшебниках.",
+        "inLanguage": "ru",
+        "datePublished": "2026-12-23",
+        "dateModified": "2026-12-23",
+        "author": {
+          "@id": "https://garry.white-games.ru/#organization"
+        },
+        "publisher": {
+          "@id": "https://garry.white-games.ru/#organization"
+        },
+        "blogPost": [
+          {
+            "@type": "BlogPosting",
+            "@id": "https://garry.white-games.ru/blog#browser-wizard-game",
+            "url": "https://garry.white-games.ru/blog#browser-wizard-game",
+            "headline": "Браузерная игра о волшебниках: что такое «Зимний Хогсмид»",
+            "description": "Знакомство с бесплатной многопользовательской игрой, зимней деревней и совместными приключениями с друзьями.",
+            "image": "https://garry.white-games.ru/og-image.jpg",
+            "inLanguage": "ru",
+            "datePublished": "2026-12-23",
+            "dateModified": "2026-12-23",
+            "author": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "publisher": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "isPartOf": {
+              "@id": "https://garry.white-games.ru/blog#blog"
+            }
+          },
+          {
+            "@type": "BlogPosting",
+            "@id": "https://garry.white-games.ru/blog#first-steps",
+            "url": "https://garry.white-games.ru/blog#first-steps",
+            "headline": "Первые шаги в Зимнем Хогсмиде: гайд для новичка",
+            "description": "Практический гайд по профилю, факультету, передвижению, заклинаниям, мане, исследованию деревни и мини-играм.",
+            "image": "https://garry.white-games.ru/og-image.jpg",
+            "inLanguage": "ru",
+            "datePublished": "2026-12-23",
+            "dateModified": "2026-12-23",
+            "author": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "publisher": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "isPartOf": {
+              "@id": "https://garry.white-games.ru/blog#blog"
+            }
+          },
+          {
+            "@type": "BlogPosting",
+            "@id": "https://garry.white-games.ru/blog#duels-and-progression",
+            "url": "https://garry.white-games.ru/blog#duels-and-progression",
+            "headline": "Дружеские дуэли и развитие персонажа",
+            "description": "Как принять вызов на дуэль, получать награды и опыт, повышать уровень и выбирать заклинания через игру.",
+            "image": "https://garry.white-games.ru/og-image.jpg",
+            "inLanguage": "ru",
+            "datePublished": "2026-12-23",
+            "dateModified": "2026-12-23",
+            "author": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "publisher": {
+              "@id": "https://garry.white-games.ru/#organization"
+            },
+            "isPartOf": {
+              "@id": "https://garry.white-games.ru/blog#blog"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Перейти к статьям</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="Зимний Хогсмид — на главную">Зимний Хогсмид</a>
+      <nav class="main-nav" aria-label="Основная навигация">
+        <ul>
+          <li><a href="/">Главная</a></li>
+          <li><a href="/faq">Вопросы и ответы</a></li>
+          <li><a href="/rules">Правила</a></li>
+          <li><a href="/">Играть бесплатно</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content" data-testid="blog-page">
+    <section class="hero" aria-labelledby="blog-title">
+      <p class="eyebrow">Гайды и новости фанатского проекта</p>
+      <h1 id="blog-title">Блог «Зимнего Хогсмида»</h1>
+      <p class="lead">Здесь мы простым языком рассказываем о бесплатной браузерной игре для молодых волшебников: как начать приключение, освоить заклинания, подружиться с другими игроками и уверенно развивать персонажа.</p>
+      <p>Начните с обзора игры, загляните в практический гайд для новичка или сразу разберитесь в дружеских дуэлях и опыте. Для коротких ответов о возможностях проекта есть отдельный раздел <a href="/faq">вопросов и ответов</a>.</p>
+      <aside class="fan-note" aria-label="Информация о проекте">
+        <p>«Зимний Хогсмид» — независимый фанатский проект, вдохновлённый миром волшебства. Он не является официальным продуктом и не связан с правообладателями оригинальной вселенной.</p>
+      </aside>
+      <a class="button" href="/">Играть в «Зимний Хогсмид»</a>
+    </section>
+
+    <nav class="contents" aria-labelledby="contents-title">
+      <h2 id="contents-title">Содержание блога</h2>
+      <ol>
+        <li><a href="#browser-wizard-game">Что такое «Зимний Хогсмид»</a></li>
+        <li><a href="#first-steps">Первые шаги новичка</a></li>
+        <li><a href="#duels-and-progression">Дуэли, опыт и развитие</a></li>
+      </ol>
+    </nav>
+
+    <article id="browser-wizard-game" aria-labelledby="browser-wizard-game-title">
+      <header>
+        <p class="eyebrow">Знакомство с игрой</p>
+        <h2 id="browser-wizard-game-title">Браузерная игра о волшебниках: что такое «Зимний Хогсмид»</h2>
+        <p class="article-meta">Опубликовано: <time datetime="2026-12-23">23 декабря 2026</time></p>
+      </header>
+      <p>«Зимний Хогсмид» — это бесплатная многопользовательская браузерная игра о молодых волшебниках. Здесь вы создаёте своего героя, осваиваете магические навыки и отправляетесь исследовать снежную деревню вместе с другими игроками. Это место для спокойных прогулок, небольших приключений, тренировок и дружеских соревнований.</p>
+      <p>Устанавливать игру не нужно: достаточно открыть сайт в современном браузере. Вы можете играть на компьютере или телефоне, поэтому продолжить знакомство с деревней удобно и дома, и в дороге при стабильном подключении к интернету. Не требуется ни отдельный лаунчер, ни долгая загрузка большого установочного файла.</p>
+      <p>Главное приключение начинается в зимней деревне. Прогуливаясь по её улицам, вы находите новые места, встречаете персонажей и других волшебников, постепенно запоминаете расположение важных зданий. Не торопитесь выполнять всё сразу: осмотритесь, попробуйте доступные занятия и выберите то, что интересно именно вам.</p>
+      <p>С друзьями игра становится ещё интереснее. Можно договориться о совместной прогулке, вместе попробовать мини-игры или устроить дружескую дуэль по обоюдному согласию. Такой формат помогает знакомиться с механиками без лишнего соперничества: обсуждайте находки, делитесь советами и поддерживайте новичков.</p>
+      <p>Если хотите сначала уточнить детали, прочитайте <a href="/faq">ответы на частые вопросы</a>. Когда будете готовы, <a href="/">переходите на главную и начинайте играть</a> — знакомство с волшебной деревней доступно бесплатно.</p>
+    </article>
+
+    <article id="first-steps" aria-labelledby="first-steps-title">
+      <header>
+        <p class="eyebrow">Практический гайд</p>
+        <h2 id="first-steps-title">Первые шаги в Зимнем Хогсмиде: гайд для новичка</h2>
+        <p class="article-meta">Опубликовано: <time datetime="2026-12-23">23 декабря 2026</time></p>
+      </header>
+      <p>Первый вход в новую многопользовательскую игру может показаться насыщенным: хочется одновременно осмотреть деревню, попробовать заклинания и найти других игроков. Двигайтесь в удобном темпе. Несколько простых шагов помогут разобраться с основами и не пропустить полезные возможности.</p>
+      <ol class="steps">
+        <li>
+          <h3>Заполните профиль и выберите факультет</h3>
+          <p>Начните с профиля молодого волшебника и выбора факультета. Придумайте игровое имя, которое будет понятно другим участникам и не раскроет ваши личные данные. Факультет станет частью образа персонажа, поэтому выбирайте тот, который вам ближе, а не тот, который кто-то настойчиво советует.</p>
+        </li>
+        <li>
+          <h3>Освойте передвижение</h3>
+          <p>Попробуйте клавиши движения на компьютере или экранное управление на телефоне, ориентируясь на подсказки интерфейса. Сначала пройдите короткий маршрут между ближайшими зданиями, научитесь останавливаться и осматриваться. Так вам будет проще ориентироваться и не потерять дорогу обратно.</p>
+        </li>
+        <li>
+          <h3>Попробуйте заклинания и следите за маной</h3>
+          <p>Откройте список доступных заклинаний, прочитайте их описания и опробуйте базовые варианты в подходящей игровой ситуации. Заклинания расходуют ману, поэтому следите за её запасом и не тратите всё сразу. Постепенно вы поймёте, какие способности подходят для исследования, мини-игр и дуэлей.</p>
+        </li>
+        <li>
+          <h3>Исследуйте деревню не спеша</h3>
+          <p>Заглядывайте на новые улицы, запоминайте заметные ориентиры и проверяйте доступные занятия. После каждой небольшой прогулки возвращайтесь к уже знакомым местам — так карта деревни постепенно станет понятной. Исследование помогает находить персонажей и выбирать следующую цель без спешки.</p>
+        </li>
+        <li>
+          <h3>Поговорите с преподавателями и загляните в магазин</h3>
+          <p>Преподаватели помогают узнать больше об обучении и заклинаниях, а в магазине можно посмотреть доступные игровые предметы. Внимательно читайте описания и сопоставляйте их со своими задачами. Для первого знакомства с игрой покупки не обязательны: сначала разберитесь, что действительно пригодится вашему герою.</p>
+        </li>
+        <li>
+          <h3>Добавьте мини-игры в свой маршрут</h3>
+          <p>Мини-игры позволяют сменить занятие и потренироваться в новых ситуациях. Начните с понятных правил, а если что-то не получилось, попробуйте ещё раз без спешки. Чередуйте их с прогулками и общением, чтобы игра оставалась разнообразной и не превращалась в утомительную гонку за результатами.</p>
+        </li>
+      </ol>
+      <aside class="safe-note" aria-label="Безопасная игра">
+        <p><strong>Играйте безопасно и уважительно.</strong> Не сообщайте никому пароль, настоящее имя, адрес или другие личные данные. Не мешайте чужой игре, не оскорбляйте участников и не давите на тех, кто отказался от общения или дуэли. Если разговор стал неприятным, прекратите его и расскажите взрослому, которому доверяете. Общие правила поведения собраны в разделе <a href="/rules">«Правила»</a>.</p>
+      </aside>
+    </article>
+
+    <article id="duels-and-progression" aria-labelledby="duels-and-progression-title">
+      <header>
+        <p class="eyebrow">Механики игры</p>
+        <h2 id="duels-and-progression-title">Дружеские дуэли и развитие персонажа</h2>
+        <p class="article-meta">Опубликовано: <time datetime="2026-12-23">23 декабря 2026</time></p>
+      </header>
+      <p>Дружеская дуэль — это способ проверить знакомые заклинания и научиться продумывать действия в схватке с другим игроком. Сначала один участник отправляет вызов, а второй должен его принять: без согласия соперника поединок не начинается. Лучше заранее договориться о тренировке и относиться к ней как к совместному занятию, а не поводу для обид.</p>
+      <p>Во время дуэли следите не только за здоровьем, но и за запасом маны. Не выбирайте заклинания случайно: учитывайте ситуацию, вспоминайте описания способностей и оставляйте ресурс для следующих ходов. После нескольких спокойных тренировок вы начнёте лучше понимать свой набор заклинаний и замечать, какие решения приводят к победе.</p>
+      <p>Победа приносит предусмотренные игрой награды и опыт. Количество опыта рассчитывается на основе максимального запаса здоровья противника: чем сильнее соперник по этому показателю, тем выше расчётная награда. При этом действует нижняя граница — за победу начисляется минимум 25 единиц опыта, даже если расчёт от максимального здоровья дал бы меньшее значение.</p>
+      <p>Накопленный опыт помогает повышать уровень персонажа. С новыми уровнями вы развиваете героя и продумываете, какие заклинания лучше соответствуют вашему стилю: спокойным тренировкам, частым дуэлям или смене разных тактик. Не существует единственного правильного набора — сравнивайте варианты в игре и выбирайте те, которыми вам удобно пользоваться.</p>
+      <p>Поражение тоже даёт полезный опыт: подумайте, где закончилась мана, какие действия оказались неожиданными и что стоит изменить в следующий раз. Учиться дуэлям, получать уровни и развивать персонажа можно в процессе игры — обязательные платежи для этого не нужны. Дополнительные ответы о правилах сражений доступны в разделе <a href="/faq#duels">«Вопросы и ответы: дуэли»</a>.</p>
+    </article>
+
+    <section class="blog-note" aria-labelledby="future-posts-title">
+      <h2 id="future-posts-title">Новые материалы</h2>
+      <p>Мы будем постепенно публиковать в этом разделе новые гайды и новости «Зимнего Хогсмида»: о механиках игры, полезных находках и обновлениях проекта.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>«Зимний Хогсмид» — независимый фанатский игровой проект.</p>
+      <nav class="footer-nav" aria-label="Навигация в подвале">
+        <ul>
+          <li><a href="/">Главная</a></li>
+          <li><a href="/faq">FAQ</a></li>
+          <li><a href="/rules">Правила</a></li>
+          <li><a href="/">Играть</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
