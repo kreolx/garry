@@ -77,7 +77,7 @@ export function heroSpriteSheetContent(
   return {
     key: heroTextureKey(gender, layer, variant, direction, action),
     path: heroAssetPath(gender, layer, variant, direction, action),
-    version: 10,
+    version: 11,
     frameRate: animation.frameRate,
     repeat: animation.repeat,
     priority,
