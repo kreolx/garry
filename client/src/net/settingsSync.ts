@@ -1,6 +1,7 @@
-import { api, ApiError } from './http';
+import { api, ApiError, type AccountSettingsDto, type AccountStatePatch } from './http';
 import { ClientSettings, loadSettings, saveSettings } from '../settings';
 import { worldStore } from '../game/worldStore';
+import { areHintsSeen, isTutorialDone, markHintsSeen, markTutorialDone } from '../game/tutorial';
 
 export interface SettingsRemote {
   getAccountSettings: typeof api.getAccountSettings;
@@ -10,8 +11,11 @@ export interface SettingsRemote {
 export class SettingsSync {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pending: ClientSettings | null = null;
+  private pendingState: AccountStatePatch = {};
   private inFlight: Promise<void> | null = null;
   private equipped: Record<string, string> = {};
+  /** Пока аккаунт не загружен, список надетого неизвестен: отправить пустой — значит раздеть персонажа. */
+  private equippedKnown = false;
   private sessionGeneration = 0;
 
   constructor(
@@ -29,6 +33,7 @@ export class SettingsSync {
     try {
       const result = await this.remote.getAccountSettings();
       if (generation !== this.sessionGeneration) return loadSettings();
+      if (result.success) this.equippedKnown = true;
       if (result.success && result.settings) {
         const merged: ClientSettings = {
           quality: result.settings.quality,
@@ -39,6 +44,7 @@ export class SettingsSync {
         this.equipped = { ...result.settings.equippedCosmetics };
         saveSettings(merged);
         worldStore.setEquippedCosmetics(this.equipped);
+        this.applyAccountState(result.settings);
         this.applyLocal(merged);
         return merged;
       }
@@ -54,6 +60,25 @@ export class SettingsSync {
   schedulePush(settings: ClientSettings): void {
     saveSettings(settings);
     this.pending = { ...settings };
+    this.scheduleFlush();
+  }
+
+  /** Сохраняет в аккаунт панель заклинаний и отметки об обучении. */
+  pushAccountState(patch: AccountStatePatch): void {
+    this.pendingState = { ...this.pendingState, ...patch };
+    this.scheduleFlush();
+  }
+
+  private applyAccountState(remote: AccountSettingsDto): void {
+    worldStore.applyAccountSpellBar(remote.spellBar ?? null);
+    // Отметки только ставятся: локальные из старых версий клиента уходят в аккаунт.
+    if (remote.tutorialDone) markTutorialDone();
+    else if (isTutorialDone()) this.pushAccountState({ tutorialDone: true });
+    if (remote.hintsSeen) markHintsSeen();
+    else if (areHintsSeen()) this.pushAccountState({ hintsSeen: true });
+  }
+
+  private scheduleFlush(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -72,6 +97,7 @@ export class SettingsSync {
         throw new ApiError(400, result.message || 'Не удалось сохранить косметику.');
       }
       this.equipped = { ...result.settings.equippedCosmetics };
+      this.equippedKnown = true;
       worldStore.setEquippedCosmetics(this.equipped);
     } catch (error) {
       this.equipped = previous;
@@ -86,14 +112,23 @@ export class SettingsSync {
       this.timer = null;
     }
     if (this.inFlight) await this.inFlight;
-    const next = this.pending;
+    const state = this.pendingState;
+    const hasState = Object.keys(state).length > 0;
+    const next = this.pending ?? (hasState ? loadSettings() : null);
     this.pending = null;
+    this.pendingState = {};
     if (!next) return;
+    const generation = this.sessionGeneration;
+    const equipped = this.equippedKnown ? this.equipped : null;
     this.inFlight = (async () => {
       try {
-        await this.remote.putAccountSettings(next, this.equipped);
+        const result = hasState
+          ? await this.remote.putAccountSettings(next, equipped, state)
+          : await this.remote.putAccountSettings(next, equipped);
+        if (!result.success) this.restoreState(state, generation);
       } catch {
         // Keep localStorage cache; the next change or login will retry.
+        this.restoreState(state, generation);
       }
     })();
     try {
@@ -103,12 +138,20 @@ export class SettingsSync {
     }
   }
 
+  /** Несохранённое состояние уйдёт со следующей записью; более новые правки главнее. */
+  private restoreState(state: AccountStatePatch, generation: number): void {
+    if (generation !== this.sessionGeneration) return;
+    this.pendingState = { ...state, ...this.pendingState };
+  }
+
   reset(): void {
     this.sessionGeneration += 1;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.pending = null;
+    this.pendingState = {};
     this.equipped = {};
+    this.equippedKnown = false;
     worldStore.setEquippedCosmetics({});
   }
 }

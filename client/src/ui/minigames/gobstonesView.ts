@@ -278,7 +278,7 @@ export class GobstonesView implements MinigameViewHandle {
     }
 
     if (state.phase === 'waiting') {
-      this.drawOverlay('Ожидание второго игрока…', 'Передайте ID стола другу или нажмите «Отмена ожидания» внизу.');
+      this.drawOverlay('Ожидание второго игрока…', 'Скопируйте ID стола внизу и передайте другу.');
     } else if (state.phase === 'finished' && state.result) {
       const r = state.result;
       this.drawOverlay(

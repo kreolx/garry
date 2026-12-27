@@ -245,7 +245,9 @@ export class Hud {
 
     this.toastStack = el('div', 'toast-stack');
 
-    hud.append(topLeft, topRight, this.effectsBox, quickbar, bottom, this.promptBox, this.toastStack);
+    // The prompt shares the quickbar column so the spell bar can never cover it.
+    quickbar.prepend(this.promptBox);
+    hud.append(topLeft, topRight, this.effectsBox, quickbar, bottom, this.toastStack);
     this.root.append(hud);
     if (this.actions.paymentsLabel) {
       this.setPayments(this.actions.paymentsLabel, this.actions.paymentsTestId);

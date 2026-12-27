@@ -414,6 +414,11 @@ export class MinigamesHub {
 
     if (parsed?.phase === 'waiting') {
       this.footer.append(el('span', 'hint', 'Взнос возвращается или не списывается повторно при отмене ожидания.'));
+      const tableId = parsed.matchId;
+      const copyBtn = button('📋 Скопировать ID стола', 'btn', () => { void this.copyTableId(tableId); });
+      copyBtn.title = tableId;
+      copyBtn.dataset.testid = 'minigame-copy-table';
+      this.footer.append(copyBtn);
       this.footer.append(button('← В лобби', 'btn btn--ghost', () => this.renderHub()));
       const leaveBtn = button(this.leavePending ? 'Отмена…' : '✕ Отмена ожидания', 'btn btn--danger', () => {
         void this.cancelWaiting();
@@ -453,6 +458,15 @@ export class MinigamesHub {
         rematchBtn.dataset.testid = 'minigame-rematch-accept';
         this.footer.append(rematchBtn);
       }
+    }
+  }
+
+  private async copyTableId(tableId: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(tableId);
+      worldStore.emit('notice', { message: 'ID стола скопирован. Друг вставляет его в поле «ID стола».', tone: 'success' });
+    } catch {
+      worldStore.emit('notice', { message: `ID стола: ${tableId}`, tone: 'info' });
     }
   }
 

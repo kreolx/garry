@@ -1,4 +1,4 @@
-import { test, expect, openPlayer, getDiag, walkTo, grantViaUi, openShopViaBarkeeper } from './helpers';
+import { test, expect, openPlayer, getDiag, walkTo, grantViaUi, openShop } from './helpers';
 
 test.describe('Регрессии аудита клиента (запуск после завершения soak)', () => {
   test('R1: одиночный клик даёт один снежок, удержание ЛКМ ограничено cooldown 550мс без fatal rate limit', async ({ browser, consoleGuard }) => {
@@ -22,18 +22,21 @@ test.describe('Регрессии аудита клиента (запуск по
       await a.page.waitForTimeout(400);
       const beforeHold = BigInt((await getDiag(a.page)).self.snowballsThrown);
       await a.page.mouse.move(x + 40, y - 30);
+      const holdStartedAt = Date.now();
       await a.page.mouse.down();
       for (let i = 0; i < 6; i += 1) {
         await a.page.mouse.move(x + 40 + i * 8, y - 30, { steps: 2 });
         await a.page.waitForTimeout(280);
       }
       await a.page.mouse.up();
+      const holdMs = Date.now() - holdStartedAt;
       await a.page.waitForTimeout(350);
 
       const diag = await getDiag(a.page);
       const holdThrows = BigInt(diag.self.snowballsThrown) - beforeHold;
       expect(holdThrows).toBeGreaterThanOrEqual(2n);
-      expect(holdThrows).toBeLessThanOrEqual(4n);
+      // Предел считаем по фактическому удержанию: на медленной машине оно длиннее номинальных 1,7 с.
+      expect(holdThrows).toBeLessThanOrEqual(BigInt(Math.floor(holdMs / 550) + 1));
       expect(diag.status).toBe('connected');
       expect(diag.lastError?.fatal ?? false).toBe(false);
       expect(diag.scene?.input?.mouseThrowHeld).toBe(false);
@@ -46,7 +49,7 @@ test.describe('Регрессии аудита клиента (запуск по
     const a = await openPlayer(browser, consoleGuard, { name: 'Идемпотент' });
     try {
       await a.page.bringToFront();
-      await openShopViaBarkeeper(a.page);
+      await openShop(a.page);
       await expect(a.page.getByTestId('shop-buy-butterbeer')).toBeVisible();
 
       await a.page.getByTestId('shop-qty-butterbeer').fill('1');
@@ -56,7 +59,7 @@ test.describe('Регрессии аудита клиента (запуск по
       await a.page.keyboard.press('Escape');
       await grantViaUi(a.page, 30, 0);
 
-      await openShopViaBarkeeper(a.page);
+      await openShop(a.page);
       await a.page.getByTestId('shop-qty-butterbeer').fill('2');
       await a.page.getByTestId('shop-buy-butterbeer').click();
       await expect(a.page.getByTestId('toast').filter({ hasText: 'Куплено: Сливочное пиво ×2' }).first()).toBeVisible();

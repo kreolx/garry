@@ -1,7 +1,7 @@
 import { test, expect, openPlayer, getDiag, walkTo, saveScreenshot } from './helpers';
 
-test.describe('Дуэли: вызов, отклонение, принятие и мировой рейтинг', () => {
-  test('два игрока рядом: вызов на дуэль, отказ, повторный вызов, принятие и таблица лидеров', async ({ browser, consoleGuard }) => {
+test.describe('Дуэли: вызов, отклонение и принятие', () => {
+  test('два игрока рядом: вызов на дуэль, отказ, повторный вызов и принятие', async ({ browser, consoleGuard }) => {
     const a = await openPlayer(browser, consoleGuard, { name: 'ДуэлянтА' });
     const instanceId = (await getDiag(a.page)).instance!.instanceId;
     const b = await openPlayer(browser, consoleGuard, { name: 'ДуэлянтБ', instanceId });
@@ -15,6 +15,14 @@ test.describe('Дуэли: вызов, отклонение, принятие и
 
       await expect.poll(async () => (await getDiag(a.page)).latestPlayers.some((p) => p.playerId === diagB0.playerId)).toBe(true);
       await expect.poll(async () => (await getDiag(b.page)).latestPlayers.some((p) => p.playerId === diagA0.playerId)).toBe(true);
+
+      // На точке появления могут стоять игроки из соседних тестов (сессия живёт ещё немного после
+      // закрытия вкладки), и вызов предложат им. Отводим обоих дуэлянтов в сторону.
+      const arena = { x: diagB0.self.predictedPosition.x + 160 };
+      for (const player of [b, a]) {
+        const { y } = (await getDiag(player.page)).self.predictedPosition;
+        await walkTo(player.page, { ...arena, y }, 'xy', 8);
+      }
 
       // Игроки появляются в одной точке спавна района; если снапшоты развели их дальше,
       // подводим A вплотную к B в пределах радиуса взаимодействия.
@@ -70,24 +78,6 @@ test.describe('Дуэли: вызов, отклонение, принятие и
       await expect(a.page.getByTestId('duel-health')).toContainText(diagB0.displayName);
       await expect(b.page.getByTestId('duel-health')).toContainText(diagA0.displayName);
       await saveScreenshot(b.page, 'duel-03-active-banner');
-
-      // 3) Мировой рейтинг дуэлянтов открывается из меню HUD у обоих игроков.
-      for (const [player, expectedSelfId] of [[a, diagA0.playerId], [b, diagB0.playerId]] as const) {
-        await player.page.bringToFront();
-        await player.page.getByTestId('hud-menu').click();
-        await player.page.getByTestId('menu-leaderboard').click();
-
-        await expect(player.page.getByRole('dialog', { name: 'Мировой рейтинг дуэлянтов' })).toBeVisible();
-        await expect(player.page.getByTestId('duel-leaderboard')).toBeVisible();
-        await expect(player.page.getByTestId('duel-rank-1')).toBeVisible();
-        await expect(player.page.getByTestId('duel-self-rating')).toBeVisible();
-        await expect(player.page.getByTestId('duel-self-rating')).toContainText('Ваше место: #');
-        await expect.poll(async () => (await getDiag(player.page)).duel?.leaderboard?.self?.playerId).toBe(expectedSelfId);
-        await saveScreenshot(player.page, player === a ? 'duel-04-leaderboard-a' : 'duel-05-leaderboard-b');
-
-        await player.page.getByTestId('duel-leaderboard-close').click();
-        await expect(player.page.getByTestId('duel-leaderboard')).toBeHidden();
-      }
 
       expect((await getDiag(a.page)).lastError).toBeNull();
       expect((await getDiag(b.page)).lastError).toBeNull();

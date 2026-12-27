@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import './ui/styles.css';
 import { AudioManager } from './audio/audio';
 import { worldStore } from './game/worldStore';
+import { getDiagnostics, registerSceneDiagnosticsProvider } from './game/diagnostics';
 import { realtimeClient } from './net/connection';
 import { api } from './net/http';
 import type { AuthConfigDto, PlayerProfileDto, SessionInfo } from './net/http';
@@ -15,7 +16,7 @@ import { DevMockModal } from './ui/devMockModal';
 import { VkVotesModal } from './ui/vkVotesModal';
 import { YooKassaModal } from './ui/yooKassaModal';
 import { clear, isButtonClickTarget } from './ui/dom';
-import { installAutoFullscreenOnFirstGesture, registerServiceWorker } from './ui/fullscreen';
+import { installAutoFullscreenOnFirstGesture, registerServiceWorker, setLandscapeRequired } from './ui/fullscreen';
 import { installScreenWakeLock } from './ui/wakeLock';
 import { Hud } from './ui/hud';
 import { MenuModal } from './ui/menuModal';
@@ -67,6 +68,7 @@ class HogsmeadeApp {
   private mapModal: MapModal | null = null;
   private authScreen: AuthScreen | null = null;
   private gameGeneration = 0;
+  private accountStateReady: Promise<void> = Promise.resolve();
   private hudTimer = 0;
   private splashHideTimer = 0;
   private unsubscribeFirstChunk: (() => void) | null = null;
@@ -95,8 +97,14 @@ class HogsmeadeApp {
     this.splash = splash;
 
     window.addEventListener('keydown', this.onGlobalKeyDown, true);
+    worldStore.on('spell-bar-edited', ({ spellBar }) => this.settingsSync.pushAccountState({ spellBar }));
     window.addEventListener('touchstart', () => this.enableTouchControls(), { passive: true });
     window.addEventListener('beforeunload', () => realtimeClient.disconnect());
+    // Не ждём debounce, если вкладку сворачивают или закрывают: иначе последняя правка панели потеряется.
+    window.addEventListener('pagehide', () => void this.settingsSync.flush());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') void this.settingsSync.flush();
+    });
     document.addEventListener('pointerdown', () => this.audio.unlock(), { once: true, capture: true });
     document.addEventListener('click', this.onGlobalClick, true);
   }
@@ -176,6 +184,8 @@ class HogsmeadeApp {
     clear(this.uiRoot);
     worldStore.preferredInstanceId = auth.preferredInstanceId;
     worldStore.displayName = auth.displayName;
+    // Вход и создание персонажа работают в любой ориентации; альбомная нужна только игре.
+    setLandscapeRequired(true);
 
     const hudRoot = document.createElement('div');
     const touchRoot = document.createElement('div');
@@ -205,6 +215,7 @@ class HogsmeadeApp {
           () => this.economyModal?.open('shop'),
           () => {
             markTutorialDone();
+            this.settingsSync.pushAccountState({ tutorialDone: true });
             const tutorialScene = scene as WorldScene & { completeTutorialNpc?: () => void };
             tutorialScene.completeTutorialNpc?.();
           },
@@ -222,12 +233,16 @@ class HogsmeadeApp {
         if (this.isTouch) {
           this.enableTouchControls();
         }
-        if (!isTutorialDone()) {
-          const tutorialScene = scene as WorldScene & { spawnTutorialNpc?: () => void };
-          tutorialScene.spawnTutorialNpc?.();
-          this.scheduleTutorialDialogue();
-        }
-        this.scheduleOnboardingHints(modalRoot);
+        // Отметки об обучении хранятся в аккаунте: ждём их, чтобы не показывать обучение повторно на новом устройстве.
+        void this.accountStateReady.then(() => {
+          if (this.gameGeneration !== generation || this.worldScene !== scene) return;
+          if (!isTutorialDone()) {
+            const tutorialScene = scene as WorldScene & { spawnTutorialNpc?: () => void };
+            tutorialScene.spawnTutorialNpc?.();
+            this.scheduleTutorialDialogue();
+          }
+          this.scheduleOnboardingHints(modalRoot);
+        });
         this.clearSplashWait();
         if (realtimeClient.chunkCache.size > 0) {
           this.hideBootSplash();
@@ -275,6 +290,9 @@ class HogsmeadeApp {
     hud.mount();
     hud.setTouchMode(this.isTouch);
 
+    if (import.meta.env.DEV) {
+      registerSceneDiagnosticsProvider(() => this.worldScene?.getSceneDiagnostics() ?? {});
+    }
     this.phaserGame = new Phaser.Game(createPhaserGameConfig(
       this.gameContainer,
       this.settings,
@@ -285,7 +303,7 @@ class HogsmeadeApp {
     this.hudTimer = window.setInterval(() => this.hud?.update(), 250);
 
     // Noncritical remote calls never block rendering or the realtime connection.
-    void this.settingsSync.loadAfterLogin().catch(() => undefined);
+    this.accountStateReady = this.settingsSync.loadAfterLogin().then(() => undefined, () => undefined);
 
     void api.getWallet()
       .then((wallet) => {
@@ -380,7 +398,10 @@ class HogsmeadeApp {
         return;
       }
       if (!modalRoot.isConnected) return;
-      this.onboardingHints = new OnboardingHints(modalRoot, hints, () => markHintsSeen());
+      this.onboardingHints = new OnboardingHints(modalRoot, hints, () => {
+        markHintsSeen();
+        this.settingsSync.pushAccountState({ hintsSeen: true });
+      });
       this.onboardingHints.start();
     }, 600);
   }
@@ -405,7 +426,7 @@ class HogsmeadeApp {
   }
 
   private handleEscape(): void {
-    if (this.progressionModal?.isOpen) return;
+    if (this.progressionModal?.isOpen) { this.progressionModal.postpone(); return; }
     if (this.duelPanel?.closeTopModal()) return;
     if (this.minigames?.isOpen) { this.minigames.close(); return; }
     if (this.mapModal?.isOpen) { this.mapModal.close(); return; }
@@ -454,6 +475,8 @@ class HogsmeadeApp {
 
   private teardownGame(): void {
     this.gameGeneration += 1;
+    if (import.meta.env.DEV) registerSceneDiagnosticsProvider(null);
+    setLandscapeRequired(false);
     this.clearSplashWait();
     if (this.hudTimer) {
       clearInterval(this.hudTimer);
@@ -492,6 +515,7 @@ class HogsmeadeApp {
     this.progressionModal = null;
     worldStore.selfState = null;
     worldStore.resetProgression();
+    worldStore.resetSpellBar();
     this.dialogue?.destroy();
     this.touchControls?.destroy();
     this.hud?.destroy();
@@ -512,6 +536,15 @@ function emptyAuthConfig(): AuthConfigDto {
     phoneAuthEnabled: false,
     passwordAuthEnabled: false,
     captchaRequired: false,
+  };
+}
+
+// Только dev-сервер Vite (e2e и локальная отладка): в production-сборку хук не попадает.
+if (import.meta.env.DEV) {
+  (window as unknown as Record<string, unknown>).__hogsmeade = {
+    worldStore,
+    realtimeClient,
+    getDiagnostics,
   };
 }
 

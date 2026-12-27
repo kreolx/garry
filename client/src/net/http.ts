@@ -112,6 +112,16 @@ export interface AccountSettingsDto {
   mute: boolean;
   volume: number;
   equippedCosmetics: Record<string, string>;
+  spellBar?: string[] | null;
+  tutorialDone?: boolean;
+  hintsSeen?: boolean;
+}
+
+/** Игровое состояние аккаунта: в PUT уходят только изменённые поля, остальные сервер сохраняет. */
+export interface AccountStatePatch {
+  spellBar?: string[];
+  tutorialDone?: true;
+  hintsSeen?: true;
 }
 
 export interface AccountSettingsResultDto {
@@ -552,6 +562,9 @@ function normalizeAccountSettingsResult(raw: AccountSettingsResultDto): AccountS
       mute: Boolean(s.mute),
       volume: Math.min(1, Math.max(0, Number(s.volume ?? 0.7))),
       equippedCosmetics: { ...(s.equippedCosmetics ?? {}) },
+      spellBar: Array.isArray(s.spellBar) ? s.spellBar.map((id) => (typeof id === 'string' ? id : '')) : null,
+      tutorialDone: s.tutorialDone === true,
+      hintsSeen: s.hintsSeen === true,
     },
   };
 }
@@ -738,15 +751,23 @@ export const api = {
     return normalizeAccountSettingsResult(raw);
   },
 
-  async putAccountSettings(settings: ClientSettings, equippedCosmetics: Record<string, string>): Promise<AccountSettingsResultDto> {
+  async putAccountSettings(
+    settings: ClientSettings,
+    // null — оставить надетое как есть.
+    equippedCosmetics: Record<string, string> | null,
+    accountState: AccountStatePatch = {},
+  ): Promise<AccountSettingsResultDto> {
     const raw = await requestJson<AccountSettingsResultDto>('/api/account/settings', {
       method: 'PUT',
+      // Запрос должен дойти, даже если страница закрывается.
+      keepalive: true,
       body: JSON.stringify({
         quality: settings.quality,
         reducedMotion: settings.reducedMotion,
         mute: settings.muted,
         volume: settings.volume,
         equippedCosmetics,
+        ...accountState,
       }),
     });
     return normalizeAccountSettingsResult(raw);

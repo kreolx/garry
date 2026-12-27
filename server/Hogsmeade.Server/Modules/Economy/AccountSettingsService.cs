@@ -10,7 +10,10 @@ public sealed record AccountSettingsDto(
     bool ReducedMotion,
     bool Mute,
     double Volume,
-    Dictionary<string, string> EquippedCosmetics);
+    Dictionary<string, string> EquippedCosmetics,
+    string[]? SpellBar = null,
+    bool TutorialDone = false,
+    bool HintsSeen = false);
 
 public sealed record UpdateAccountSettingsRequestDto(
     string? Quality,
@@ -18,7 +21,10 @@ public sealed record UpdateAccountSettingsRequestDto(
     bool? Mute,
     bool? Muted,
     double? Volume,
-    Dictionary<string, string>? EquippedCosmetics);
+    Dictionary<string, string>? EquippedCosmetics,
+    string[]? SpellBar = null,
+    bool? TutorialDone = null,
+    bool? HintsSeen = null);
 
 public sealed record AccountSettingsResultDto(
     bool Success,
@@ -41,6 +47,8 @@ public sealed class AccountSettingsService(
     public const int MaxSettingsJsonLength = 4096;
     public const int MaxEquippedCosmeticsJsonLength = 2048;
     public const int MaxEquippedSlots = 8;
+    public const int SpellBarSize = 6;
+    public const int MaxSpellIdLength = 64;
     public const int MaxRequestBodyBytes = 16_384;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -91,6 +99,11 @@ public sealed class AccountSettingsService(
         if (!double.IsFinite(volume) || volume < 0 || volume > 1)
         {
             return Invalid("Параметр volume должен быть конечным числом от 0 до 1.");
+        }
+
+        if (request.SpellBar is not null && !IsValidSpellBar(request.SpellBar))
+        {
+            return Invalid("Некорректная панель заклинаний.");
         }
 
         var existing = ParseSnapshot(await store.GetAsync(playerId, cancellationToken));
@@ -144,7 +157,15 @@ public sealed class AccountSettingsService(
         }
 
         var sanitizedSettings = JsonSerializer.Serialize(
-            new StoredSettings(quality, request.ReducedMotion.Value, mute.Value, Math.Round(volume, 4)),
+            new StoredSettings(
+                quality,
+                request.ReducedMotion.Value,
+                mute.Value,
+                Math.Round(volume, 4),
+                request.SpellBar ?? existing.SpellBar,
+                // Отметки об обучении только ставятся: старый клиент не может их сбросить.
+                existing.TutorialDone || request.TutorialDone == true ? true : null,
+                existing.HintsSeen || request.HintsSeen == true ? true : null),
             JsonOptions);
         var sanitizedEquipped = JsonSerializer.Serialize(equipped, JsonOptions);
 
@@ -180,6 +201,9 @@ public sealed class AccountSettingsService(
         var reducedMotion = false;
         var mute = false;
         var volume = 0.7;
+        string[]? spellBar = null;
+        var tutorialDone = false;
+        var hintsSeen = false;
 
         try
         {
@@ -211,6 +235,17 @@ public sealed class AccountSettingsService(
                 {
                     volume = Math.Round(parsedVolume, 4);
                 }
+
+                if (root.TryGetProperty("spellBar", out var bar) && bar.ValueKind == JsonValueKind.Array)
+                {
+                    var parsedBar = bar.EnumerateArray()
+                        .Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : string.Empty)
+                        .ToArray();
+                    spellBar = IsValidSpellBar(parsedBar) ? parsedBar : null;
+                }
+
+                tutorialDone = root.TryGetProperty("tutorialDone", out var td) && td.ValueKind == JsonValueKind.True;
+                hintsSeen = root.TryGetProperty("hintsSeen", out var hs) && hs.ValueKind == JsonValueKind.True;
             }
         }
         catch (JsonException)
@@ -244,8 +279,15 @@ public sealed class AccountSettingsService(
         {
         }
 
-        return new AccountSettingsDto(quality, reducedMotion, mute, volume, equipped);
+        return new AccountSettingsDto(quality, reducedMotion, mute, volume, equipped, spellBar, tutorialDone, hintsSeen);
     }
+
+    /// <summary>Идентификатор заклинания или пустая строка в каждом слоте; изучено ли оно, проверяет клиент и само применение.</summary>
+    private static bool IsValidSpellBar(string?[] spellBar) =>
+        spellBar.Length <= SpellBarSize
+        && spellBar.All(id => id is not null
+            && id.Length <= MaxSpellIdLength
+            && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'));
 
     private static AccountSettingsResultDto Invalid(string message) =>
         new(false, ErrorCode.InvalidPayload, null, message);
@@ -254,5 +296,8 @@ public sealed class AccountSettingsService(
         [property: JsonPropertyName("quality")] string Quality,
         [property: JsonPropertyName("reducedMotion")] bool ReducedMotion,
         [property: JsonPropertyName("mute")] bool Mute,
-        [property: JsonPropertyName("volume")] double Volume);
+        [property: JsonPropertyName("volume")] double Volume,
+        [property: JsonPropertyName("spellBar"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? SpellBar,
+        [property: JsonPropertyName("tutorialDone"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TutorialDone,
+        [property: JsonPropertyName("hintsSeen"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HintsSeen);
 }

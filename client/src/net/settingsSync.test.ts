@@ -123,4 +123,61 @@ describe('SettingsSync', () => {
     await expect(sync.setEquippedCosmetics({ robe_color: 'festive_robe' }, settings)).rejects.toThrow('Not owned');
     expect(worldStore.equippedCosmetics).toEqual({ accessory_id: 'scarf_frost_knit' });
   });
+
+  describe('account state', () => {
+    const ok = { success: true, errorCode: ErrorCode.UNSPECIFIED };
+    const base = { quality: 'high' as const, reducedMotion: false, mute: false, volume: 0.7, equippedCosmetics: {} };
+
+    it('applies the account spell bar and tutorial marks on a new device without writing back', async () => {
+      const put = vi.fn(async () => ok);
+      const apply = vi.spyOn(worldStore, 'applyAccountSpellBar').mockImplementation(() => {});
+      const sync = new SettingsSync(() => {}, {
+        getAccountSettings: async () => ({ ...ok, settings: { ...base, spellBar: ['light'], tutorialDone: true, hintsSeen: true } }),
+        putAccountSettings: put,
+      });
+      await sync.loadAfterLogin();
+      await vi.runAllTimersAsync();
+
+      expect(apply).toHaveBeenCalledWith(['light']);
+      expect(localStorage.getItem('hogsmeade.tutorialDone')).toBe('1');
+      expect(localStorage.getItem('hogsmeade.hintsSeen')).toBe('1');
+      expect(put).not.toHaveBeenCalled();
+    });
+
+    it('applies the account state even if the game scene cannot take the settings yet', async () => {
+      vi.spyOn(worldStore, 'applyAccountSpellBar').mockImplementation(() => {});
+      const sync = new SettingsSync(() => { throw new Error('scene is not created'); }, {
+        getAccountSettings: async () => ({ ...ok, settings: { ...base, spellBar: ['light'], tutorialDone: true } }),
+        putAccountSettings: vi.fn(async () => ok),
+      });
+      await sync.loadAfterLogin();
+      expect(worldStore.applyAccountSpellBar).toHaveBeenCalledWith(['light']);
+      expect(localStorage.getItem('hogsmeade.tutorialDone')).toBe('1');
+    });
+
+    it('uploads marks kept only in this browser', async () => {
+      localStorage.setItem('hogsmeade.tutorialDone', '1');
+      const put = vi.fn(async () => ok);
+      const sync = new SettingsSync(() => {}, {
+        getAccountSettings: async () => ({ ...ok, settings: base }),
+        putAccountSettings: put,
+      });
+      await sync.loadAfterLogin();
+      await vi.runAllTimersAsync();
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(put).toHaveBeenCalledWith(expect.anything(), {}, { tutorialDone: true });
+    });
+
+    it('keeps a failed change for the next write, lets a newer one win and never undresses before the account is loaded', async () => {
+      const put = vi.fn().mockRejectedValueOnce(new ApiError(0, 'offline')).mockResolvedValue(ok);
+      const sync = new SettingsSync(() => {}, { getAccountSettings: vi.fn(), putAccountSettings: put });
+      sync.pushAccountState({ spellBar: ['a'], hintsSeen: true });
+      await sync.flush();
+      sync.pushAccountState({ spellBar: ['b'] });
+      await sync.flush();
+      expect(put).toHaveBeenLastCalledWith(expect.anything(), null, { spellBar: ['b'], hintsSeen: true });
+      await sync.flush();
+      expect(put).toHaveBeenCalledTimes(2);
+    });
+  });
 });

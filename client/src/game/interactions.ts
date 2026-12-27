@@ -8,6 +8,27 @@ export interface BarInteractionResult {
   label: string;
 }
 
+/**
+ * Picks what the interact key acts on: the nearest door, NPC or loot. A duel
+ * challenge is only offered when nothing else is in reach, otherwise a player
+ * standing nearby would steal the key from the loot under your feet.
+ */
+export function pickInteractionTarget<T extends { type: string }>(
+  candidates: ReadonlyArray<{ target: T; dist: number }>,
+): T | null {
+  let best: { target: T; dist: number } | null = null;
+  for (const candidate of candidates) {
+    if (best) {
+      const bestIsPlayer = best.target.type === 'player';
+      const candidateIsPlayer = candidate.target.type === 'player';
+      if (candidateIsPlayer && !bestIsPlayer) continue;
+      if (candidateIsPlayer === bestIsPlayer && candidate.dist >= best.dist) continue;
+    }
+    best = candidate;
+  }
+  return best?.target ?? null;
+}
+
 export function resolveBarInteraction(
   playerPos: Vec2Like,
   interior: Pick<InteriorDescriptor, 'npcs'>,

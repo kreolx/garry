@@ -92,6 +92,8 @@ export interface WorldEvents {
   progression: ProgressionState | null;
   'magic-selection': { spellId: string };
   'spell-bar': { spellBar: string[] };
+  /** Панель изменил сам игрок (или её нужно впервые сохранить в аккаунт). */
+  'spell-bar-edited': { spellBar: string[] };
   'spell-cooldown': { spellId: string };
   'spell-effect': SpellEffect;
   purchase: PurchaseResult;
@@ -162,6 +164,10 @@ export class WorldStore {
   instanceNotice = '';
 
   private spellBarLoaded = false;
+  private spellBarFromLocal = false;
+  private spellBarEdited = false;
+  /** undefined — ответ сервера ещё не получен, null — в аккаунте панели нет. */
+  private accountSpellBar: string[] | null | undefined = undefined;
 
   private readonly listeners: { [K in keyof WorldEvents]: Set<(payload: WorldEvents[K]) => void> } = {
     status: new Set(),
@@ -177,6 +183,7 @@ export class WorldStore {
     progression: new Set(),
     'magic-selection': new Set(),
     'spell-bar': new Set(),
+    'spell-bar-edited': new Set(),
     'spell-cooldown': new Set(),
     'spell-effect': new Set(),
     purchase: new Set(),
@@ -314,14 +321,12 @@ export class WorldStore {
     if (this.spellBarLoaded) return;
     this.spellBarLoaded = true;
     this.magic = magic;
-    const learned = new Set(magic.spells.filter((spell) => spell.learned).map((spell) => spell.spellId));
-    const saved = this.readSavedSpellBar();
-    const next = new Array<string>(this.SPELL_BAR_SIZE).fill('');
+    const local = this.accountSpellBar ? null : this.readSavedSpellBar();
+    const saved = this.accountSpellBar ?? local;
+    this.spellBarFromLocal = local !== null;
+    let next = new Array<string>(this.SPELL_BAR_SIZE).fill('');
     if (saved) {
-      for (let i = 0; i < Math.min(saved.length, this.SPELL_BAR_SIZE); i += 1) {
-        const spellId = saved[i];
-        if (spellId && learned.has(spellId)) next[i] = spellId;
-      }
+      next = this.sanitizeSpellBar(saved);
     } else {
       const auto = magic.spells.filter((spell) => spell.learned).slice(0, this.SPELL_BAR_SIZE);
       for (let i = 0; i < auto.length; i += 1) {
@@ -331,6 +336,44 @@ export class WorldStore {
     this.spellBar = next;
     this.persistSpellBar();
     this.emitSpellBar();
+    this.migrateLocalSpellBar();
+  }
+
+  /**
+   * Панель из аккаунта главнее локальной копии, если игрок не успел изменить её в этой сессии.
+   * null — в аккаунте её ещё нет: тогда туда уходит панель, сохранённая раньше в этом браузере.
+   */
+  applyAccountSpellBar(spellBar: string[] | null): void {
+    this.accountSpellBar = spellBar;
+    if (!this.spellBarLoaded || this.spellBarEdited) return;
+    if (!spellBar) {
+      this.migrateLocalSpellBar();
+      return;
+    }
+    this.spellBar = this.sanitizeSpellBar(spellBar);
+    this.persistSpellBar();
+    this.emitSpellBar();
+  }
+
+  resetSpellBar(): void {
+    this.spellBarLoaded = false;
+    this.spellBarFromLocal = false;
+    this.spellBarEdited = false;
+    this.accountSpellBar = undefined;
+    this.spellBar = new Array<string>(this.SPELL_BAR_SIZE).fill('');
+  }
+
+  private migrateLocalSpellBar(): void {
+    if (this.accountSpellBar !== null || !this.spellBarFromLocal || this.spellBarEdited) return;
+    this.spellBarFromLocal = false;
+    this.emit('spell-bar-edited', { spellBar: [...this.spellBar] });
+  }
+
+  private sanitizeSpellBar(source: readonly string[]): string[] {
+    return Array.from({ length: this.SPELL_BAR_SIZE }, (_, index) => {
+      const spellId = source[index];
+      return spellId && this.isLearnedSpell(spellId) ? spellId : '';
+    });
   }
 
   setBarSlot(index: number, spellId: string): void {
@@ -373,8 +416,10 @@ export class WorldStore {
   }
 
   private commitSpellBar(): void {
+    this.spellBarEdited = true;
     this.persistSpellBar();
     this.emitSpellBar();
+    this.emit('spell-bar-edited', { spellBar: [...this.spellBar] });
   }
 
   private emitSpellBar(): void {

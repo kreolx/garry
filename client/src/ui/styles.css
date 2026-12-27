@@ -219,7 +219,7 @@ body {
   to { transform: rotate(360deg); }
 }
 
-/* Portrait orientation gate (touch devices only) */
+/* Portrait orientation gate (touch devices, only while the game itself is open) */
 .orientation-gate {
   display: none;
   position: fixed;
@@ -276,7 +276,7 @@ body {
 }
 
 @media (orientation: portrait) {
-  html.touch-device .orientation-gate {
+  html.touch-device.game-active .orientation-gate {
     display: flex;
   }
 }
@@ -1048,10 +1048,6 @@ html.touch-device .hud-experience__track {
 }
 
 .hud-prompt {
-  position: absolute;
-  left: 50%;
-  bottom: calc(78px + var(--safe-bottom));
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1080,7 +1076,7 @@ html.touch-device .hud-experience__track {
 
 .toast-stack {
   position: absolute;
-  bottom: calc(180px + var(--safe-bottom));
+  bottom: calc(236px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1409,6 +1405,15 @@ html.touch-device .hud-experience__track {
 }
 
 /* Progression level-up spell choice */
+.progression-badge {
+  position: absolute;
+  top: calc(64px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  pointer-events: auto;
+}
+
 .progression-backdrop {
   animation: progression-fade-in 430ms ease-out both;
 }
@@ -2357,12 +2362,11 @@ html.touch-device .hud-experience__track {
     grid-template-columns: 1fr;
   }
   .hud-prompt {
-    bottom: calc(136px + var(--safe-bottom));
     font-size: 12px;
     padding: 8px 12px;
   }
   .toast-stack {
-    bottom: calc(180px + var(--safe-bottom));
+    bottom: calc(236px + var(--safe-bottom));
   }
 }
 
@@ -2660,8 +2664,6 @@ html.touch-device .hud-experience__track {
   }
 
   .hud-prompt {
-    bottom: calc(58px + var(--safe-bottom));
-    left: 50%;
     max-width: clamp(150px, calc(100vw - 452px - var(--safe-left) - var(--safe-right)), 300px);
     flex-wrap: wrap;
     justify-content: center;

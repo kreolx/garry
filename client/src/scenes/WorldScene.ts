@@ -16,7 +16,7 @@ import { chunkFromWorld, chunkKey, vec2OrZero } from '../game/math';
 import { computeChunkBounds, resolveChunkRequestCenter, shouldSnapCamera, type CachedChunk, type SnowTileRef } from '../game/chunkCache';
 import { isPlayableChunk } from '../game/worldTopology';
 import { GUIDE_NPC, GUIDE_ROLE } from '../game/tutorial';
-import { resolveBarInteraction } from '../game/interactions';
+import { pickInteractionTarget, resolveBarInteraction } from '../game/interactions';
 import { WORLD_FLAKE_DEPTH, WORLD_OVERLAY_DEPTH, worldDepth } from '../game/renderDepth';
 import { ObjectPool } from '../game/pools';
 import { GameInputController } from '../game/input';
@@ -444,12 +444,78 @@ export class WorldScene extends Phaser.Scene {
     return this.inputController;
   }
 
+  getSceneDiagnostics(): Record<string, unknown> {
+    const cam = this.cameras?.main;
+    const pointer = this.input?.activePointer;
+    const rendererInfo = this.registry?.get(RENDERER_INFO_REGISTRY_KEY) as RendererInfo | undefined;
+    const renderer = this.game?.renderer;
+    const liveRendererType = renderer?.type;
+    const rendererType = liveRendererType === Phaser.WEBGL
+      ? 'webgl'
+      : liveRendererType === Phaser.CANVAS
+        ? 'canvas'
+        : `unknown-${liveRendererType ?? 'none'}`;
+    let liveMaxTextureSize: number | null = null;
+    if (renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
+      try {
+        const measured = renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE);
+        liveMaxTextureSize = typeof measured === 'number' && Number.isFinite(measured) ? measured : null;
+      } catch {
+        liveMaxTextureSize = null;
+      }
+    }
+    return {
+      renderer: {
+        type: rendererType,
+        maxTextureSize: rendererType === 'webgl' ? liveMaxTextureSize : null,
+        probeMaxTextureSize: rendererInfo?.probeMaxTextureSize ?? null,
+        requested: rendererInfo?.requested ?? 'auto',
+        probe: rendererInfo ? { ok: rendererInfo.probeOk, reason: rendererInfo.probeReason } : null,
+        fallback: rendererInfo?.fallback ?? false,
+      },
+      camera: {
+        scrollX: cam?.scrollX ?? 0,
+        scrollY: cam?.scrollY ?? 0,
+        zoom: cam?.zoom ?? 1,
+        width: cam?.width ?? 0,
+        height: cam?.height ?? 0,
+      },
+      atmosphere: this.atmosphere ? this.atmosphere.getDiagnostics() : null,
+      content: this.content?.getDiagnostics() ?? null,
+      pointer: pointer
+        ? { x: pointer.x, y: pointer.y, worldX: pointer.worldX, worldY: pointer.worldY }
+        : null,
+      aim: this.inputController ? { ...this.inputController.aim } : null,
+      input: this.inputController?.getDiagnostics() ?? null,
+      visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
+      manaBars: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
+        playerId,
+        visible: view.manaGraphics.visible,
+      })),
+      heroPlayers: Array.from(this.playerViews.entries()).map(([playerId, view]) => ({
+        playerId,
+        baseTexture: view.baseLayer.texture.key,
+        robeTexture: view.robeLayer.texture.key,
+        hatTexture: view.hatLayer.texture.key,
+        wandTexture: view.wandLayer.texture.key,
+        broomTexture: view.broomLayer.texture.key,
+        broomVisible: view.broomLayer.visible,
+        shadowVisible: view.shadow.visible,
+        shadowAlpha: view.shadow.alpha,
+        animation: view.baseLayer.anims.currentAnim?.key ?? '',
+      })),
+      broomActive: worldStore.broomActive,
+    };
+  }
+
   setInteractionEnabled(enabled: boolean): void {
     this.inputController.setEnabled(enabled);
   }
 
   applySettings(settings: ClientSettings): void {
     this.settings = settings;
+    // Настройки аккаунта могут прийти раньше create(): сцена возьмёт их из this.settings.
+    if (!this.outdoor) return;
     this.outdoor.setSettings(settings);
     this.configureSnowfall();
     this.atmosphere?.update(performance.now(), 0, Boolean(worldStore.interiorId));
@@ -1697,11 +1763,7 @@ export class WorldScene extends Phaser.Scene {
     if (bestNpc) candidates.push({ target: bestNpc, dist: bestNpcDist });
     if (bestPlayer) candidates.push({ target: bestPlayer, dist: bestPlayerDist });
     if (bestLoot) candidates.push({ target: bestLoot, dist: bestLootDist });
-    let best: { target: InteractionTarget; dist: number } | null = null;
-    for (const candidate of candidates) {
-      if (!best || candidate.dist < best.dist) best = candidate;
-    }
-    return best?.target ?? null;
+    return pickInteractionTarget(candidates);
   }
 
   private spawnBurst(x: number, y: number, frame: string, count: number, speed: number, life: number, gravity: number): void {

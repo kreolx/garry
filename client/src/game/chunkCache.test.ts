@@ -116,6 +116,20 @@ describe('ChunkCache', () => {
     expect(out.length).toBe(0);
   });
 
+  it('returns colliders from every spatial bucket of a chunk without duplicates', () => {
+    const cache = new ChunkCache(16);
+    const right: CollisionRect = { colliderId: 'right', bounds: { x: 260, y: 100, width: 18, height: 18 } };
+    const below: CollisionRect = { colliderId: 'below', bounds: { x: 200, y: 260, width: 18, height: 18 } };
+    const spanning: CollisionRect = { colliderId: 'spanning', bounds: { x: 240, y: 240, width: 40, height: 40 } };
+    cache.put(makeChunk(0, 0, [right, below, spanning]), 1_000);
+
+    // The query circle starts in bucket (0, 0) and crosses into its neighbours.
+    const ids = cache.getCollidersNear(250, 110, 18).map((c) => c.colliderId).sort();
+    expect(ids).toEqual(['right', 'spanning']);
+    const corner = cache.getCollidersNear(250, 250, 18).map((c) => c.colliderId).sort();
+    expect(corner).toEqual(['below', 'right', 'spanning']);
+  });
+
   it('requests only playable world chunks when worldMapOnly is enabled', () => {
     const viewWidth = 800;
     const viewHeight = 600;

@@ -591,6 +591,46 @@ public sealed class RealtimeMagicTests
         }
     }
 
+    [Fact]
+    public async Task Meditation_WhenCompleted_RestoresHealthToExactMaximum()
+    {
+        using var server = new RealtimeServerFixture();
+        await using var alice = await server.ConnectAndJoinAsync("Meditator");
+        PlacePlayer(server, alice.PlayerId, new Vector2(900f, 1040f));
+        var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();
+        var player = simulation.GetPlayer(alice.PlayerId)!;
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        lock (player.Gate)
+        {
+            player.HealthCurrent = 40d;
+            player.MeditationHealthAtStart = 40d;
+            player.MeditationManaAtStart = player.ManaCurrent;
+            player.MeditationOrigin = player.Position;
+            player.MeditationEndsAtMs = nowMs + 330;
+            player.MeditationStartedAtMs = nowMs - 29_670;
+        }
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            lock (player.Gate)
+            {
+                if (player.MeditationStartedAtMs < 0)
+                {
+                    break;
+                }
+            }
+
+            await Task.Delay(20);
+        }
+
+        lock (player.Gate)
+        {
+            Assert.Equal(-1, player.MeditationStartedAtMs);
+            Assert.Equal(player.HealthMax, player.HealthCurrent);
+        }
+    }
+
     private static void PlacePlayer(RealtimeServerFixture server, string playerId, Vector2 position)
     {
         var simulation = server.Factory.Services.GetRequiredService<SimulationBackgroundService>();

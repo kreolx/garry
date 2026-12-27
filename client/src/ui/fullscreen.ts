@@ -59,6 +59,41 @@ export function isFullscreenActive(): boolean {
   }
 }
 
+let landscapeRequired = false;
+
+function screenOrientation(): (ScreenOrientation & LockableScreenOrientation) | undefined {
+  return typeof screen === 'undefined'
+    ? undefined
+    : screen.orientation as (ScreenOrientation & LockableScreenOrientation) | undefined;
+}
+
+async function lockLandscape(): Promise<void> {
+  try {
+    await screenOrientation()?.lock?.('landscape');
+  } catch {
+    // Orientation locking is optional and only works in fullscreen on some browsers.
+  }
+}
+
+/**
+ * Игра требует альбомной ориентации, экраны входа и создания персонажа — нет.
+ * Класс `game-active` включает просьбу повернуть устройство (см. styles.css).
+ */
+export function setLandscapeRequired(required: boolean): void {
+  if (typeof document === 'undefined') return;
+  landscapeRequired = required;
+  document.documentElement.classList.toggle('game-active', required);
+  if (required) {
+    if (isFullscreenActive() || isStandaloneDisplay()) void lockLandscape();
+    return;
+  }
+  try {
+    screenOrientation()?.unlock?.();
+  } catch {
+    // Unlocking is best-effort, like locking.
+  }
+}
+
 export async function enterFullscreen(): Promise<boolean> {
   if (typeof document === 'undefined') return false;
 
@@ -77,14 +112,7 @@ export async function enterFullscreen(): Promise<boolean> {
     return false;
   }
 
-  try {
-    if (typeof screen !== 'undefined') {
-      const orientation = screen.orientation as (ScreenOrientation & LockableScreenOrientation) | undefined;
-      await orientation?.lock?.('landscape');
-    }
-  } catch {
-    // Fullscreen still succeeded when orientation locking is unavailable.
-  }
+  if (landscapeRequired) await lockLandscape();
 
   return true;
 }
