@@ -6,7 +6,9 @@ import {
   getActiveProgressionOffer,
   getExperienceBarView,
   hasActiveProgressionOffer,
+  isInDanger,
   normalizePlayerLevel,
+  progressionCategoryLabel,
 } from './progression';
 
 function choice(spellId: string): ProgressionSpellChoice {
@@ -33,6 +35,29 @@ function state(overrides: Partial<ProgressionState> = {}): ProgressionState {
 }
 
 describe('progression helpers', () => {
+  describe('isInDanger', () => {
+    const calm = { position: { x: 0, y: 0 }, downed: false, inDuel: false, indoors: false, enemies: [] };
+    const enemyAt = (x: number, healthCurrent = 10) => ({ position: { x, y: 0 }, healthCurrent });
+
+    it('is safe without living enemies nearby', () => {
+      expect(isInDanger(calm)).toBe(false);
+      expect(isInDanger({ ...calm, enemies: [enemyAt(2_000), enemyAt(50, 0)] })).toBe(false);
+      expect(isInDanger({ ...calm, indoors: true, enemies: [enemyAt(50)] })).toBe(false);
+    });
+
+    it('reports nearby enemies, duels and being downed', () => {
+      expect(isInDanger({ ...calm, enemies: [enemyAt(300)] })).toBe(true);
+      expect(isInDanger({ ...calm, inDuel: true })).toBe(true);
+      expect(isInDanger({ ...calm, downed: true })).toBe(true);
+    });
+  });
+
+  it('localizes spell categories', () => {
+    expect(['joke', 'damage', 'healing', 'protection'].map(progressionCategoryLabel))
+      .toEqual(['Шуточное', 'Урон', 'Лечение', 'Защита']);
+    expect(progressionCategoryLabel('unknown')).toBe('');
+  });
+
   describe('normalizePlayerLevel', () => {
     it('normalizes missing, invalid and fractional levels to integers starting at zero', () => {
       expect(normalizePlayerLevel(0)).toBe(0);

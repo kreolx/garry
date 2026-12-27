@@ -1,6 +1,7 @@
 import type { ProgressionState, ProgressionSpellChoice } from '../generated/game';
-import { getActiveProgressionOffer } from '../game/progression';
+import { getActiveProgressionOffer, isInDanger, progressionCategoryLabel } from '../game/progression';
 import { ProgressionChoiceSession } from '../game/progressionChoice';
+import { isDownedPlayerState } from '../game/survival';
 import { worldStore } from '../game/worldStore';
 import { realtimeClient } from '../net/connection';
 import { button, el } from './dom';
@@ -11,6 +12,7 @@ export class ProgressionModal {
   private readonly session = new ProgressionChoiceSession();
   private backdrop: HTMLElement | null = null;
   private modal: HTMLElement | null = null;
+  private badge: HTMLButtonElement | null = null;
   private choiceButtons: HTMLButtonElement[] = [];
   private confirmButton: HTMLButtonElement | null = null;
   private confirmationText: HTMLElement | null = null;
@@ -37,6 +39,14 @@ export class ProgressionModal {
     this.session.clear();
     this.offerKey = '';
     this.removeModal();
+    this.removeBadge();
+  }
+
+  /** Hides the dialog without choosing; the offer stays pending behind a badge. */
+  postpone(): void {
+    if (!this.modal || this.session.isPending) return;
+    this.removeModal();
+    this.showBadge(worldStore.progression?.level ?? 0);
   }
 
   private handleProgression(state: ProgressionState | null): void {
@@ -46,14 +56,20 @@ export class ProgressionModal {
       this.offerKey = '';
       this.session.clear();
       this.removeModal();
+      this.removeBadge();
       return;
     }
 
     const nextKey = this.buildOfferKey(state);
-    if (nextKey !== this.offerKey || !this.modal) {
+    if (nextKey !== this.offerKey || (!this.modal && !this.badge)) {
       this.offerKey = nextKey;
       this.session.begin(offer.offerId);
-      this.render(state, offer.offerId, offer.choices);
+      if (this.isPlayerInDanger()) {
+        this.removeModal();
+        this.showBadge(state.level);
+      } else {
+        this.openOffer();
+      }
       return;
     }
     // Durable idempotent offer: a fresh authoritative state for the same
@@ -61,6 +77,38 @@ export class ProgressionModal {
     if (this.session.isPending) {
       this.clearPending();
     }
+  }
+
+  private isPlayerInDanger(): boolean {
+    return isInDanger({
+      position: realtimeClient.predictor.renderPosition,
+      downed: isDownedPlayerState(worldStore.selfState),
+      inDuel: worldStore.activeDuel !== null,
+      indoors: worldStore.interiorId !== '',
+      enemies: worldStore.enemies.values(),
+    });
+  }
+
+  private openOffer(): void {
+    const state = worldStore.progression;
+    const offer = getActiveProgressionOffer(state);
+    if (this.destroyed || !state || !offer) return;
+    this.removeBadge();
+    this.render(state, offer.offerId, offer.choices);
+  }
+
+  private showBadge(level: number): void {
+    this.removeBadge();
+    const label = level > 0 ? `✨ Новый уровень ${level}: выбрать заклинание` : '✨ Новый уровень: выбрать заклинание';
+    const badge = button(label, 'btn btn--primary progression-badge', () => this.openOffer());
+    badge.dataset.testid = 'progression-badge';
+    this.badge = badge;
+    this.root.append(badge);
+  }
+
+  private removeBadge(): void {
+    this.badge?.remove();
+    this.badge = null;
   }
 
   private render(state: ProgressionState, offerId: string, choices: ProgressionSpellChoice[]): void {
@@ -113,7 +161,10 @@ export class ProgressionModal {
     confirmButton.dataset.testid = 'progression-confirm-button';
     confirmButton.disabled = true;
 
-    confirm.append(confirmation, confirmButton);
+    const laterButton = button('Позже', 'btn btn--ghost', () => this.postpone());
+    laterButton.dataset.testid = 'progression-later-button';
+
+    confirm.append(confirmation, laterButton, confirmButton);
 
     body.append(hint, grid, confirm);
     modal.append(header, body);
@@ -144,8 +195,9 @@ export class ProgressionModal {
     const icon = el('span', 'progression-choice__icon', iconKey);
     icon.setAttribute('aria-hidden', 'true');
     const content = el('span', 'progression-choice__content');
-    if (choice.category) {
-      content.append(el('span', 'progression-choice__category', choice.category));
+    const category = progressionCategoryLabel(choice.category);
+    if (category) {
+      content.append(el('span', 'progression-choice__category', category));
     }
     content.append(el('span', 'progression-choice__name', name));
     if (choice.description) {

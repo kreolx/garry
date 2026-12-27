@@ -149,6 +149,44 @@ public sealed class AccountSettingsTests
     }
 
     [Fact]
+    public async Task UpdateSettings_StoresSpellBarAndTutorialMarks_AndPreservesThemWhenOmitted()
+    {
+        var (settings, _) = CreateServices();
+        var playerId = Guid.NewGuid();
+        string[] bar = ["lumos", "", "stupefy"];
+
+        var initial = await settings.GetAsync(playerId);
+        Assert.Null(initial.Settings!.SpellBar);
+        Assert.False(initial.Settings.TutorialDone);
+
+        await settings.UpdateAsync(playerId, ValidRequest() with { SpellBar = bar, TutorialDone = true, HintsSeen = true });
+        await settings.UpdateAsync(playerId, ValidRequest(volume: 0.9));
+        await settings.UpdateAsync(playerId, ValidRequest(volume: 0.9) with { TutorialDone = false });
+
+        var reloaded = (await settings.GetAsync(playerId)).Settings!;
+        Assert.Equal(bar, reloaded.SpellBar);
+        Assert.True(reloaded.TutorialDone);
+        Assert.True(reloaded.HintsSeen);
+        Assert.Equal(0.9, reloaded.Volume);
+
+        await settings.UpdateAsync(playerId, ValidRequest() with { SpellBar = [] });
+        Assert.Empty((await settings.GetAsync(playerId)).Settings!.SpellBar!);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_RejectsInvalidSpellBar()
+    {
+        var (settings, _) = CreateServices();
+        string[][] invalid = [["a", "b", "c", "d", "e", "f", "g"], ["<script>"], [new string('x', 65)], [null!]];
+
+        foreach (var bar in invalid)
+        {
+            var result = await settings.UpdateAsync(Guid.NewGuid(), ValidRequest() with { SpellBar = bar });
+            Assert.Equal(ErrorCode.InvalidPayload, result.ErrorCode);
+        }
+    }
+
+    [Fact]
     public async Task SettingsEndpoints_RequireAuth_AndSupportGetPut_AndRedeemEndpointWorks()
     {
         using var server = EconomyTestHost.CreateServer();

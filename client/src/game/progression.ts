@@ -68,6 +68,38 @@ export function getActiveProgressionOffer(
   };
 }
 
+const PROGRESSION_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  joke: 'Шуточное',
+  damage: 'Урон',
+  healing: 'Лечение',
+  protection: 'Защита',
+};
+
+export function progressionCategoryLabel(category: string): string {
+  return PROGRESSION_CATEGORY_LABELS[category] ?? '';
+}
+
+/** Enemies start chasing from up to ~700 px (boss aggro range with margin). */
+export const PROGRESSION_DANGER_RADIUS_PX = 720;
+
+/** The level-up dialog blocks controls, so it must not pop up in a fight. */
+export function isInDanger(context: {
+  position: { x: number; y: number };
+  downed: boolean;
+  inDuel: boolean;
+  indoors: boolean;
+  enemies: Iterable<{ position?: { x: number; y: number }; healthCurrent: number }>;
+}): boolean {
+  if (context.downed || context.inDuel) return true;
+  if (context.indoors) return false;
+  for (const enemy of context.enemies) {
+    if (!enemy.position || enemy.healthCurrent <= 0) continue;
+    const distance = Math.hypot(enemy.position.x - context.position.x, enemy.position.y - context.position.y);
+    if (distance <= PROGRESSION_DANGER_RADIUS_PX) return true;
+  }
+  return false;
+}
+
 export function hasActiveProgressionOffer(state: ProgressionState | null | undefined): boolean {
   return getActiveProgressionOffer(state) !== null;
 }

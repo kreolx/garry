@@ -154,4 +154,56 @@ describe('spell bar', () => {
 
     expect(localStorage.getItem('hogsmeade.spellBar.test')).toBe(JSON.stringify(store.spellBar));
   });
+
+  describe('account copy', () => {
+    const saved = ['heal', '', 'light', 'push', '', ''];
+    const applied = ['heal', '', 'light', '', '', ''];
+
+    it('prefers the account bar whether it arrives before or after magic state', () => {
+      localStorage.setItem('hogsmeade.spellBar.test', JSON.stringify(['toad']));
+      const before = createStore();
+      before.applyAccountSpellBar(saved);
+      before.loadSpellBar(magicState());
+      expect(before.spellBar).toEqual(applied);
+
+      const after = createStore();
+      const edits: string[][] = [];
+      after.on('spell-bar-edited', ({ spellBar }) => edits.push(spellBar));
+      after.loadSpellBar(magicState());
+      after.applyAccountSpellBar(saved);
+      expect(after.spellBar).toEqual(applied);
+      expect(edits).toEqual([]);
+    });
+
+    it('does not overwrite an edit made before the account bar arrived', () => {
+      const store = createStore();
+      store.loadSpellBar(magicState());
+      store.clearBarSlot(0);
+      const edited = [...store.spellBar];
+      store.applyAccountSpellBar(saved);
+      expect(store.spellBar).toEqual(edited);
+    });
+
+    it.each(['before', 'after'])('uploads a bar saved earlier in this browser once (account answer %s magic)', (order) => {
+      localStorage.setItem('hogsmeade.spellBar.test', JSON.stringify(['toad']));
+      const store = createStore();
+      const edits: string[][] = [];
+      store.on('spell-bar-edited', ({ spellBar }) => edits.push(spellBar));
+      if (order === 'before') store.applyAccountSpellBar(null);
+      store.loadSpellBar(magicState());
+      if (order === 'after') store.applyAccountSpellBar(null);
+      store.applyAccountSpellBar(null);
+      expect(edits).toEqual([['toad', '', '', '', '', '']]);
+    });
+
+    it('does not leak the bar into the next account after logout', () => {
+      const store = createStore();
+      store.applyAccountSpellBar(saved);
+      store.loadSpellBar(magicState());
+      store.resetSpellBar();
+      store.playerId = 'other';
+      store.loadSpellBar(magicState());
+      expect(store.spellBar).toEqual(['light', 'snowman', 'heal', 'shield', 'spark', 'toad']);
+    });
+  });
 });

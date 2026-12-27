@@ -4,7 +4,7 @@ import {
   openPlayer,
   getDiag,
   grantViaUi,
-  openShopViaBarkeeper,
+  openShop,
   saveScreenshot,
   Diagnostics,
 } from './helpers';
@@ -106,7 +106,7 @@ test.describe('Экономика, идемпотентность и мини-и
       await waitForWallet(a.page, '150', '0');
       await a.page.keyboard.press('Escape');
 
-      await openShopViaBarkeeper(a.page);
+      await openShop(a.page);
       await expect(a.page.getByTestId('shop-buy-butterbeer')).toBeVisible();
 
       await a.page.getByTestId('shop-qty-butterbeer').fill('1');

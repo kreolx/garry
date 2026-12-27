@@ -676,6 +676,12 @@ public sealed class SimulationBackgroundService(
                     var missingFraction = player.ManaMax > 0
                         ? Math.Clamp((player.ManaMax - player.MeditationManaAtStart) / player.ManaMax, 0.0, 1.0)
                         : 0.0;
+                    if (completed && !damaged)
+                    {
+                        // The last interpolated tick lands just below the maximum.
+                        player.HealthCurrent = player.HealthMax;
+                    }
+
                     meditationRestorePercent = (completed ? 1.0 : progress) * missingFraction * 100.0;
                     meditationAccountId = player.AccountId;
                     meditationCompleted = completed;

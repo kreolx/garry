@@ -83,7 +83,7 @@ export class ChunkCache {
   private readonly pending = new Map<string, { requestedAt: number }>();
   private readonly desiredKeys = new Set<string>();
   private readonly maxEntries: number;
-  private readonly scratchSeenChunks = new Set<string>();
+  private readonly scratchSeenColliders = new Set<CollisionRect>();
   private hits = 0;
   private misses = 0;
   private evictions = 0;
@@ -277,27 +277,28 @@ export class ChunkCache {
     const maxBx = bucketCoord(worldX + radius);
     const minBy = bucketCoord(worldY - radius);
     const maxBy = bucketCoord(worldY + radius);
-    const seen = this.scratchSeenChunks;
+    // A collider spanning several buckets is indexed in each of them.
+    const seen = this.scratchSeenColliders;
     seen.clear();
 
     for (let by = minBy; by <= maxBy; by += 1) {
       for (let bx = minBx; bx <= maxBx; bx += 1) {
         const chunkX = Math.floor((bx * SPATIAL_BUCKET_PX) / CHUNK_SIZE_PX);
         const chunkY = Math.floor((by * SPATIAL_BUCKET_PX) / CHUNK_SIZE_PX);
-        const key = chunkKey(chunkX, chunkY);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const entry = this.entries.get(key);
+        const entry = this.entries.get(chunkKey(chunkX, chunkY));
         if (!entry) continue;
         const bucket = entry.spatialBuckets.get(bucketKey(bx, by));
         if (!bucket) continue;
         for (let i = 0; i < bucket.length; i += 1) {
-          out.push(bucket[i]);
+          const collider = bucket[i];
+          if (seen.has(collider)) continue;
+          seen.add(collider);
+          out.push(collider);
         }
       }
     }
     return out;
-}
+  }
 
   getSnowDelta(chunkX: number, chunkY: number, localX: number, localY: number, nowUnixMs: number): SnowDelta | undefined {
     const entry = this.entries.get(chunkKey(chunkX, chunkY));

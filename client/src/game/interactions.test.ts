@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { NpcDescriptor, NpcGender } from '../generated/game';
-import { resolveBarInteraction } from './interactions';
+import { pickInteractionTarget, resolveBarInteraction } from './interactions';
 
 function npc(id: string, role: string, x: number, y: number): NpcDescriptor {
   return { npcId: id, displayName: 'Марта Пенная', role, position: { x, y }, facing: 1, dialogueId: 'dlg', gender: NpcGender.MALE };
 }
+
+describe('pickInteractionTarget', () => {
+  const player = { target: { type: 'player', id: 'p' }, dist: 5 };
+  const loot = { target: { type: 'loot', id: 'l' }, dist: 30 };
+  const door = { target: { type: 'door', id: 'd' }, dist: 20 };
+
+  it('prefers loot over a closer player regardless of order', () => {
+    expect(pickInteractionTarget([player, loot])?.id).toBe('l');
+    expect(pickInteractionTarget([loot, player])?.id).toBe('l');
+  });
+
+  it('picks the nearest target among the rest', () => {
+    expect(pickInteractionTarget([loot, player, door])?.id).toBe('d');
+  });
+
+  it('still offers a duel when only players are nearby', () => {
+    const farther = { target: { type: 'player', id: 'p2' }, dist: 9 };
+    expect(pickInteractionTarget([farther, player])?.id).toBe('p');
+    expect(pickInteractionTarget([])).toBeNull();
+  });
+});
 
 describe('resolveBarInteraction', () => {
   it('allows buying only within the server 80px NPC interaction range', () => {
